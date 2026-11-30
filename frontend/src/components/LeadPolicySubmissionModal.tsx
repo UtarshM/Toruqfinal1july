@@ -200,80 +200,97 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     }
   }, [visible, leadId]);
 
+  const applySubmissionData = (submissionData: any) => {
+    if (!submissionData) return;
+    setSubmission(submissionData);
+    if (submissionData.formData) {
+      const loadedHp = submissionData.formData.hpDetails || '';
+      const hpType = (!loadedHp || loadedHp.toLowerCase() === 'as per rc')
+        ? 'As per RC'
+        : (loadedHp.toUpperCase() === 'NO HP' || loadedHp.toLowerCase() === 'no hp' ? 'NO HP' : 'Other');
+      setHpSelection(hpType);
+      setFormData((prev: any) => ({
+        ...prev,
+        ...submissionData.formData,
+        hpDetails: loadedHp || 'As per RC',
+        dueDate: formatToDateMonthYear(submissionData.formData.dueDate) || '',
+        inspectionStatus: submissionData.formData.inspectionStatus === 'Not Required' ? 'Not Applicable' : (submissionData.formData.inspectionStatus || 'Not Applicable'),
+        regNo: submissionData.formData.regNo || lead?.vehicleNo || lead?.vehicle_number || '',
+        mobileNo1: submissionData.formData.mobileNo1 || lead?.clientPhone || lead?.phone || '',
+        expDate: formatToDateMonthYear(submissionData.formData.expDate || lead?.expiryDate),
+        creditPaymentMsg: submissionData.formData.creditPaymentMsg || '',
+        cfExpiryDate: submissionData.formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
+        gujaratPermitExpiryDate: submissionData.formData.gujaratPermitExpiryDate || '',
+        nationalPermitExpiryDate: submissionData.formData.nationalPermitExpiryDate || '',
+        pucExpiryDate: submissionData.formData.pucExpiryDate || '',
+        pypCompany: submissionData.formData.pypCompany || lead?.previousPolicyCompany || '',
+        bodyTypeRc: submissionData.formData.bodyTypeRc || '',
+        bodyTypeActual: submissionData.formData.bodyTypeActual || '',
+        bankName: submissionData.formData.bankName || '',
+        chequeNo: submissionData.formData.chequeNo || '',
+        chequeDepositDate: submissionData.formData.chequeDepositDate || '',
+        depositAmount: submissionData.formData.depositAmount || '10,000',
+        discountRs: submissionData.formData.discountRs || '',
+        totalReturnAmount: submissionData.formData.totalReturnAmount || '',
+        dueAmount: submissionData.formData.dueAmount || '',
+        insCompany: submissionData.formData.insCompany || lead?.provider || '',
+        confirmationMsgs: submissionData.formData.confirmationMsgs || {},
+        selectedCombinedKeys: Array.isArray(submissionData.formData.selectedCombinedKeys)
+          ? submissionData.formData.selectedCombinedKeys
+          : ['imp_date', 'ncb']
+      }));
+    }
+  };
+
   const loadSubmission = async () => {
-    setLoading(true);
+    // 0ms Instant Open: hydrate immediately from passed lead prop if available, never block UI on network
+    const preloaded = (lead?.customFields as any)?.policySubmission;
+    if (preloaded) {
+      applySubmissionData(preloaded);
+    }
+    setLoading(false);
+
+    if (!leadId || String(leadId).startsWith('temp-')) {
+      return;
+    }
+
     try {
-      // 1. Read directly from Supabase leads table (instant, permanent ground truth)
+      const withTimeout = <T,>(promise: Promise<T>, ms = 6000): Promise<T | null> =>
+        Promise.race([
+          promise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+        ]);
+
+      // Fetch API and Supabase in parallel (whichever has saved submission) with 6s cap
+      const [supaRes, apiRes] = await Promise.allSettled([
+        withTimeout(
+          Promise.resolve(
+            supabase
+              .from('leads')
+              .select('customFields')
+              .eq('id', leadId)
+              .single()
+          )
+        ),
+        withTimeout(api.get(`/leads/${leadId}/policy-submission`)),
+      ]);
+
       let submissionData: any = null;
-      try {
-        const { data: dbLead } = await supabase
-          .from('leads')
-          .select('customFields, vehicleNo, clientPhone, expiryDate')
-          .eq('id', leadId)
-          .single();
-
-        if (dbLead?.customFields && typeof dbLead.customFields === 'object') {
-          const cf = dbLead.customFields as any;
-          if (cf.policySubmission) {
-            submissionData = cf.policySubmission;
-          }
+      if (supaRes.status === 'fulfilled' && supaRes.value && !(supaRes.value as any).error) {
+        const cf = (supaRes.value as any).data?.customFields;
+        if (cf && typeof cf === 'object' && cf.policySubmission) {
+          submissionData = cf.policySubmission;
         }
-      } catch (err) {
-        console.warn('[Direct Supabase lead load err]', err);
       }
-
-      // 2. Fallback to API endpoint
-      if (!submissionData) {
-        const res = await api.get(`/leads/${leadId}/policy-submission`);
-        if (res?.submission) {
-          submissionData = res.submission;
-        }
+      if (!submissionData && apiRes.status === 'fulfilled' && (apiRes.value as any)?.submission) {
+        submissionData = (apiRes.value as any).submission;
       }
 
       if (submissionData) {
-        setSubmission(submissionData);
-        if (submissionData.formData) {
-          const loadedHp = submissionData.formData.hpDetails || '';
-          const hpType = (!loadedHp || loadedHp.toLowerCase() === 'as per rc')
-            ? 'As per RC'
-            : (loadedHp.toUpperCase() === 'NO HP' || loadedHp.toLowerCase() === 'no hp' ? 'NO HP' : 'Other');
-          setHpSelection(hpType);
-          setFormData((prev: any) => ({
-            ...prev,
-            ...submissionData.formData,
-            hpDetails: loadedHp || 'As per RC',
-            dueDate: formatToDateMonthYear(submissionData.formData.dueDate) || '',
-            inspectionStatus: submissionData.formData.inspectionStatus === 'Not Required' ? 'Not Applicable' : (submissionData.formData.inspectionStatus || 'Not Applicable'),
-            regNo: submissionData.formData.regNo || lead?.vehicleNo || lead?.vehicle_number || '',
-            mobileNo1: submissionData.formData.mobileNo1 || lead?.clientPhone || lead?.phone || '',
-            expDate: formatToDateMonthYear(submissionData.formData.expDate || lead?.expiryDate),
-            creditPaymentMsg: submissionData.formData.creditPaymentMsg || '',
-            cfExpiryDate: submissionData.formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
-            gujaratPermitExpiryDate: submissionData.formData.gujaratPermitExpiryDate || '',
-            nationalPermitExpiryDate: submissionData.formData.nationalPermitExpiryDate || '',
-            pucExpiryDate: submissionData.formData.pucExpiryDate || '',
-            pypCompany: submissionData.formData.pypCompany || lead?.previousPolicyCompany || '',
-            bodyTypeRc: submissionData.formData.bodyTypeRc || '',
-            bodyTypeActual: submissionData.formData.bodyTypeActual || '',
-            bankName: submissionData.formData.bankName || '',
-            chequeNo: submissionData.formData.chequeNo || '',
-            chequeDepositDate: submissionData.formData.chequeDepositDate || '',
-            depositAmount: submissionData.formData.depositAmount || '10,000',
-            discountRs: submissionData.formData.discountRs || '',
-            totalReturnAmount: submissionData.formData.totalReturnAmount || '',
-            dueAmount: submissionData.formData.dueAmount || '',
-            insCompany: submissionData.formData.insCompany || lead?.provider || '',
-            confirmationMsgs: submissionData.formData.confirmationMsgs || {},
-            selectedCombinedKeys: Array.isArray(submissionData.formData.selectedCombinedKeys)
-              ? submissionData.formData.selectedCombinedKeys
-              : ['imp_date', 'ncb']
-          }));
-        }
+        applySubmissionData(submissionData);
       }
     } catch (e: any) {
-      console.warn('Failed to load policy submission', e);
-    } finally {
-      setLoading(false);
+      console.warn('Background policy submission sync note:', e);
     }
   };
 

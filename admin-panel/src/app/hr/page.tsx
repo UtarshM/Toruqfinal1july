@@ -6,6 +6,7 @@ import { Plus, Search, Mail, Shield, UserCheck, UserMinus, X, Lock, Calendar, Ch
 import { formatDateDMY, getISTDateString } from '@/lib/date-format'
 import { useAuth } from '@/context/AuthContext'
 import { useRouter } from 'next/navigation'
+import HrWorkspacePanel from '@/components/hr/HrWorkspacePanel'
 
 export default function HRPage() {
   const { user, permissions } = useAuth()
@@ -191,6 +192,9 @@ export default function HRPage() {
             </button>
           </div>
         </div>
+
+        {/* HR Swipes, Out Door Duty & Staff Requests */}
+        <HrWorkspacePanel />
 
         {/* Realtime Stat Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">

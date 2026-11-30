@@ -25,6 +25,7 @@ const MENU_GROUPS = [
       { name: 'Quotation Guide', href: '/quotation-guide' },
       { name: 'Quotation Relationship', href: '/settings/rates' },
       { name: 'Policies PDF', href: '/policies' },
+      { name: 'Renewals', href: '/renewals' },
       { name: 'Follow-ups', href: '/follow-ups' },
       { name: 'Trashed List', href: '/leads/trash' },
     ]
@@ -47,6 +48,7 @@ const MENU_GROUPS = [
       { name: 'Onboarding Approvals', href: '/users/onboarding' },
       { name: 'Roles & Permissions', href: '/roles' },
       { name: 'Data Approvals', href: '/data' },
+      { name: 'Daily Accounts', href: '/daily-accounts' },
       { name: 'Finance', href: '/finance' },
       { name: 'Cheques', href: '/cheques' },
       { name: 'Credit', href: '/ughrani' },
@@ -70,7 +72,8 @@ export default function Sidebar() {
   }
 
   const role = (user?.role?.name || (typeof user?.role === 'string' ? user.role : 'EXECUTIVE')).toUpperCase()
-  const isAdmin = role.includes('ADMIN') || role.includes('SUPER')
+  const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  const isAdmin = role === 'SUPER ADMIN' || role === 'SUPER_ADMIN' || role.includes('SUPER') || isSuperAdminEmail
   const isHr = role.includes('HR')
   const isManager = role === 'MANAGER' || (role.includes('MANAGER') && !isHr)
   const isExecutive = !isAdmin && !isManager && !isHr
@@ -106,27 +109,39 @@ export default function Sidebar() {
         items = items.filter(i => i.name === 'Dashboard')
       }
       if (group.label === 'MANAGEMENT') {
-        items = items.filter(i => ['Users', 'Onboarding Approvals', 'HR', 'Settings'].includes(i.name))
+        items = items.filter(i => ['Users', 'Onboarding Approvals', 'HR', 'Daily Accounts', 'Settings'].includes(i.name))
       }
     } else if (isExecutive) {
       // Operations are accessible to all roles including executives
       if (group.label === 'MANAGEMENT') {
-        items = items.filter(i => i.name === 'Settings')
+        items = items.filter(i => i.name === 'Settings' || i.name === 'Daily Accounts' || i.name === 'HR')
       }
       if (group.label === 'OPERATIONS') {
         items = items.filter(i => ['Claims', 'Loans', 'Loan Inquiries', 'RTO Work'].includes(i.name))
       }
-      items = items.filter(i => !['CRM', 'Reports', 'Import List', 'Import Leads', 'Policies To Be Done'].includes(i.name))
+      items = items.filter(i => !['CRM', 'Reports', 'Import List', 'Import Leads', 'Policies To Be Done', 'Renewals'].includes(i.name))
     } else if (isManager && !isAdmin) {
-      // Role-based filtering for Managers - ensure Operations are accessible
+      // Role-based filtering for Managers - full operational & management access (no profit/grid/roles)
       if (group.label === 'OPERATIONS') {
         items = items.filter(i => ['Loans', 'Loan Inquiries', 'Claims', 'RTO Work', 'Fitness'].includes(i.name))
       }
       if (group.label === 'SALES') {
-        items = items.filter(i => ['List', 'Leads', 'CRM', 'Rate Calculator', 'Quotation Guide', 'Policies PDF', 'Follow-ups'].includes(i.name))
+        items = items.filter(i => ['List', 'Leads', 'CRM', 'Rate Calculator', 'Quotation Guide', 'Policies PDF', 'Renewals', 'Follow-ups'].includes(i.name))
       }
       if (group.label === 'MANAGEMENT') {
-        items = items.filter(i => ['Policies To Be Done', 'Onboarding Approvals', 'Users', 'Finance', 'Cheques', 'Credit', 'Settings'].includes(i.name))
+        items = items.filter(i => [
+          'Policies To Be Done',
+          'Onboarding Approvals',
+          'Users',
+          'Data Approvals',
+          'Daily Accounts',
+          'Finance',
+          'Cheques',
+          'Credit',
+          'HR',
+          'Form Customizer',
+          'Settings'
+        ].includes(i.name))
       }
     }
 

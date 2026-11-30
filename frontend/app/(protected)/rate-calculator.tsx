@@ -88,8 +88,12 @@ function DropdownSelector({
         animationType="slide"
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
@@ -145,6 +149,7 @@ function DropdownSelector({
             </ScrollView>
           </View>
         </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -177,7 +182,7 @@ export default function RateCalculatorScreen() {
   const { user } = useAuth();
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('ADMIN') || isSuperAdminEmail;
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -572,61 +577,62 @@ export default function RateCalculatorScreen() {
       }
     } catch (err: any) {
       console.warn('[RateImage] Online image download failed, using offline fallback:', err);
-      // Offline fallback using expo-print
+      // Offline fallback using expo-print (table layout for Android WebView compatibility)
+      const safeCompany = companyName.replace(/[<>&]/g, '');
+      const safeRemarks = (calcState.remarks || '').replace(/[<>&]/g, '');
+      const offlineHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            @page { margin: 20px; }
+            body { font-family: sans-serif; padding: 16px; color: #0F172A; background: #FFFFFF; }
+            .card { border: 2px solid #E2E8F0; border-radius: 12px; padding: 20px; }
+            .company { background: #002FA7; color: #FFFFFF; padding: 12px 16px; border-radius: 8px; margin-top: 14px; font-size: 16px; font-weight: bold; }
+            table { width: 100%; border-collapse: separate; border-spacing: 10px; margin-top: 10px; }
+            td { width: 50%; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px; vertical-align: top; }
+            .lbl { font-size: 10px; font-weight: bold; color: #64748B; text-transform: uppercase; }
+            .val { font-size: 18px; font-weight: bold; color: #1E293B; margin-top: 4px; }
+            .rate-td { background: #F0FDF4; border: 2px solid #86EFAC; }
+            .benefit-td { background: #EFF6FF; border: 2px solid #93C5FD; }
+            .footer { margin-top: 18px; font-size: 10px; color: #94A3B8; border-top: 1px solid #F1F5F9; padding-top: 8px; text-align: center; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <div style="font-size: 18px; font-weight: bold; color: #0F172A;">TORQUE AUTO ADVISOR</div>
+            <div style="font-size: 11px; color: #002FA7; font-weight: bold;">OFFICIAL RATE ESTIMATE • ${formattedToday}</div>
+            <div class="company">${safeCompany}</div>
+            ${safeRemarks ? `<div style="margin-top: 8px; font-size: 12px; color: #475569;">${safeRemarks}</div>` : ''}
+            <table>
+              <tr>
+                <td><div class="lbl">Net Premium</div><div class="val">Rs. ${Number(calcState.netPremium).toLocaleString()}</div></td>
+                <td><div class="lbl">Total Premium (with GST)</div><div class="val">Rs. ${Number(calcState.totalPremium).toLocaleString()}</div></td>
+              </tr>
+              <tr>
+                <td class="rate-td"><div class="lbl" style="color: #166534;">Payable Customer Rate</div><div class="val" style="color: #15803D; font-size: 22px;">Rs. ${Number(calcState.rate).toLocaleString()}</div></td>
+                <td class="benefit-td"><div class="lbl" style="color: #1E40AF;">Customer Benefit</div><div class="val" style="color: #002FA7; font-size: 22px;">Rs. ${Number(calcState.benefit || 0).toLocaleString()}</div></td>
+              </tr>
+            </table>
+            <div class="footer">Torque Auto Advisor • Licensed &amp; Authorized Motor Insurance Partner</div>
+          </div>
+        </body>
+        </html>
+      `;
       try {
-        const offlineHtml = `
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="utf-8">
-            <style>
-              body { font-family: -apple-system, sans-serif; padding: 24px; color: #0F172A; background: #FFF; position: relative; }
-              .card { border: 2px solid #E2E8F0; border-radius: 16px; padding: 24px; position: relative; overflow: hidden; }
-              .watermark { position: absolute; top: 40%; left: 8%; transform: rotate(-30deg); font-size: 36px; font-weight: 900; color: rgba(0, 47, 167, 0.08); letter-spacing: 3px; }
-              .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #F1F5F9; padding-bottom: 14px; }
-              .title { font-size: 20px; font-weight: 900; color: #0F172A; }
-              .sub { font-size: 11px; color: #002FA7; font-weight: 800; letter-spacing: 0.5px; }
-              .company { background: #002FA7; color: white; padding: 14px 18px; border-radius: 12px; margin-top: 18px; font-size: 18px; font-weight: 900; }
-              .grid { display: flex; gap: 14px; margin-top: 14px; }
-              .col { flex: 1; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 14px; }
-              .lbl { font-size: 10px; font-weight: 800; color: #64748B; text-transform: uppercase; }
-              .val { font-size: 20px; font-weight: 900; color: #1E293B; margin-top: 4px; }
-              .rate-box { background: #F0FDF4; border: 2px solid #86EFAC; color: #15803D; }
-              .benefit-box { background: #EFF6FF; border: 2px solid #93C5FD; color: #002FA7; }
-              .footer { margin-top: 24px; font-size: 10px; color: #94A3B8; border-top: 1px solid #F1F5F9; padding-top: 10px; text-align: center; }
-            </style>
-          </head>
-          <body>
-            <div class="card">
-              <div class="watermark">TORQUE AUTO ADVISOR</div>
-              <div class="header">
-                <div>
-                  <div class="title">TORQUE AUTO ADVISOR</div>
-                  <div class="sub">OFFICIAL RATE ESTIMATE</div>
-                </div>
-                <div style="font-size: 12px; font-weight: bold; color: #64748B;">Date: ${formattedToday}</div>
-              </div>
-              <div class="company">${companyName}</div>
-              ${calcState.remarks ? `<div style="margin-top: 10px; font-size: 12px; color: #475569;">${calcState.remarks}</div>` : ''}
-              <div class="grid">
-                <div class="col"><div class="lbl">Net Premium</div><div class="val">₹${Number(calcState.netPremium).toLocaleString()}</div></div>
-                <div class="col"><div class="lbl">Total Premium (with GST)</div><div class="val">₹${Number(calcState.totalPremium).toLocaleString()}</div></div>
-              </div>
-              <div class="grid">
-                <div class="col rate-box"><div class="lbl" style="color: #166534;">Payable Customer Rate</div><div class="val" style="color: #15803D; font-size: 26px;">₹${Number(calcState.rate).toLocaleString()}</div></div>
-                <div class="col benefit-box"><div class="lbl" style="color: #1E40AF;">Customer Benefit / Savings</div><div class="val" style="color: #002FA7; font-size: 26px;">₹${Number(calcState.benefit || 0).toLocaleString()}</div></div>
-              </div>
-              <div class="footer">Torque Auto Advisor • Licensed & Authorized Motor Insurance Partner</div>
-            </div>
-          </body>
-          </html>
-        `;
-        const { uri } = await Print.printToFileAsync({ html: offlineHtml });
+        const { uri } = await Print.printToFileAsync({ html: offlineHtml, base64: false });
         if (await Sharing.isAvailableAsync()) {
           await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Rate Quote Card' });
+        } else {
+          Alert.alert('Saved', `Quote PDF saved to: ${uri}`);
         }
       } catch (fallbackErr: any) {
-        Alert.alert('Error', fallbackErr.message || 'Failed to generate quote card');
+        try {
+          await Print.printAsync({ html: offlineHtml });
+        } catch (printErr: any) {
+          Alert.alert('Error', fallbackErr?.message || printErr?.message || 'Failed to generate quote card');
+        }
       }
     } finally {
       setIsDownloadingImage(false);
@@ -716,10 +722,14 @@ export default function RateCalculatorScreen() {
         </Pressable>
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 20}
+      >
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: 140 }]}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
@@ -892,8 +902,16 @@ export default function RateCalculatorScreen() {
         animationType="fade"
         onRequestClose={() => setIsWhatsAppModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.modalContainer}>
             <View style={styles.modalHeader}>
               <View style={styles.modalIconBg}>
                 <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
@@ -943,7 +961,8 @@ export default function RateCalculatorScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

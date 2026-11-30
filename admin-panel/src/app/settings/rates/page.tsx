@@ -85,7 +85,7 @@ export default function QuotationRelationshipPage() {
 
   const roleName = (typeof user?.role === 'string' ? user.role : user?.role?.name || '').toUpperCase()
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isAdmin = roleName.includes('ADMIN') || roleName.includes('SUPER') || isSuperAdminEmail
+  const isAdmin = roleName === 'SUPER ADMIN' || roleName === 'SUPER_ADMIN' || roleName.includes('SUPER') || isSuperAdminEmail
 
   // 1. Instant 0ms Load from Local Cache on Mount
   useEffect(() => {

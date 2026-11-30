@@ -508,22 +508,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(data.error || 'Invalid OTP code.');
     }
 
-    // Exchange tokenHash with Supabase if provided
+    // Exchange tokenHash with Supabase in background so post-OTP navigation is instant
     if (data.tokenHash) {
-      try {
-        const { error: vErr } = await supabase.auth.verifyOtp({
-          token_hash: data.tokenHash,
-          type: 'magiclink',
-        });
-        if (vErr) {
-          await supabase.auth.verifyOtp({
+      void (async () => {
+        try {
+          const { error: vErr } = await supabase.auth.verifyOtp({
             token_hash: data.tokenHash,
-            type: 'email',
+            type: 'magiclink',
           });
+          if (vErr) {
+            await supabase.auth.verifyOtp({
+              token_hash: data.tokenHash,
+              type: 'email',
+            });
+          }
+        } catch (err) {
+          console.warn('[auth] Background Supabase verifyOtp exchange note:', err);
         }
-      } catch (err) {
-        console.warn('[auth] Supabase verifyOtp exchange note:', err);
-      }
+      })();
     }
 
     const userData = data.user;

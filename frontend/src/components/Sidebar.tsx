@@ -38,7 +38,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
 
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper === 'ADMIN' || (roleUpper.includes('ADMIN') && !roleUpper.includes('MANAGER')) || isSuperAdminEmail;
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper.includes('SUPER') || isSuperAdminEmail;
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'));
   const isAccountant = roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE');
   const isHrManager = roleUpper === 'HR MANAGER' || roleUpper === 'HR' || roleUpper.includes('HR');
@@ -60,6 +60,8 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
         { name: 'Quotation Guide', icon: 'book-outline', route: '/(protected)/quotation-guide', visible: true },
         { name: 'Quotation Relationship', icon: 'options-outline', route: '/(protected)/rates-management', visible: isAdmin },
         { name: 'Policies PDF', icon: 'shield-checkmark-outline', route: '/(protected)/policies', visible: isAdmin || isManager || hasPermission('quotation.generate_pdf') || hasPermission('policy.view') },
+        { name: 'Renewals', icon: 'refresh-circle-outline', route: '/(protected)/renewals', visible: isAdmin || isManager || hasPermission('lead.view') },
+        { name: 'SOPs & Guidelines', icon: 'library-outline', route: '/(protected)/sops', visible: isAdmin || isManager || true },
         { name: 'Import List', icon: 'cloud-upload-outline', route: '/(protected)/leads/import', visible: isAdmin || hasPermission('lead.import') },
         { name: 'Spreadsheets', icon: 'grid-outline', route: '/(protected)/sheets', visible: isAdmin || hasPermission('data.view') || hasPermission('data.manage_documents') },
         { name: 'CRM Pipeline', icon: 'person-add-outline', route: '/(protected)/crm', visible: isAdmin || hasPermission('crm.view') || (!isAccountant && !isHrManager) },
@@ -81,10 +83,12 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
       label: 'MANAGEMENT & FINANCE',
       items: [
         { name: 'Policies To Be Done', icon: 'shield-checkmark-outline', route: '/(protected)/policy-approvals', visible: isAdmin || isManager || hasPermission('policy.view') },
-        { name: 'Finance & Ledger', icon: 'wallet-outline', route: '/(protected)/finance', visible: isAdmin || isAccountant || hasPermission('accounts.view') },
+        { name: 'Daily Accounts', icon: 'receipt-outline', route: '/(protected)/daily-accounts', visible: true },
+        { name: 'Finance & Ledger', icon: 'wallet-outline', route: '/(protected)/finance', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
+        { name: 'Data Approvals', icon: 'checkmark-done-outline', route: '/(protected)/data-approvals', visible: isAdmin || isManager || hasPermission('data.approve') },
         { name: 'Users & Staff', icon: 'person-outline', route: '/(protected)/users', visible: isAdmin || isHrManager || hasPermission('user.view') },
         { name: 'Onboarding Approvals', icon: 'checkmark-circle-outline', route: '/(protected)/onboarding-approvals', visible: isAdmin || isHrManager || isManager || hasPermission('user.create') },
-        { name: 'Payroll & Salaries', icon: 'cash-outline', route: '/(protected)/payroll', visible: isAdmin || isHrManager || hasPermission('accounts.manage_salary') },
+        { name: 'Payroll & Salaries', icon: 'cash-outline', route: '/(protected)/payroll', visible: isAdmin || isManager || isHrManager || hasPermission('accounts.manage_salary') },
         { name: 'HR Desk', icon: 'people-circle-outline', route: '/(protected)/hr', visible: true },
         { name: 'Customer Responses', icon: 'chatbubbles-outline', route: '/(protected)/responses', visible: isAdmin || hasPermission('template.view') },
         { name: 'Roles & Permissions', icon: 'ribbon-outline', route: '/(protected)/roles', visible: isAdmin },

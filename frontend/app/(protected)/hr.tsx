@@ -9,6 +9,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
 import DatePickerSelector from '../../src/components/DatePickerSelector';
+import HrWorkspacePanel from '../../src/components/HrWorkspacePanel';
 
 interface DropdownProps {
   label: string;
@@ -414,6 +415,7 @@ export default function HRScreen() {
           keyExtractor={i => i.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
           contentContainerStyle={{ padding: Spacing.md, gap: Spacing.sm }}
+          ListHeaderComponent={<HrWorkspacePanel />}
           ListEmptyComponent={
             <View style={styles.empty}>
               <Ionicons name="calendar-outline" size={48} color={Colors.textLight} />
@@ -532,6 +534,8 @@ export default function HRScreen() {
           </Pressable>
         </View>
       </View>
+
+      <HrWorkspacePanel />
 
       {/* Stats Cards */}
       <View style={styles.statsContainer}>
