@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, AppStateStatus, Alert } from 'react-native';
+import Constants from 'expo-constants';
 import { supabase } from '../lib/supabase';
 import { useCacheStore } from '../store/cacheStore';
 
@@ -77,7 +78,10 @@ const AuthContext = createContext<AuthContextType>({
   verifyStaffOtp: async () => ({} as User),
 });
 
-const LIVE_API_BASE = 'https://admin-panel-delta-steel.vercel.app';
+const LIVE_API_BASE =
+  Constants.expoConfig?.extra?.apiUrl ||
+  process.env.EXPO_PUBLIC_API_URL ||
+  'https://admin-panel-delta-steel.vercel.app';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);

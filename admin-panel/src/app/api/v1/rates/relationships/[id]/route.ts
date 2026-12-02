@@ -12,9 +12,10 @@ export async function PATCH(
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const role = context.role?.toUpperCase()
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
+  const role = context.role?.toUpperCase() || ''
+  const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+    return NextResponse.json({ error: 'Forbidden: Super Admin access required' }, { status: 403 })
   }
 
   try {
@@ -89,9 +90,10 @@ export async function DELETE(
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const role = context.role?.toUpperCase()
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
+  const role = context.role?.toUpperCase() || ''
+  const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+    return NextResponse.json({ error: 'Forbidden: Super Admin access required' }, { status: 403 })
   }
 
   try {

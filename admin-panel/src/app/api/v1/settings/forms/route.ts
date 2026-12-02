@@ -306,9 +306,13 @@ export async function POST(req: NextRequest) {
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const userRole = context.role?.toUpperCase() || ''
-  const isAdmin = userRole.includes('ADMIN') || userRole.includes('SUPER')
-  if (!isAdmin) {
-    return NextResponse.json({ error: 'Forbidden: Only Administrators can modify form configurations.' }, { status: 403 })
+  const isSuperAdminOrManager =
+    userRole.includes('SUPER') ||
+    userRole === 'MANAGER' ||
+    (userRole.includes('MANAGER') && !userRole.includes('HR')) ||
+    context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  if (!isSuperAdminOrManager) {
+    return NextResponse.json({ error: 'Forbidden: Only Super Admin or Manager can modify form configurations.' }, { status: 403 })
   }
 
   try {
@@ -378,9 +382,13 @@ export async function DELETE(req: NextRequest) {
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const userRole = context.role?.toUpperCase() || ''
-  const isAdmin = userRole.includes('ADMIN') || userRole.includes('SUPER')
-  if (!isAdmin) {
-    return NextResponse.json({ error: 'Forbidden: Only Administrators can reset form configurations.' }, { status: 403 })
+  const isSuperAdminOrManager =
+    userRole.includes('SUPER') ||
+    userRole === 'MANAGER' ||
+    (userRole.includes('MANAGER') && !userRole.includes('HR')) ||
+    context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  if (!isSuperAdminOrManager) {
+    return NextResponse.json({ error: 'Forbidden: Only Super Admin or Manager can reset form configurations.' }, { status: 403 })
   }
 
   try {
