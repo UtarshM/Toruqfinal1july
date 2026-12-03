@@ -405,8 +405,8 @@ export default function DashboardScreen() {
         startDate: new Date(leaveStartDate.trim()).toISOString(),
         endDate: new Date(leaveEndDate.trim()).toISOString(),
         reason: leaveReason.trim(),
-        type: leaveType,
-        status: 'pending',
+        type: leaveType.charAt(0).toUpperCase() + leaveType.slice(1),
+        status: 'Pending',
       });
       setLeaveModalVisible(false);
       setLeaveReason('');

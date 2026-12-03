@@ -93,27 +93,25 @@ export async function POST(req: NextRequest) {
       }
     })
 
-    // Notify Admins / HR about new leave application
+    // Notify Super Admin & HR Manager without blocking the API response
     const applicantName = leave.user?.fullName || 'An employee'
     const dateRangeStr = `${formatDateDMY(startDate)} - ${formatDateDMY(endDate)}`
-    
-    await notifyRole('Admin', {
+    const notifPayload = {
       title: `🏖️ Leave Request: ${applicantName}`,
       body: `${applicantName} applied for ${leave.type} leave (${dateRangeStr}, ${leave.days} days). Reason: ${leave.reason || 'Not specified'}`,
-      type: 'action',
+      type: 'action' as const,
       entityType: 'leave_request',
       entityId: leave.id,
       data: { leaveId: leave.id, userId: targetUserId }
-    }).catch(() => {})
+    }
 
-    await notifyRole('Super Admin', {
-      title: `🏖️ Leave Request: ${applicantName}`,
-      body: `${applicantName} applied for ${leave.type} leave (${dateRangeStr}, ${leave.days} days). Reason: ${leave.reason || 'Not specified'}`,
-      type: 'action',
-      entityType: 'leave_request',
-      entityId: leave.id,
-      data: { leaveId: leave.id, userId: targetUserId }
-    }).catch(() => {})
+    await Promise.race([
+      Promise.allSettled([
+        notifyRole('Super Admin', notifPayload),
+        notifyRole('HR Manager', notifPayload),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
+    ])
 
     return NextResponse.json(leave)
   } catch (error) {
