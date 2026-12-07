@@ -12,29 +12,17 @@ export async function GET(req: NextRequest) {
     if (authHeader) {
       await validateAuth(req).catch(() => null)
     }
-  } catch {}
+  } catch { }
 
   try {
-    const cached = getCachedRateData<any[]>('rates_companies')
-    if (cached) {
-      return NextResponse.json(cached, {
-        headers: {
-          'Cache-Control': 'no-store, max-age=0',
-          'X-Cache': 'HIT'
-        }
-      })
-    }
-
     const companies = await prisma.companyDetail.findMany({
       where: { status: 1 },
       orderBy: { name: 'asc' }
     })
-    setCachedRateData('rates_companies', companies)
 
     return NextResponse.json(companies, {
       headers: {
-        'Cache-Control': 'no-store, max-age=0',
-        'X-Cache': 'MISS'
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       }
     })
   } catch (err) {
@@ -47,9 +35,8 @@ export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const role = (context.role || '').toUpperCase().replace(/_/g, ' ')
-  const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+  const role = context.role?.toUpperCase()
+  if (role !== 'SUPER ADMIN' && role !== 'ADMIN') {
     return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
   }
 

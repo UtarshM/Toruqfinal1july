@@ -15,16 +15,6 @@ export async function GET(req: NextRequest) {
   } catch {}
 
   try {
-    const cached = getCachedRateData<any[]>('rates_relationships')
-    if (cached) {
-      return NextResponse.json(cached, {
-        headers: {
-          'Cache-Control': 'no-store, max-age=0',
-          'X-Cache': 'HIT'
-        }
-      })
-    }
-
     const relations = await prisma.quotationRelationship.findMany({
       where: { status: { in: [1, 2] } },
       include: {
@@ -33,12 +23,10 @@ export async function GET(req: NextRequest) {
       },
       orderBy: { createdAt: 'desc' }
     })
-    setCachedRateData('rates_relationships', relations)
 
     return NextResponse.json(relations, {
       headers: {
-        'Cache-Control': 'no-store, max-age=0',
-        'X-Cache': 'MISS'
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       }
     })
   } catch (err) {

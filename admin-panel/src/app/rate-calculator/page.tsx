@@ -2,8 +2,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { fetchApi } from '@/lib/api'
-import { 
-  Calculator, Calendar, Info, CheckCircle2, Save, RefreshCw, 
+import {
+  Calculator, Calendar, Info, CheckCircle2, Save, RefreshCw,
   Edit2, Trash2, Plus, X, Search, Building, TrendingUp, AlertCircle, Download, MessageCircle
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
@@ -45,9 +45,9 @@ interface SavedCalculationRecord {
 
 export default function RateCalculatorPage() {
   const { user } = useAuth()
-  const roleUpper = (user?.role?.name?.toUpperCase() || '').replace(/_/g, ' ')
+  const roleUpper = user?.role?.name?.toUpperCase() || ''
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('SUPER') || isSuperAdminEmail
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail
 
   const formTopRef = useRef<HTMLDivElement>(null)
 
@@ -98,7 +98,7 @@ export default function RateCalculatorPage() {
         if (parsed.subCalcs) setSubCalcs(parsed.subCalcs)
         if (parsed.calcTab) setCalcTab(parsed.calcTab)
       }
-    } catch {}
+    } catch { }
   }, [])
 
   // Auto-persist draft to sessionStorage
@@ -116,16 +116,17 @@ export default function RateCalculatorPage() {
           subCalcs,
           calcTab
         }))
-      } catch {}
+      } catch { }
     }
   }, [recordDate, recordPercentage, subCalcs, calcTab])
 
   const fetchInitialData = async () => {
     setIsLoadingConfig(true)
     try {
+      const ts = Date.now()
       const [compRes, relRes] = await Promise.all([
-        fetchApi('/api/v1/rates/companies'),
-        fetchApi('/api/v1/rates/relationships')
+        fetchApi(`/api/v1/rates/companies?t=${ts}`),
+        fetchApi(`/api/v1/rates/relationships?t=${ts}`)
       ])
       setCompanies(compRes || [])
       setRelationships(relRes || [])
@@ -238,7 +239,7 @@ export default function RateCalculatorPage() {
 
   // Clear or reset entire form
   const handleResetForm = () => {
-    try { sessionStorage.removeItem('torque_rate_calculator_draft') } catch {}
+    try { sessionStorage.removeItem('torque_rate_calculator_draft') } catch { }
     setEditingId(null)
     setRecordDate(getISTDateString(0))
     setRecordPercentage('')
@@ -383,7 +384,7 @@ export default function RateCalculatorPage() {
             Rate Calculator
           </h2>
           <p className="text-xs font-semibold text-slate-500 mt-1">
-            {isAdmin 
+            {isAdmin
               ? 'Calculate customer rates, benefit margins, and manage saved multi-calculator comparison records.'
               : 'Calculate customer rates and view saved Rate Calculator 1 records.'}
           </p>
@@ -435,9 +436,8 @@ export default function RateCalculatorPage() {
 
       {/* Feedback Banner */}
       {actionMessage && (
-        <div className={`mb-6 p-4 rounded-2xl text-xs font-bold flex items-center gap-2 shadow-xs animate-in fade-in ${
-          actionMessage.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-800'
-        }`}>
+        <div className={`mb-6 p-4 rounded-2xl text-xs font-bold flex items-center gap-2 shadow-xs animate-in fade-in ${actionMessage.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-800'
+          }`}>
           {actionMessage.type === 'success' ? <CheckCircle2 size={16} className="text-emerald-600" /> : <AlertCircle size={16} className="text-rose-600" />}
           <span>{actionMessage.text}</span>
         </div>
@@ -445,10 +445,10 @@ export default function RateCalculatorPage() {
 
       {/* Main Unified Calculator Card */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden mb-10">
-        
+
         {/* Record Header & Common Fields Bar */}
         <div className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          
+
           {/* Sub-Calculator Tabs */}
           {isAdmin ? (
             <div className="flex items-center gap-2">
@@ -461,11 +461,10 @@ export default function RateCalculatorPage() {
                   <button
                     key={tabNum}
                     onClick={() => setCalcTab(tabNum as 1 | 2 | 3)}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                      isActive
-                        ? 'bg-slate-900 text-white shadow-md'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100/80'
-                    }`}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${isActive
+                      ? 'bg-slate-900 text-white shadow-md'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100/80'
+                      }`}
                   >
                     <span>Rate Calculator {tabNum}</span>
                     {hasVal && (
@@ -530,7 +529,7 @@ export default function RateCalculatorPage() {
           {currentSubCalc.companyId && (
             currentSubCalc.hasRuleFound ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-[11px] font-bold border border-emerald-200">
-                <CheckCircle2 size={12} /> {isAdmin 
+                <CheckCircle2 size={12} /> {isAdmin
                   ? `Preset Rule Applied (${recordPercentage}% + ₹${currentSubCalc.profit || 0})`
                   : 'Policy Rule Applied'}
               </span>
@@ -550,7 +549,7 @@ export default function RateCalculatorPage() {
           </div>
         ) : (
           <div className="p-6 md:p-8 space-y-5">
-            
+
             {/* 1. Company Selection */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label className="w-44 text-xs font-black uppercase tracking-wider text-slate-500 shrink-0 flex items-center gap-1.5">
@@ -830,7 +829,7 @@ export default function RateCalculatorPage() {
               </span>
             </h3>
             <p className="text-xs text-slate-500">
-              {isAdmin 
+              {isAdmin
                 ? 'All saved calculations containing Calculator 1, Calculator 2, and Calculator 3 comparisons.'
                 : 'All saved calculations for Rate Calculator 1.'}
             </p>
@@ -870,7 +869,7 @@ export default function RateCalculatorPage() {
               <Calculator className="mx-auto text-slate-300" size={36} />
               <p className="text-sm font-bold text-slate-700">No Rate Calculator Entries Found</p>
               <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                {savedRecords.length === 0 
+                {savedRecords.length === 0
                   ? 'Fill in the calculator form above and click "Save Calculation" to record your first entry.'
                   : 'No saved calculations matched your search query.'}
               </p>
@@ -895,8 +894,8 @@ export default function RateCalculatorPage() {
                     const c3 = rec.calculator3 || {}
 
                     return (
-                      <tr 
-                        key={rec.id} 
+                      <tr
+                        key={rec.id}
                         className={`transition-colors ${isCurrentlyEditing ? 'bg-amber-50/40' : 'hover:bg-slate-50/60'}`}
                       >
                         {/* Date & Percentage */}
@@ -1061,11 +1060,10 @@ export default function RateCalculatorPage() {
                             {/* Edit Action Button */}
                             <button
                               onClick={() => handleEditRecord(rec)}
-                              className={`p-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shadow-2xs ${
-                                isCurrentlyEditing 
-                                  ? 'bg-amber-600 text-white hover:bg-amber-700' 
-                                  : 'bg-white border border-slate-200 hover:bg-blue-50 text-blue-700 hover:border-blue-300'
-                              }`}
+                              className={`p-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shadow-2xs ${isCurrentlyEditing
+                                ? 'bg-amber-600 text-white hover:bg-amber-700'
+                                : 'bg-white border border-slate-200 hover:bg-blue-50 text-blue-700 hover:border-blue-300'
+                                }`}
                               title="Edit rate calculation"
                             >
                               <Edit2 size={13} />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   View,
@@ -94,61 +94,61 @@ function DropdownSelector({
         >
           <View style={styles.modalBackdrop}>
             <View style={styles.dropdownModalContent}>
-            <View style={styles.dropdownModalHeader}>
-              <Text style={styles.dropdownModalTitle}>{label}</Text>
-              <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={24} color="#1E293B" />
-              </Pressable>
-            </View>
-
-            {searchable && (
-              <View style={styles.searchContainer}>
-                <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder={`Search ${label.toLowerCase()}...`}
-                  placeholderTextColor="#94A3B8"
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  autoCorrect={false}
-                />
-                {searchQuery.length > 0 && (
-                  <Pressable onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
-                    <Ionicons name="close-circle" size={16} color="#94A3B8" />
-                  </Pressable>
-                )}
+              <View style={styles.dropdownModalHeader}>
+                <Text style={styles.dropdownModalTitle}>{label}</Text>
+                <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
+                  <Ionicons name="close" size={24} color="#1E293B" />
+                </Pressable>
               </View>
-            )}
 
-            <ScrollView style={styles.optionsList} keyboardShouldPersistTaps="handled">
-              {filteredOptions.length === 0 ? (
-                <Text style={styles.noOptionsText}>No options found</Text>
-              ) : (
-                filteredOptions.map((opt) => {
-                  const isSelected = opt.value === selectedValue;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      style={[styles.optionItem, isSelected && styles.optionItemActive]}
-                      onPress={() => {
-                        onSelect(opt.value);
-                        setModalVisible(false);
-                      }}
-                    >
-                      <Text
-                        style={[styles.optionText, isSelected && styles.optionTextActive]}
-                        numberOfLines={2}
-                      >
-                        {opt.label}
-                      </Text>
-                      {isSelected && <Ionicons name="checkmark" size={18} color="#002FA7" />}
+              {searchable && (
+                <View style={styles.searchContainer}>
+                  <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder={`Search ${label.toLowerCase()}...`}
+                    placeholderTextColor="#94A3B8"
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    autoCorrect={false}
+                  />
+                  {searchQuery.length > 0 && (
+                    <Pressable onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                      <Ionicons name="close-circle" size={16} color="#94A3B8" />
                     </Pressable>
-                  );
-                })
+                  )}
+                </View>
               )}
-            </ScrollView>
+
+              <ScrollView style={styles.optionsList} keyboardShouldPersistTaps="handled">
+                {filteredOptions.length === 0 ? (
+                  <Text style={styles.noOptionsText}>No options found</Text>
+                ) : (
+                  filteredOptions.map((opt) => {
+                    const isSelected = opt.value === selectedValue;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        style={[styles.optionItem, isSelected && styles.optionItemActive]}
+                        onPress={() => {
+                          onSelect(opt.value);
+                          setModalVisible(false);
+                        }}
+                      >
+                        <Text
+                          style={[styles.optionText, isSelected && styles.optionTextActive]}
+                          numberOfLines={2}
+                        >
+                          {opt.label}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark" size={18} color="#002FA7" />}
+                      </Pressable>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
           </View>
-        </View>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -180,10 +180,9 @@ const emptySubCalc: SubCalcState = {
 export default function RateCalculatorScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase().replace(/_/g, ' ') || '';
+  const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('SUPER') || isSuperAdminEmail;
-  const manualRuleRef = useRef(false);
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -212,22 +211,23 @@ export default function RateCalculatorScreen() {
     if (isUserInitiated) setIsSyncing(true);
     setLoadingConfig(true);
     try {
+      const ts = Date.now();
       const [compRes, relRes] = await Promise.all([
-        api.get('/rates/companies').catch((err) => {
+        api.get(`/rates/companies?t=${ts}`).catch((err) => {
           console.warn('[RateCalc] Companies fetch note:', err?.message || err);
           return null;
         }),
-        api.get('/rates/relationships').catch((err) => {
+        api.get(`/rates/relationships?t=${ts}`).catch((err) => {
           console.warn('[RateCalc] Relationships fetch note:', err?.message || err);
           return null;
         })
       ]);
 
-      const rawComps = Array.isArray(compRes?.data ?? compRes) 
-        ? (compRes?.data ?? compRes) 
+      const rawComps = Array.isArray(compRes?.data ?? compRes)
+        ? (compRes?.data ?? compRes)
         : ((compRes?.data ?? compRes)?.companies || []);
-      const rawRels = Array.isArray(relRes?.data ?? relRes) 
-        ? (relRes?.data ?? relRes) 
+      const rawRels = Array.isArray(relRes?.data ?? relRes)
+        ? (relRes?.data ?? relRes)
         : [];
 
       if (rawComps && rawComps.length > 0) {
@@ -312,7 +312,7 @@ export default function RateCalculatorScreen() {
     const targetName = (selectedComp?.name || targetCompanyId || '').trim().toLowerCase();
 
     // 1. Direct ID match on active rules (status 1 or 2)
-    let matched = relationships.find(r => 
+    let matched = relationships.find(r =>
       (r.status === 1 || r.status === 2 || r.status === undefined) && (
         r.companyId === targetId ||
         r.company?.id === targetId ||
@@ -332,7 +332,7 @@ export default function RateCalculatorScreen() {
     }
 
     // 3. Fallback matching ignoring status filter
-    matched = relationships.find(r => 
+    matched = relationships.find(r =>
       r.companyId === targetId ||
       r.company?.id === targetId ||
       r.id === targetId
@@ -352,7 +352,7 @@ export default function RateCalculatorScreen() {
 
   // Synchronize calcState with latest relationships whenever relationships change
   useEffect(() => {
-    if (!calcState.companyId || relationships.length === 0 || manualRuleRef.current) return;
+    if (!calcState.companyId || relationships.length === 0) return;
 
     const compRel = findMatchingRelationship(calcState.companyId);
     if (compRel) {
@@ -390,7 +390,6 @@ export default function RateCalculatorScreen() {
 
   // Instant Local Rule Lookup on Company Selection (0ms)
   const handleSelectCompany = (companyId: string) => {
-    manualRuleRef.current = false;
     // Find matching relationship locally from SQLite / Seed cached array
     const compRel = findMatchingRelationship(companyId);
 
@@ -453,7 +452,7 @@ export default function RateCalculatorScreen() {
             };
           });
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
@@ -466,7 +465,7 @@ export default function RateCalculatorScreen() {
       const pct = cur.percentage || 0;
       const prof = cur.profit || 0;
 
-      if (net > 0 && total > 0 && (pct > 0 || prof > 0)) {
+      if (pct > 0 && prof >= 0 && net > 0 && total > 0) {
         // Calculator 1 formula: Rate = Total - (Net * Pct / 100) + Profit
         const rateNum = Math.round(total - (net * (pct / 100)) + prof);
         updated.rate = String(rateNum);
@@ -474,25 +473,6 @@ export default function RateCalculatorScreen() {
       } else {
         updated.rate = '';
         updated.benefit = '';
-      }
-      return updated;
-    });
-  };
-
-  // Admin-only live Percentage & Profit override
-  const handleAdminRuleChange = (field: 'percentage' | 'profit', value: string) => {
-    manualRuleRef.current = true;
-    const numVal = parseFloat(value) || 0;
-    setCalcState(cur => {
-      const updated = { ...cur, [field]: numVal };
-      const net = parseFloat(cur.netPremium) || 0;
-      const total = parseFloat(cur.totalPremium) || 0;
-      const pct = field === 'percentage' ? numVal : (cur.percentage || 0);
-      const prof = field === 'profit' ? numVal : (cur.profit || 0);
-      if (net > 0 && total > 0) {
-        const rateNum = Math.round(total - (net * (pct / 100)) + prof);
-        updated.rate = String(rateNum);
-        updated.benefit = String(Math.round(total - rateNum));
       }
 
       return updated;
@@ -730,8 +710,8 @@ export default function RateCalculatorScreen() {
           <Ionicons name="menu-outline" size={26} color="#1E293B" />
         </Pressable>
         <Text style={styles.headerTitle}>Rate Calculator</Text>
-        <Pressable 
-          onPress={() => fetchMasterData(true)} 
+        <Pressable
+          onPress={() => fetchMasterData(true)}
           style={styles.menuBtn}
           disabled={isSyncing}
         >
@@ -803,29 +783,17 @@ export default function RateCalculatorScreen() {
                 </View>
               </View>
 
-              {/* Profit & Percentage Rule: ADMIN ONLY (Editable) */}
+              {/* Profit & Percentage Rule: ADMIN ONLY */}
               {isAdmin && (
                 <View style={styles.ruleCard}>
                   <View style={styles.ruleItem}>
-                    <Text style={styles.ruleTitle}>Percentage Rule (%)</Text>
-                    <TextInput
-                      style={[styles.ruleValue, { borderBottomWidth: 1, borderBottomColor: '#CBD5E1', minWidth: 64, textAlign: 'center', paddingVertical: 2 }]}
-                      value={String(calcState.percentage ?? '')}
-                      onChangeText={(v) => handleAdminRuleChange('percentage', v)}
-                      keyboardType="numeric"
-                      placeholder="0"
-                    />
+                    <Text style={styles.ruleTitle}>Percentage Rule</Text>
+                    <Text style={styles.ruleValue}>{calcState.percentage}%</Text>
                   </View>
                   <View style={styles.ruleDivider} />
                   <View style={styles.ruleItem}>
-                    <Text style={styles.ruleTitle}>Profit Rule (₹)</Text>
-                    <TextInput
-                      style={[styles.ruleValue, { borderBottomWidth: 1, borderBottomColor: '#CBD5E1', minWidth: 72, textAlign: 'center', paddingVertical: 2 }]}
-                      value={String(calcState.profit ?? '')}
-                      onChangeText={(v) => handleAdminRuleChange('profit', v)}
-                      keyboardType="numeric"
-                      placeholder="0"
-                    />
+                    <Text style={styles.ruleTitle}>Profit Rule</Text>
+                    <Text style={styles.ruleValue}>₹{calcState.profit}</Text>
                   </View>
                 </View>
               )}
@@ -945,55 +913,55 @@ export default function RateCalculatorScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.modalContainer}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalIconBg}>
-                <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
+              <View style={styles.modalHeader}>
+                <View style={styles.modalIconBg}>
+                  <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>Share on WhatsApp</Text>
+                  <Text style={styles.modalSub}>Send quote directly to customer</Text>
+                </View>
+                <Pressable onPress={() => setIsWhatsAppModalVisible(false)} style={styles.modalCloseBtn}>
+                  <Ionicons name="close" size={20} color="#64748B" />
+                </Pressable>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Share on WhatsApp</Text>
-                <Text style={styles.modalSub}>Send quote directly to customer</Text>
+
+              <Text style={styles.modalLabel}>CUSTOMER MOBILE NUMBER (OPTIONAL)</Text>
+              <TextInput
+                style={styles.phoneInput}
+                value={whatsAppPhone}
+                onChangeText={setWhatsAppPhone}
+                keyboardType="phone-pad"
+                maxLength={13}
+                placeholder="Enter 10-digit number or leave empty"
+                placeholderTextColor="#94A3B8"
+              />
+              <Text style={styles.helperText}>
+                Leave empty to select any contact directly in WhatsApp.
+              </Text>
+
+              <Text style={[styles.modalLabel, { marginTop: 12 }]}>QUOTE MESSAGE PREVIEW</Text>
+              <TextInput
+                style={styles.modalMsgInput}
+                value={whatsAppMessage}
+                onChangeText={setWhatsAppMessage}
+                multiline={true}
+                numberOfLines={6}
+                textAlignVertical="top"
+              />
+
+              <View style={styles.modalActionCol}>
+                <Pressable style={styles.sendWhatsAppMainBtn} onPress={handleSendWhatsAppText}>
+                  <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
+                  <Text style={styles.sendWhatsAppMainBtnText}>Open WhatsApp & Send Message</Text>
+                </Pressable>
+
+                <Pressable style={styles.shareImageAlsoBtn} onPress={handleShareImageAndWhatsApp}>
+                  <Ionicons name="image-outline" size={17} color="#002FA7" />
+                  <Text style={styles.shareImageAlsoBtnText}>Share Watermarked Card Image</Text>
+                </Pressable>
               </View>
-              <Pressable onPress={() => setIsWhatsAppModalVisible(false)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={20} color="#64748B" />
-              </Pressable>
             </View>
-
-            <Text style={styles.modalLabel}>CUSTOMER MOBILE NUMBER (OPTIONAL)</Text>
-            <TextInput
-              style={styles.phoneInput}
-              value={whatsAppPhone}
-              onChangeText={setWhatsAppPhone}
-              keyboardType="phone-pad"
-              maxLength={13}
-              placeholder="Enter 10-digit number or leave empty"
-              placeholderTextColor="#94A3B8"
-            />
-            <Text style={styles.helperText}>
-              Leave empty to select any contact directly in WhatsApp.
-            </Text>
-
-            <Text style={[styles.modalLabel, { marginTop: 12 }]}>QUOTE MESSAGE PREVIEW</Text>
-            <TextInput
-              style={styles.modalMsgInput}
-              value={whatsAppMessage}
-              onChangeText={setWhatsAppMessage}
-              multiline={true}
-              numberOfLines={6}
-              textAlignVertical="top"
-            />
-
-            <View style={styles.modalActionCol}>
-              <Pressable style={styles.sendWhatsAppMainBtn} onPress={handleSendWhatsAppText}>
-                <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
-                <Text style={styles.sendWhatsAppMainBtnText}>Open WhatsApp & Send Message</Text>
-              </Pressable>
-
-              <Pressable style={styles.shareImageAlsoBtn} onPress={handleShareImageAndWhatsApp}>
-                <Ionicons name="image-outline" size={17} color="#002FA7" />
-                <Text style={styles.shareImageAlsoBtnText}>Share Watermarked Card Image</Text>
-              </Pressable>
-            </View>
-          </View>
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>

@@ -100,9 +100,9 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
 export default function RatesManagementScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase().replace(/_/g, ' ') || '';
+  const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('SUPER') || isSuperAdminEmail;
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'rules' | 'companies'>('rules');
@@ -147,16 +147,17 @@ export default function RatesManagementScreen() {
 
     // 2. Resilient live API fetch in background
     try {
+      const ts = Date.now();
       const [compRes, relRes, catRes] = await Promise.all([
-        api.get('/rates/companies').catch((err) => {
+        api.get(`/rates/companies?t=${ts}`).catch((err) => {
           console.warn('[QuotationRelationship] Companies fetch notice:', err?.message || err);
           return null;
         }),
-        api.get('/rates/relationships').catch((err) => {
+        api.get(`/rates/relationships?t=${ts}`).catch((err) => {
           console.warn('[QuotationRelationship] Relationships fetch notice:', err?.message || err);
           return null;
         }),
-        api.get('/rates/categories').catch(() => null)
+        api.get(`/rates/categories?t=${ts}`).catch(() => null)
       ]);
 
       const rawComps = Array.isArray(compRes?.data ?? compRes)
@@ -205,7 +206,7 @@ export default function RatesManagementScreen() {
       const res = await api.post('/rates/companies', { name: trimmed });
       setCompanyName('');
       Alert.alert('Success', 'Company added successfully!');
-      
+
       // Optimistic local add
       const newComp = res || { id: `temp-${Date.now()}`, name: trimmed, status: 1 };
       setCompanies(prev => [newComp, ...prev]);
@@ -288,7 +289,7 @@ export default function RatesManagementScreen() {
 
       setRules(prev => {
         const next = id ? prev.map(r => r.id === id ? { ...r, ...updatedRuleObj } : r) : [updatedRuleObj, ...prev];
-        setCacheItem('rate_relationships', next).catch(() => {});
+        setCacheItem('rate_relationships', next).catch(() => { });
         return next;
       });
 
@@ -681,7 +682,7 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: { color: '#64748B', fontSize: FontSize.md, fontWeight: '700' },
   emptyText: { textAlign: 'center', color: '#94A3B8', paddingVertical: Spacing.xl, fontSize: FontSize.sm, fontStyle: 'italic' },
-  
+
   card: {
     flexDirection: 'row',
     alignItems: 'center',
