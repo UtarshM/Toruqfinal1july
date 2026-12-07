@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
-import { api } from '../../src/utils/api';
+import { api, BASE_URL } from '../../src/utils/api';
 import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { Ionicons } from '@expo/vector-icons';
 import Sidebar from '../../src/components/Sidebar';
@@ -145,20 +145,30 @@ export default function RatesManagementScreen() {
       console.warn('[QuotationRelationship] Cache read note:', e);
     }
 
-    // 2. Resilient live API fetch in background
+    // 2. Resilient live API fetch in background (direct fetch to avoid auth-refresh stall)
     try {
       const ts = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      const fetchJson = async (path: string) => {
+        try {
+          const res = await fetch(`${BASE_URL}/api/v1${path}`, {
+            method: 'GET',
+            headers: { 'Cache-Control': 'no-cache' },
+            signal: controller.signal,
+          });
+          if (!res.ok) return null;
+          return await res.json();
+        } catch {
+          return null;
+        }
+      };
+
       const [compRes, relRes, catRes] = await Promise.all([
-        api.get(`/rates/companies?t=${ts}`).catch((err) => {
-          console.warn('[QuotationRelationship] Companies fetch notice:', err?.message || err);
-          return null;
-        }),
-        api.get(`/rates/relationships?t=${ts}`).catch((err) => {
-          console.warn('[QuotationRelationship] Relationships fetch notice:', err?.message || err);
-          return null;
-        }),
-        api.get(`/rates/categories?t=${ts}`).catch(() => null)
-      ]);
+        fetchJson(`/rates/companies?t=${ts}`),
+        fetchJson(`/rates/relationships?t=${ts}`),
+        fetchJson(`/rates/categories?t=${ts}`),
+      ]).finally(() => clearTimeout(timer));
 
       const rawComps = Array.isArray(compRes?.data ?? compRes)
         ? (compRes?.data ?? compRes)
@@ -249,13 +259,12 @@ export default function RatesManagementScreen() {
       return;
     }
 
-    // Default category fallback to satisfy schema constraint if categories are bypassed
-    const defaultCategoryId = categoryId || categories[0]?.id || '5314f6a8-adf6-455f-a006-c4e1067908f2';
+    const resolvedCategoryId = categoryId || (!id && categories[0]?.id ? categories[0].id : undefined);
 
     try {
-      const body = {
+      const body: any = {
         companyId,
-        categoryId: defaultCategoryId,
+        ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
         percentage: pct,
         profit: prof,
         remarks: remarks?.trim() || null,
@@ -308,7 +317,11 @@ export default function RatesManagementScreen() {
         style: 'destructive',
         onPress: async () => {
           try {
-            setRules(prev => prev.filter(r => r.id !== id));
+            setRules(prev => {
+              const next = prev.filter(r => r.id !== id);
+              setCacheItem('rate_relationships', next).catch(() => {});
+              return next;
+            });
             await api.delete(`/rates/relationships/${id}`);
             loadData(false);
           } catch (err: any) {
