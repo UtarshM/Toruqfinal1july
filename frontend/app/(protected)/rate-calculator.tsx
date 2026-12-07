@@ -214,27 +214,35 @@ export default function RateCalculatorScreen() {
     setLoadingConfig(true);
     try {
       const ts = Date.now();
-      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000));
-      const fetchPromise = Promise.all([
-        api.get(`/rates/companies?t=${ts}`).catch((err) => {
-          console.warn('[RateCalc] Companies fetch note:', err?.message || err);
-          return null;
-        }),
-        api.get(`/rates/relationships?t=${ts}`).catch((err) => {
-          console.warn('[RateCalc] Relationships fetch note:', err?.message || err);
-          return null;
-        })
-      ]);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
 
-      const result = await Promise.race([fetchPromise, timeoutPromise]);
-      if (!result) {
+      const fetchJson = async (path: string) => {
+        try {
+          const res = await fetch(`${BASE_URL}/api/v1${path}`, {
+            method: 'GET',
+            headers: { 'Cache-Control': 'no-cache' },
+            signal: controller.signal,
+          });
+          if (!res.ok) return null;
+          return await res.json();
+        } catch (err: any) {
+          console.warn(`[RateCalc] Fetch ${path} note:`, err?.message || err);
+          return null;
+        }
+      };
+
+      const [compRes, relRes] = await Promise.all([
+        fetchJson(`/rates/companies?t=${ts}`),
+        fetchJson(`/rates/relationships?t=${ts}`),
+      ]).finally(() => clearTimeout(timer));
+
+      if (!compRes && !relRes) {
         if (isUserInitiated) {
-          Alert.alert('Sync Timeout', 'Server took too long to respond. Using latest cached rates.');
+          Alert.alert('Sync Notice', 'Could not reach server. Using latest cached rates.');
         }
         return;
       }
-
-      const [compRes, relRes] = result;
       const rawComps = Array.isArray(compRes?.data ?? compRes)
         ? (compRes?.data ?? compRes)
         : ((compRes?.data ?? compRes)?.companies || []);
