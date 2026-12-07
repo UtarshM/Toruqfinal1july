@@ -208,7 +208,7 @@ export async function validateAuth(
     // Check for specific permission if required
     if (requiredPermission) {
       const roleUpper = (context.role || '').toUpperCase();
-      const isSuperAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper === 'ADMIN' || context.email === 'torqueautoadvisor@gmail.com' || context.permissions.includes('*');
+      const isSuperAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper.includes('SUPER') || context.email === 'torqueautoadvisor@gmail.com' || context.permissions.includes('*');
       if (isSuperAdmin) {
         return {
           context,
@@ -219,6 +219,37 @@ export async function validateAuth(
       // HR Manager has full authority to manage users (users.*) and HR records (hr.*)
       const isHr = roleUpper.includes('HR');
       if (isHr && (requiredPermission.startsWith('user.') || requiredPermission.startsWith('users.') || requiredPermission.startsWith('hr.'))) {
+        return {
+          context,
+          userProfile: profile
+        };
+      }
+
+      // Manager has full operational authority (Salary/Accounts, Data Corrections, Renewals, Sales, Docs, Fitness, Claims, HR)
+      // Strictly excludes Roles/Permissions and Profit/Margin Grid configuration
+      const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !isHr);
+      const managerAllowedPrefixes = [
+        'accounts.',
+        'data.',
+        'hr.',
+        'user.',
+        'users.',
+        'fitness.',
+        'claims.',
+        'claim.',
+        'loan.',
+        'rto.',
+        'lead.',
+        'leads.',
+        'policy.',
+        'policies.',
+        'sops.',
+      ];
+      if (
+        isManager &&
+        (managerAllowedPrefixes.some((p) => requiredPermission.startsWith(p)) ||
+          requiredPermission === 'quotation.generate_pdf')
+      ) {
         return {
           context,
           userProfile: profile

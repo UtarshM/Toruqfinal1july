@@ -12,29 +12,17 @@ export async function GET(req: NextRequest) {
     if (authHeader) {
       await validateAuth(req).catch(() => null)
     }
-  } catch {}
+  } catch { }
 
   try {
-    const cached = getCachedRateData<any[]>('rates_companies')
-    if (cached) {
-      return NextResponse.json(cached, {
-        headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
-          'X-Cache': 'HIT'
-        }
-      })
-    }
-
     const companies = await prisma.companyDetail.findMany({
       where: { status: 1 },
       orderBy: { name: 'asc' }
     })
-    setCachedRateData('rates_companies', companies)
 
     return NextResponse.json(companies, {
       headers: {
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
-        'X-Cache': 'MISS'
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       }
     })
   } catch (err) {

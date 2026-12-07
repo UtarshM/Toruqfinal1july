@@ -17,6 +17,17 @@
       "distribution": "internal",
       "channel": "preview"
     },
+    "staging": {
+      "node": "22.13.0",
+      "android": {
+        "buildType": "apk"
+      },
+      "distribution": "internal",
+      "channel": "staging",
+      "env": {
+        "APP_VARIANT": "staging"
+      }
+    },
     "preview-simulator": {
       "node": "22.13.0",
       "ios": {

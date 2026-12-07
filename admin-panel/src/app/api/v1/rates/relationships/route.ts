@@ -15,16 +15,6 @@ export async function GET(req: NextRequest) {
   } catch {}
 
   try {
-    const cached = getCachedRateData<any[]>('rates_relationships')
-    if (cached) {
-      return NextResponse.json(cached, {
-        headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
-          'X-Cache': 'HIT'
-        }
-      })
-    }
-
     const relations = await prisma.quotationRelationship.findMany({
       where: { status: { in: [1, 2] } },
       include: {
@@ -33,12 +23,10 @@ export async function GET(req: NextRequest) {
       },
       orderBy: { createdAt: 'desc' }
     })
-    setCachedRateData('rates_relationships', relations)
 
     return NextResponse.json(relations, {
       headers: {
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
-        'X-Cache': 'MISS'
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       }
     })
   } catch (err) {
@@ -53,8 +41,8 @@ export async function POST(req: NextRequest) {
 
   const role = context.role?.toUpperCase() || ''
   const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN' && !isSuperAdminEmail) {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
+  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+    return NextResponse.json({ error: 'Forbidden: Super Admin access required' }, { status: 403 })
   }
 
   try {
@@ -145,8 +133,8 @@ export async function DELETE(req: NextRequest) {
 
   const role = context.role?.toUpperCase() || ''
   const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN' && !isSuperAdminEmail) {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
+  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+    return NextResponse.json({ error: 'Forbidden: Super Admin access required' }, { status: 403 })
   }
 
   try {

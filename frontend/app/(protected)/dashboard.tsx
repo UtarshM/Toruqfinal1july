@@ -316,8 +316,18 @@ export default function DashboardScreen() {
 
   const handleProceedMakePolicy = async () => {
     const rawV = makePolicyVehicle.trim().toUpperCase();
+    const rawName = makePolicyClientName.trim();
+    const rawPhone = makePolicyPhone.replace(/\D/g, '');
     if (!rawV) {
       Alert.alert('Vehicle Required', 'Please enter a vehicle registration number (e.g. GJ01AB1234).');
+      return;
+    }
+    if (!rawName) {
+      Alert.alert('Customer Name Required', 'Please enter the Client / Customer Name.');
+      return;
+    }
+    if (rawPhone.length !== 10) {
+      Alert.alert('Phone Required', 'Please enter a valid 10-digit Customer Phone Number.');
       return;
     }
     const cleanReg = rawV.replace(/[^A-Za-z0-9]/g, '');
@@ -405,8 +415,8 @@ export default function DashboardScreen() {
         startDate: new Date(leaveStartDate.trim()).toISOString(),
         endDate: new Date(leaveEndDate.trim()).toISOString(),
         reason: leaveReason.trim(),
-        type: leaveType,
-        status: 'pending',
+        type: leaveType.charAt(0).toUpperCase() + leaveType.slice(1),
+        status: 'Pending',
       });
       setLeaveModalVisible(false);
       setLeaveReason('');
@@ -1809,7 +1819,7 @@ export default function DashboardScreen() {
               </View>
 
               <View style={styles.makePolicyInputWrap}>
-                <Text style={styles.leaveInputLabel}>Client / Customer Name (Optional)</Text>
+                <Text style={styles.leaveInputLabel}>Client / Customer Name *</Text>
                 <TextInput
                   style={styles.makePolicyTextInput}
                   placeholder="e.g. Rajesh Kumar"
@@ -1820,7 +1830,7 @@ export default function DashboardScreen() {
               </View>
 
               <View style={styles.makePolicyInputWrap}>
-                <Text style={styles.leaveInputLabel}>Customer Phone Number (Optional)</Text>
+                <Text style={styles.leaveInputLabel}>Customer Phone Number *</Text>
                 <TextInput
                   style={styles.makePolicyTextInput}
                   placeholder="e.g. 9876543210"

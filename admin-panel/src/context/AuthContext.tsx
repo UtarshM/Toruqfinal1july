@@ -61,10 +61,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const accessToken = session.access_token
     setToken(accessToken)
 
+    // Unblock UI immediately using session metadata while full role/permissions hydrate in background
+    if (!user && session.user) {
+      const isSuperAdminEmail = (session.user.email || '').toLowerCase() === 'torqueautoadvisor@gmail.com'
+      setUser({
+        id: session.user.id,
+        email: session.user.email,
+        fullName: session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'Team Member',
+        permissions: isSuperAdminEmail ? ['*'] : [],
+      })
+      setIsLoading(false)
+    }
+
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 8000)
+
     try {
       const response = await fetch('/api/v1/auth/me', {
         headers: { 'Authorization': `Bearer ${accessToken}` },
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: controller.signal,
       })
       
       if (response.ok) {
@@ -119,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
       }
     } finally {
+      clearTimeout(timeoutId)
       isFetchingProfileRef.current = false
       setIsLoading(false)
     }

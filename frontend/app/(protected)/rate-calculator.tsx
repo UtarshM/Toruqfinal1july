@@ -94,61 +94,61 @@ function DropdownSelector({
         >
           <View style={styles.modalBackdrop}>
             <View style={styles.dropdownModalContent}>
-            <View style={styles.dropdownModalHeader}>
-              <Text style={styles.dropdownModalTitle}>{label}</Text>
-              <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={24} color="#1E293B" />
-              </Pressable>
-            </View>
-
-            {searchable && (
-              <View style={styles.searchContainer}>
-                <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder={`Search ${label.toLowerCase()}...`}
-                  placeholderTextColor="#94A3B8"
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  autoCorrect={false}
-                />
-                {searchQuery.length > 0 && (
-                  <Pressable onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
-                    <Ionicons name="close-circle" size={16} color="#94A3B8" />
-                  </Pressable>
-                )}
+              <View style={styles.dropdownModalHeader}>
+                <Text style={styles.dropdownModalTitle}>{label}</Text>
+                <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
+                  <Ionicons name="close" size={24} color="#1E293B" />
+                </Pressable>
               </View>
-            )}
 
-            <ScrollView style={styles.optionsList} keyboardShouldPersistTaps="handled">
-              {filteredOptions.length === 0 ? (
-                <Text style={styles.noOptionsText}>No options found</Text>
-              ) : (
-                filteredOptions.map((opt) => {
-                  const isSelected = opt.value === selectedValue;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      style={[styles.optionItem, isSelected && styles.optionItemActive]}
-                      onPress={() => {
-                        onSelect(opt.value);
-                        setModalVisible(false);
-                      }}
-                    >
-                      <Text
-                        style={[styles.optionText, isSelected && styles.optionTextActive]}
-                        numberOfLines={2}
-                      >
-                        {opt.label}
-                      </Text>
-                      {isSelected && <Ionicons name="checkmark" size={18} color="#002FA7" />}
+              {searchable && (
+                <View style={styles.searchContainer}>
+                  <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder={`Search ${label.toLowerCase()}...`}
+                    placeholderTextColor="#94A3B8"
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    autoCorrect={false}
+                  />
+                  {searchQuery.length > 0 && (
+                    <Pressable onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                      <Ionicons name="close-circle" size={16} color="#94A3B8" />
                     </Pressable>
-                  );
-                })
+                  )}
+                </View>
               )}
-            </ScrollView>
+
+              <ScrollView style={styles.optionsList} keyboardShouldPersistTaps="handled">
+                {filteredOptions.length === 0 ? (
+                  <Text style={styles.noOptionsText}>No options found</Text>
+                ) : (
+                  filteredOptions.map((opt) => {
+                    const isSelected = opt.value === selectedValue;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        style={[styles.optionItem, isSelected && styles.optionItemActive]}
+                        onPress={() => {
+                          onSelect(opt.value);
+                          setModalVisible(false);
+                        }}
+                      >
+                        <Text
+                          style={[styles.optionText, isSelected && styles.optionTextActive]}
+                          numberOfLines={2}
+                        >
+                          {opt.label}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark" size={18} color="#002FA7" />}
+                      </Pressable>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
           </View>
-        </View>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -211,22 +211,23 @@ export default function RateCalculatorScreen() {
     if (isUserInitiated) setIsSyncing(true);
     setLoadingConfig(true);
     try {
+      const ts = Date.now();
       const [compRes, relRes] = await Promise.all([
-        api.get('/rates/companies').catch((err) => {
+        api.get(`/rates/companies?t=${ts}`).catch((err) => {
           console.warn('[RateCalc] Companies fetch note:', err?.message || err);
           return null;
         }),
-        api.get('/rates/relationships').catch((err) => {
+        api.get(`/rates/relationships?t=${ts}`).catch((err) => {
           console.warn('[RateCalc] Relationships fetch note:', err?.message || err);
           return null;
         })
       ]);
 
-      const rawComps = Array.isArray(compRes?.data ?? compRes) 
-        ? (compRes?.data ?? compRes) 
+      const rawComps = Array.isArray(compRes?.data ?? compRes)
+        ? (compRes?.data ?? compRes)
         : ((compRes?.data ?? compRes)?.companies || []);
-      const rawRels = Array.isArray(relRes?.data ?? relRes) 
-        ? (relRes?.data ?? relRes) 
+      const rawRels = Array.isArray(relRes?.data ?? relRes)
+        ? (relRes?.data ?? relRes)
         : [];
 
       if (rawComps && rawComps.length > 0) {
@@ -311,7 +312,7 @@ export default function RateCalculatorScreen() {
     const targetName = (selectedComp?.name || targetCompanyId || '').trim().toLowerCase();
 
     // 1. Direct ID match on active rules (status 1 or 2)
-    let matched = relationships.find(r => 
+    let matched = relationships.find(r =>
       (r.status === 1 || r.status === 2 || r.status === undefined) && (
         r.companyId === targetId ||
         r.company?.id === targetId ||
@@ -331,7 +332,7 @@ export default function RateCalculatorScreen() {
     }
 
     // 3. Fallback matching ignoring status filter
-    matched = relationships.find(r => 
+    matched = relationships.find(r =>
       r.companyId === targetId ||
       r.company?.id === targetId ||
       r.id === targetId
@@ -451,7 +452,7 @@ export default function RateCalculatorScreen() {
             };
           });
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
@@ -709,8 +710,8 @@ export default function RateCalculatorScreen() {
           <Ionicons name="menu-outline" size={26} color="#1E293B" />
         </Pressable>
         <Text style={styles.headerTitle}>Rate Calculator</Text>
-        <Pressable 
-          onPress={() => fetchMasterData(true)} 
+        <Pressable
+          onPress={() => fetchMasterData(true)}
           style={styles.menuBtn}
           disabled={isSyncing}
         >
@@ -912,55 +913,55 @@ export default function RateCalculatorScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.modalContainer}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalIconBg}>
-                <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
+              <View style={styles.modalHeader}>
+                <View style={styles.modalIconBg}>
+                  <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>Share on WhatsApp</Text>
+                  <Text style={styles.modalSub}>Send quote directly to customer</Text>
+                </View>
+                <Pressable onPress={() => setIsWhatsAppModalVisible(false)} style={styles.modalCloseBtn}>
+                  <Ionicons name="close" size={20} color="#64748B" />
+                </Pressable>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Share on WhatsApp</Text>
-                <Text style={styles.modalSub}>Send quote directly to customer</Text>
+
+              <Text style={styles.modalLabel}>CUSTOMER MOBILE NUMBER (OPTIONAL)</Text>
+              <TextInput
+                style={styles.phoneInput}
+                value={whatsAppPhone}
+                onChangeText={setWhatsAppPhone}
+                keyboardType="phone-pad"
+                maxLength={13}
+                placeholder="Enter 10-digit number or leave empty"
+                placeholderTextColor="#94A3B8"
+              />
+              <Text style={styles.helperText}>
+                Leave empty to select any contact directly in WhatsApp.
+              </Text>
+
+              <Text style={[styles.modalLabel, { marginTop: 12 }]}>QUOTE MESSAGE PREVIEW</Text>
+              <TextInput
+                style={styles.modalMsgInput}
+                value={whatsAppMessage}
+                onChangeText={setWhatsAppMessage}
+                multiline={true}
+                numberOfLines={6}
+                textAlignVertical="top"
+              />
+
+              <View style={styles.modalActionCol}>
+                <Pressable style={styles.sendWhatsAppMainBtn} onPress={handleSendWhatsAppText}>
+                  <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
+                  <Text style={styles.sendWhatsAppMainBtnText}>Open WhatsApp & Send Message</Text>
+                </Pressable>
+
+                <Pressable style={styles.shareImageAlsoBtn} onPress={handleShareImageAndWhatsApp}>
+                  <Ionicons name="image-outline" size={17} color="#002FA7" />
+                  <Text style={styles.shareImageAlsoBtnText}>Share Watermarked Card Image</Text>
+                </Pressable>
               </View>
-              <Pressable onPress={() => setIsWhatsAppModalVisible(false)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={20} color="#64748B" />
-              </Pressable>
             </View>
-
-            <Text style={styles.modalLabel}>CUSTOMER MOBILE NUMBER (OPTIONAL)</Text>
-            <TextInput
-              style={styles.phoneInput}
-              value={whatsAppPhone}
-              onChangeText={setWhatsAppPhone}
-              keyboardType="phone-pad"
-              maxLength={13}
-              placeholder="Enter 10-digit number or leave empty"
-              placeholderTextColor="#94A3B8"
-            />
-            <Text style={styles.helperText}>
-              Leave empty to select any contact directly in WhatsApp.
-            </Text>
-
-            <Text style={[styles.modalLabel, { marginTop: 12 }]}>QUOTE MESSAGE PREVIEW</Text>
-            <TextInput
-              style={styles.modalMsgInput}
-              value={whatsAppMessage}
-              onChangeText={setWhatsAppMessage}
-              multiline={true}
-              numberOfLines={6}
-              textAlignVertical="top"
-            />
-
-            <View style={styles.modalActionCol}>
-              <Pressable style={styles.sendWhatsAppMainBtn} onPress={handleSendWhatsAppText}>
-                <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
-                <Text style={styles.sendWhatsAppMainBtnText}>Open WhatsApp & Send Message</Text>
-              </Pressable>
-
-              <Pressable style={styles.shareImageAlsoBtn} onPress={handleShareImageAndWhatsApp}>
-                <Ionicons name="image-outline" size={17} color="#002FA7" />
-                <Text style={styles.shareImageAlsoBtnText}>Share Watermarked Card Image</Text>
-              </Pressable>
-            </View>
-          </View>
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>

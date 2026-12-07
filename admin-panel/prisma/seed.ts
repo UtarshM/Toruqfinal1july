@@ -48,7 +48,7 @@ const PERMISSIONS = [
 ]
 
 const ROLES = [
-  "Super Admin", "Admin", "Manager", "Sales Executive", "Field Executive", "RTO Executive",
+  "Super Admin", "Manager", "Sales Executive", "Field Executive", "RTO Executive",
   "Claims Executive", "Loan Executive", "CRM Executive", "Accountant", "HR Manager", "Viewer"
 ]
 
@@ -79,24 +79,23 @@ async function main() {
   const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     "Super Admin": PERMISSIONS, // All 106 permissions
 
-    "Admin": PERMISSIONS.filter(p => !p.startsWith("system.")), // All except system config
-
     "Manager": [
-      // Full visibility + management, no delete for sensitive data
+      // Full visibility + management, no delete for sensitive data, no profit/grid/roles
       "dashboard.view_agent", "dashboard.view_manager", "dashboard.export",
       "lead.view", "lead.create", "lead.edit", "lead.assign", "lead.import", "lead.export", "lead.change_status",
       "crm.view", "crm.create", "crm.edit", "crm.manage_followups", "crm.view_revenue",
       "quotation.view", "quotation.create", "quotation.edit", "quotation.generate_pdf", "quotation.share",
+      "policy.view", "policy.create", "policy.edit",
       "claims.view", "claims.create", "claims.edit", "claims.update_status",
       "loan.view", "loan.create", "loan.edit", "loan.update_status", "loan.track_conversion",
       "rto.view", "rto.create", "rto.edit", "rto.update_status", "rto.track_payment",
       "vahan.view", "vahan.create", "vahan.edit", "vahan.update_status", "vahan.track_payment",
       "fitness.view", "fitness.create", "fitness.edit", "fitness.update_status",
       "visit.view", "visit.create", "visit.edit", "visit.manage_followups",
-      "hr.view", "hr.view_performance",
-      "accounts.view", "accounts.view_reports", "accounts.export",
+      "hr.view", "hr.create", "hr.edit", "hr.manage_attendance", "hr.manage_leave", "hr.view_performance",
+      "accounts.view", "accounts.create_entry", "accounts.edit_entry", "accounts.view_reports", "accounts.export", "accounts.manage_salary",
       "notification.view", "notification.send",
-      "data.view", "data.create", "data.manage_documents",
+      "data.view", "data.create", "data.edit", "data.approve_changes", "data.manage_documents",
       "template.view",
       "users.view", "users.create", "users.edit"
     ],

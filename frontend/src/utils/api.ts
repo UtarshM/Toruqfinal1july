@@ -3,11 +3,14 @@
  * Thin fetch wrapper that automatically attaches the Supabase JWT to every request.
  * Always uses the live Vercel backend — localhost is NOT available on mobile.
  */
-  import { supabase } from '../lib/supabase';
+import Constants from 'expo-constants';
+import { supabase } from '../lib/supabase';
 
 export const getBaseUrl = () => {
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
+  const extraUrl = Constants.expoConfig?.extra?.apiUrl;
+  const raw = extraUrl || process.env.EXPO_PUBLIC_API_URL;
+  if (raw) {
+    return String(raw).replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
   }
   return 'https://admin-panel-delta-steel.vercel.app';
 };

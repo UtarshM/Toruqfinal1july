@@ -25,15 +25,38 @@ export default function DashboardPage() {
   const [endDate, setEndDate] = useState(() => getISTDateString(0))
 
   const cacheKey = `${startDate}_${endDate}`
-  const [stats, setStats] = useState<any>(statsCache[cacheKey] || null)
+  const [stats, setStats] = useState<any>(() => {
+    if (statsCache[cacheKey]) return statsCache[cacheKey]
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(`torque_stats_${cacheKey}`)
+        if (saved) {
+          const parsed = JSON.parse(saved)
+          statsCache[cacheKey] = parsed
+          return parsed
+        }
+      } catch {}
+    }
+    return null
+  })
   const [team, setTeam] = useState<any[]>(teamCache[cacheKey] || [])
-  const [loading, setLoading] = useState(!statsCache[cacheKey])
+  const [loading, setLoading] = useState(!stats)
 
   // Sync state with cache when cacheKey changes
   useEffect(() => {
-    setStats(statsCache[cacheKey] || null)
+    let cached = statsCache[cacheKey]
+    if (!cached && typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(`torque_stats_${cacheKey}`)
+        if (saved) {
+          cached = JSON.parse(saved)
+          statsCache[cacheKey] = cached
+        }
+      } catch {}
+    }
+    setStats(cached || null)
     setTeam(teamCache[cacheKey] || [])
-    setLoading(!statsCache[cacheKey])
+    setLoading(!cached)
   }, [cacheKey])
 
   const load = async () => {
@@ -47,6 +70,9 @@ export default function DashboardPage() {
       setStats(data)
       statsCache[cacheKey] = data
       cacheTimestamps[cacheKey] = Date.now()
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem(`torque_stats_${cacheKey}`, JSON.stringify(data)) } catch {}
+      }
 
       if (data?.view === 'manager') {
         const teamData = await fetchApi('/api/v1/manager/team')
