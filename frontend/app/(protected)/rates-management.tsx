@@ -282,15 +282,17 @@ export default function RatesManagementScreen() {
           };
 
       let savedRel: any = null;
-      if (id) {
-        const res = await api.patch(`/rates/relationships/${id}`, body);
-        savedRel = res?.data ?? res;
-        Alert.alert('Success', 'Quotation relationship updated successfully!');
-      } else {
-        const res = await api.post('/rates/relationships', body);
-        savedRel = res?.data ?? res;
-        Alert.alert('Success', 'Quotation relationship created successfully!');
-      }
+      const savePromise = id
+        ? api.patch(`/rates/relationships/${id}`, body)
+        : api.post('/rates/relationships', body);
+
+      const res = await Promise.race([
+        savePromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Update timed out after 10s. Please check connection and try again.')), 10000)
+        ),
+      ]);
+      savedRel = res?.data ?? res;
 
       // Optimistically persist to local cache immediately so Rate Calculator reflects changes instantly
       const compObj = companies.find(c => c.id === companyId);
@@ -313,6 +315,8 @@ export default function RatesManagementScreen() {
       });
 
       setRuleForm({ id: '', companyId: '', categoryId: '', percentage: '', profit: '', remarks: '', status: '1' });
+      setSavingRule(false);
+      Alert.alert('Success', id ? 'Quotation relationship updated successfully!' : 'Quotation relationship created successfully!');
       loadData(false);
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Failed to save quotation relationship');

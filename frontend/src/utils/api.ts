@@ -37,7 +37,10 @@ export async function safeRefreshToken(): Promise<string | null> {
             return session.access_token;
           }
 
-          const { data, error } = await supabase.auth.refreshSession();
+          const { data, error } = await Promise.race([
+          supabase.auth.refreshSession(),
+          new Promise<any>((resolve) => setTimeout(() => resolve({ data: { session: null }, error: new Error('timeout') }), 4000)),
+        ]);
           if (error || !data.session) {
             return session?.access_token || null;
           }
@@ -49,7 +52,10 @@ export async function safeRefreshToken(): Promise<string | null> {
         if (session?.access_token && session.expires_at && session.expires_at - nowSec > 60) {
           return session.access_token;
         }
-        const { data, error } = await supabase.auth.refreshSession();
+        const { data, error } = await Promise.race([
+          supabase.auth.refreshSession(),
+          new Promise<any>((resolve) => setTimeout(() => resolve({ data: { session: null }, error: new Error('timeout') }), 4000)),
+        ]);
         if (error || !data.session) {
           return session?.access_token || null;
         }
