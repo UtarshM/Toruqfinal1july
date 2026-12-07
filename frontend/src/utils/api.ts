@@ -76,29 +76,49 @@ export async function safeRefreshToken(): Promise<string | null> {
   return tabRefreshPromise;
 }
 
+let cachedToken: string | null = null;
+let cachedTokenExp = 0;
+
+try {
+  supabase.auth.onAuthStateChange((_event, session) => {
+    cachedToken = session?.access_token ?? null;
+    cachedTokenExp = session?.expires_at ?? 0;
+  });
+} catch {}
+
 async function getValidToken(): Promise<string | null> {
   try {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (cachedToken && (!cachedTokenExp || cachedTokenExp - nowSec > 60)) {
+      return cachedToken;
+    }
+
     const sessionRes = await Promise.race([
       supabase.auth.getSession(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
     ]);
     const session = (sessionRes as any)?.data?.session;
-    if (!session) return null;
+    if (!session) return cachedToken;
 
-    const nowSec = Math.floor(Date.now() / 1000);
+    cachedToken = session.access_token ?? null;
+    cachedTokenExp = session.expires_at ?? 0;
+
     const isExpiringSoon = session.expires_at ? (session.expires_at - nowSec < 90) : false;
 
     if (isExpiringSoon) {
       const refreshed = await Promise.race([
         safeRefreshToken(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
       ]);
-      if (refreshed) return refreshed;
+      if (refreshed) {
+        cachedToken = refreshed;
+        return refreshed;
+      }
     }
 
-    return session.access_token ?? null;
+    return cachedToken;
   } catch {
-    return null;
+    return cachedToken;
   }
 }
 
