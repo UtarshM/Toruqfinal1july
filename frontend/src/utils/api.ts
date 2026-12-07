@@ -72,14 +72,21 @@ export async function safeRefreshToken(): Promise<string | null> {
 
 async function getValidToken(): Promise<string | null> {
   try {
-    const { data: { session } } = await supabase.auth.getSession();
+    const sessionRes = await Promise.race([
+      supabase.auth.getSession(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+    ]);
+    const session = (sessionRes as any)?.data?.session;
     if (!session) return null;
 
     const nowSec = Math.floor(Date.now() / 1000);
     const isExpiringSoon = session.expires_at ? (session.expires_at - nowSec < 90) : false;
 
     if (isExpiringSoon) {
-      const refreshed = await safeRefreshToken();
+      const refreshed = await Promise.race([
+        safeRefreshToken(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
       if (refreshed) return refreshed;
     }
 
@@ -108,8 +115,12 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
   const cleanPath = path.replace(/\/+(\?|$)/, '$1');
   const url = `${BASE_URL}/api/v1${cleanPath}`;
 
+  const controller = new AbortController();
+  const reqTimer = setTimeout(() => controller.abort(), 15000);
+
   try {
-    const response = await fetch(url, config);
+    const response = await fetch(url, { ...config, signal: controller.signal });
+    clearTimeout(reqTimer);
     if (!response.ok) {
       // If 401 Unauthorized, attempt to refresh token once and retry
       if (response.status === 401 && !isRetry) {
@@ -146,6 +157,10 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
       throw new Error('Server returned invalid JSON response');
     }
   } catch (err: any) {
+    clearTimeout(reqTimer);
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your internet connection.');
+    }
     throw new Error(err?.message || 'Network request failed');
   }
 }
