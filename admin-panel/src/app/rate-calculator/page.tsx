@@ -45,9 +45,9 @@ interface SavedCalculationRecord {
 
 export default function RateCalculatorPage() {
   const { user } = useAuth()
-  const roleUpper = user?.role?.name?.toUpperCase() || ''
+  const roleUpper = (user?.role?.name?.toUpperCase() || '').replace(/_/g, ' ')
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('SUPER') || isSuperAdminEmail
 
   const formTopRef = useRef<HTMLDivElement>(null)
 
