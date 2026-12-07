@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -105,6 +105,7 @@ export default function RatesManagementScreen() {
   const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
   const [activeTab, setActiveTab] = useState<'rules' | 'companies'>('rules');
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -398,6 +399,7 @@ export default function RatesManagementScreen() {
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -516,15 +518,18 @@ export default function RatesManagementScreen() {
                     <View style={styles.actions}>
                       <Pressable
                         style={styles.actionIcon}
-                        onPress={() => setRuleForm({
-                          id: item.id,
-                          companyId: item.companyId,
-                          categoryId: item.categoryId || '',
-                          percentage: String(item.percentage ?? ''),
-                          profit: String(item.profit ?? ''),
-                          remarks: item.remarks || '',
-                          status: String(item.status ?? '1')
-                        })}
+                        onPress={() => {
+                          setRuleForm({
+                            id: item.id,
+                            companyId: item.companyId || item.company?.id || '',
+                            categoryId: item.categoryId || '',
+                            percentage: String(item.percentage ?? ''),
+                            profit: String(item.profit ?? ''),
+                            remarks: item.remarks || '',
+                            status: String(item.status ?? '1')
+                          });
+                          scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+                        }}
                       >
                         <Ionicons name="create-outline" size={18} color="#2563EB" />
                       </Pressable>
