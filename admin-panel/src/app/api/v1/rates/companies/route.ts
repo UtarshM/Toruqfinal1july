@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
     if (cached) {
       return NextResponse.json(cached, {
         headers: {
-          'Cache-Control': 'no-store, max-age=0',
+          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
           'X-Cache': 'HIT'
         }
       })
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(companies, {
       headers: {
-        'Cache-Control': 'no-store, max-age=0',
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
         'X-Cache': 'MISS'
       }
     })
@@ -47,9 +47,8 @@ export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const role = (context.role || '').toUpperCase().replace(/_/g, ' ')
-  const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+  const role = context.role?.toUpperCase()
+  if (role !== 'SUPER ADMIN' && role !== 'ADMIN') {
     return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
   }
 

@@ -1,7 +1,6 @@
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { invalidateRateCache } from '@/lib/rate-cache'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -75,7 +74,6 @@ export async function PATCH(
       where: { id },
       data
     })
-    invalidateRateCache()
 
     return NextResponse.json(updated)
   } catch (err) {
@@ -115,7 +113,6 @@ export async function DELETE(
         updatedBy: context.userId
       }
     })
-    invalidateRateCache()
 
     return NextResponse.json({ success: true, deleted })
   } catch (err) {

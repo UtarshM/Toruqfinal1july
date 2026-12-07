@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   View,
@@ -180,10 +180,9 @@ const emptySubCalc: SubCalcState = {
 export default function RateCalculatorScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase().replace(/_/g, ' ') || '';
+  const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('SUPER') || isSuperAdminEmail;
-  const manualRuleRef = useRef(false);
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -352,7 +351,7 @@ export default function RateCalculatorScreen() {
 
   // Synchronize calcState with latest relationships whenever relationships change
   useEffect(() => {
-    if (!calcState.companyId || relationships.length === 0 || manualRuleRef.current) return;
+    if (!calcState.companyId || relationships.length === 0) return;
 
     const compRel = findMatchingRelationship(calcState.companyId);
     if (compRel) {
@@ -390,7 +389,6 @@ export default function RateCalculatorScreen() {
 
   // Instant Local Rule Lookup on Company Selection (0ms)
   const handleSelectCompany = (companyId: string) => {
-    manualRuleRef.current = false;
     // Find matching relationship locally from SQLite / Seed cached array
     const compRel = findMatchingRelationship(companyId);
 
@@ -466,7 +464,7 @@ export default function RateCalculatorScreen() {
       const pct = cur.percentage || 0;
       const prof = cur.profit || 0;
 
-      if (net > 0 && total > 0 && (pct > 0 || prof > 0)) {
+      if (pct > 0 && prof >= 0 && net > 0 && total > 0) {
         // Calculator 1 formula: Rate = Total - (Net * Pct / 100) + Profit
         const rateNum = Math.round(total - (net * (pct / 100)) + prof);
         updated.rate = String(rateNum);
@@ -474,25 +472,6 @@ export default function RateCalculatorScreen() {
       } else {
         updated.rate = '';
         updated.benefit = '';
-      }
-      return updated;
-    });
-  };
-
-  // Admin-only live Percentage & Profit override
-  const handleAdminRuleChange = (field: 'percentage' | 'profit', value: string) => {
-    manualRuleRef.current = true;
-    const numVal = parseFloat(value) || 0;
-    setCalcState(cur => {
-      const updated = { ...cur, [field]: numVal };
-      const net = parseFloat(cur.netPremium) || 0;
-      const total = parseFloat(cur.totalPremium) || 0;
-      const pct = field === 'percentage' ? numVal : (cur.percentage || 0);
-      const prof = field === 'profit' ? numVal : (cur.profit || 0);
-      if (net > 0 && total > 0) {
-        const rateNum = Math.round(total - (net * (pct / 100)) + prof);
-        updated.rate = String(rateNum);
-        updated.benefit = String(Math.round(total - rateNum));
       }
 
       return updated;
@@ -803,29 +782,17 @@ export default function RateCalculatorScreen() {
                 </View>
               </View>
 
-              {/* Profit & Percentage Rule: ADMIN ONLY (Editable) */}
+              {/* Profit & Percentage Rule: ADMIN ONLY */}
               {isAdmin && (
                 <View style={styles.ruleCard}>
                   <View style={styles.ruleItem}>
-                    <Text style={styles.ruleTitle}>Percentage Rule (%)</Text>
-                    <TextInput
-                      style={[styles.ruleValue, { borderBottomWidth: 1, borderBottomColor: '#CBD5E1', minWidth: 64, textAlign: 'center', paddingVertical: 2 }]}
-                      value={String(calcState.percentage ?? '')}
-                      onChangeText={(v) => handleAdminRuleChange('percentage', v)}
-                      keyboardType="numeric"
-                      placeholder="0"
-                    />
+                    <Text style={styles.ruleTitle}>Percentage Rule</Text>
+                    <Text style={styles.ruleValue}>{calcState.percentage}%</Text>
                   </View>
                   <View style={styles.ruleDivider} />
                   <View style={styles.ruleItem}>
-                    <Text style={styles.ruleTitle}>Profit Rule (₹)</Text>
-                    <TextInput
-                      style={[styles.ruleValue, { borderBottomWidth: 1, borderBottomColor: '#CBD5E1', minWidth: 72, textAlign: 'center', paddingVertical: 2 }]}
-                      value={String(calcState.profit ?? '')}
-                      onChangeText={(v) => handleAdminRuleChange('profit', v)}
-                      keyboardType="numeric"
-                      placeholder="0"
-                    />
+                    <Text style={styles.ruleTitle}>Profit Rule</Text>
+                    <Text style={styles.ruleValue}>₹{calcState.profit}</Text>
                   </View>
                 </View>
               )}
