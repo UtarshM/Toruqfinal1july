@@ -282,29 +282,44 @@ export default function RatesManagementScreen() {
           };
 
       const res = id
-        ? await api.patch(`/rates/relationships/${id}`, body)
+        ? await api.post('/rates/relationships/batch', {
+            updates: [
+              {
+                id,
+                percentage: pct,
+                profit: prof,
+                remarks: remarks?.trim() || null,
+                status: parseInt(status, 10) || 1
+              }
+            ]
+          })
         : await api.post('/rates/relationships', body);
       const savedRel: any = res?.data ?? res;
 
-      // Optimistically persist to local cache immediately so Rate Calculator reflects changes instantly
-      const compObj = companies.find(c => c.id === companyId);
-      const updatedRuleObj = {
-        ...(savedRel || {}),
-        id: id || savedRel?.id || `rule-${Date.now()}`,
-        companyId,
-        companyName: compObj?.name || (savedRel?.company?.name || ''),
-        company: compObj ? { id: compObj.id, name: compObj.name } : savedRel?.company,
-        percentage: pct,
-        profit: prof,
-        remarks: remarks?.trim() || null,
-        status: parseInt(status, 10) || 1
-      };
+      if (id && Array.isArray(res?.relationships)) {
+        setRules(res.relationships);
+        setCacheItem('rate_relationships', res.relationships).catch(() => { });
+      } else {
+        // Optimistically persist to local cache immediately so Rate Calculator reflects changes instantly
+        const compObj = companies.find(c => c.id === companyId);
+        const updatedRuleObj = {
+          ...(savedRel || {}),
+          id: id || savedRel?.id || `rule-${Date.now()}`,
+          companyId,
+          companyName: compObj?.name || (savedRel?.company?.name || ''),
+          company: compObj ? { id: compObj.id, name: compObj.name } : savedRel?.company,
+          percentage: pct,
+          profit: prof,
+          remarks: remarks?.trim() || null,
+          status: parseInt(status, 10) || 1
+        };
 
-      setRules(prev => {
-        const next = id ? prev.map(r => r.id === id ? { ...r, ...updatedRuleObj } : r) : [updatedRuleObj, ...prev];
-        setCacheItem('rate_relationships', next).catch(() => { });
-        return next;
-      });
+        setRules(prev => {
+          const next = id ? prev.map(r => r.id === id ? { ...r, ...updatedRuleObj } : r) : [updatedRuleObj, ...prev];
+          setCacheItem('rate_relationships', next).catch(() => { });
+          return next;
+        });
+      }
 
       setRuleForm({ id: '', companyId: '', categoryId: '', percentage: '', profit: '', remarks: '', status: '1' });
       setSavingRule(false);

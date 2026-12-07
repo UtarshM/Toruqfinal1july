@@ -80,6 +80,12 @@ let cachedToken: string | null = null;
 let cachedTokenExp = 0;
 
 try {
+  supabase.auth.getSession().then(({ data }) => {
+    if (data?.session?.access_token) {
+      cachedToken = data.session.access_token;
+      cachedTokenExp = data.session.expires_at ?? 0;
+    }
+  }).catch(() => {});
   supabase.auth.onAuthStateChange((_event, session) => {
     cachedToken = session?.access_token ?? null;
     cachedTokenExp = session?.expires_at ?? 0;
@@ -142,7 +148,7 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
   const url = `${BASE_URL}/api/v1${cleanPath}`;
 
   const controller = new AbortController();
-  const reqTimer = setTimeout(() => controller.abort(), 15000);
+  const reqTimer = setTimeout(() => controller.abort(), 25000);
 
   try {
     const response = await fetch(url, { ...config, signal: controller.signal });
