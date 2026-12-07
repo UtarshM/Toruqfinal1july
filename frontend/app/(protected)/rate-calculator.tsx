@@ -208,11 +208,14 @@ export default function RateCalculatorScreen() {
 
   // Reusable master data fetcher: queries server and saves to local multi-tier cache
   const fetchMasterData = useCallback(async (isUserInitiated = false) => {
-    if (isUserInitiated) setIsSyncing(true);
+    if (isUserInitiated) {
+      setIsSyncing(true);
+    }
     setLoadingConfig(true);
     try {
       const ts = Date.now();
-      const [compRes, relRes] = await Promise.all([
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000));
+      const fetchPromise = Promise.all([
         api.get(`/rates/companies?t=${ts}`).catch((err) => {
           console.warn('[RateCalc] Companies fetch note:', err?.message || err);
           return null;
@@ -223,6 +226,15 @@ export default function RateCalculatorScreen() {
         })
       ]);
 
+      const result = await Promise.race([fetchPromise, timeoutPromise]);
+      if (!result) {
+        if (isUserInitiated) {
+          Alert.alert('Sync Timeout', 'Server took too long to respond. Using latest cached rates.');
+        }
+        return;
+      }
+
+      const [compRes, relRes] = result;
       const rawComps = Array.isArray(compRes?.data ?? compRes)
         ? (compRes?.data ?? compRes)
         : ((compRes?.data ?? compRes)?.companies || []);
@@ -231,17 +243,15 @@ export default function RateCalculatorScreen() {
         : [];
 
       if (rawComps && rawComps.length > 0) {
-        // Exclude deactivated/removed companies (status must be 1)
         const activeComps = rawComps.filter((c: any) => c.status === 1 || c.status === undefined);
         setCompanies(activeComps);
-        await setCacheItem('rate_companies', activeComps);
+        setCacheItem('rate_companies', activeComps).catch(() => {});
       }
 
       if (rawRels && rawRels.length > 0) {
-        // Active or soft rules
         const activeRels = rawRels.filter((r: any) => r.status === 1 || r.status === 2 || r.status === undefined);
         setRelationships(activeRels);
-        await setCacheItem('rate_relationships', activeRels);
+        setCacheItem('rate_relationships', activeRels).catch(() => {});
       }
 
       if (isUserInitiated) {
@@ -254,7 +264,7 @@ export default function RateCalculatorScreen() {
       }
     } finally {
       setLoadingConfig(false);
-      if (isUserInitiated) setIsSyncing(false);
+      setIsSyncing(false);
     }
   }, []);
 
