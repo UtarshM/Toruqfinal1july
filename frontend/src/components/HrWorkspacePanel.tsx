@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import AttendoAttendanceMobile from './AttendoAttendanceMobile';
 
 const MAINTENANCE_CATEGORIES = [
   'Fan is not working',
@@ -37,7 +38,7 @@ export default function HrWorkspacePanel() {
   const isHr = roleUpper.includes('HR');
   const canManageRequests = isSuperAdmin || isManager || isHr;
 
-  const [tab, setTab] = useState<'swipes' | 'maintenance' | 'stationery' | 'referral' | 'queue'>('swipes');
+  const [tab, setTab] = useState<'swipes' | 'attendance' | 'maintenance' | 'stationery' | 'referral' | 'queue'>('swipes');
   const [swipes, setSwipes] = useState<any[]>([]);
   const [allSwipes, setAllSwipes] = useState<any[]>([]);
   const [swipeNote, setSwipeNote] = useState('');
@@ -138,6 +139,7 @@ export default function HrWorkspacePanel() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRow}>
         {[
           { id: 'swipes', label: 'Swipes & Duty' },
+          { id: 'attendance', label: 'Attendance' },
           { id: 'maintenance', label: 'Maintenance / Safai' },
           { id: 'stationery', label: 'Stationery' },
           { id: 'referral', label: 'Refer Employee' },
@@ -152,6 +154,8 @@ export default function HrWorkspacePanel() {
           </Pressable>
         ))}
       </ScrollView>
+
+      {tab === 'attendance' && <AttendoAttendanceMobile />}
 
       {tab === 'swipes' && (
         <View style={{ gap: 8 }}>

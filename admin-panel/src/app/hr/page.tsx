@@ -7,11 +7,12 @@ import { formatDateDMY, getISTDateString } from '@/lib/date-format'
 import { useAuth } from '@/context/AuthContext'
 import { useRouter } from 'next/navigation'
 import HrWorkspacePanel from '@/components/hr/HrWorkspacePanel'
+import AttendoAttendancePanel from '@/components/hr/AttendoAttendancePanel'
 
 export default function HRPage() {
   const { user, permissions } = useAuth()
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<'employees' | 'leaves'>('leaves')
+  const [activeTab, setActiveTab] = useState<'attendance' | 'employees' | 'leaves'>('attendance')
 
   // Employee state
   const [employees, setEmployees] = useState<any[]>([])
@@ -251,10 +252,21 @@ export default function HRPage() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-gray-200 gap-2">
+        <div className="flex border-b border-gray-200 gap-2 overflow-x-auto">
+          <button
+            onClick={() => setActiveTab('attendance')}
+            className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
+              activeTab === 'attendance'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <span>📊 Attendance System</span>
+          </button>
+
           <button
             onClick={() => setActiveTab('leaves')}
-            className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
               activeTab === 'leaves'
                 ? 'border-blue-600 text-blue-600'
                 : 'border-transparent text-gray-400 hover:text-gray-600'
@@ -270,7 +282,7 @@ export default function HRPage() {
 
           <button
             onClick={() => setActiveTab('employees')}
-            className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
               activeTab === 'employees'
                 ? 'border-blue-600 text-blue-600'
                 : 'border-transparent text-gray-400 hover:text-gray-600'
@@ -279,6 +291,9 @@ export default function HRPage() {
             <span>👥 Staff Directory ({employees.length})</span>
           </button>
         </div>
+
+        {/* TAB 0: ATTENDO ATTENDANCE SYSTEM */}
+        {activeTab === 'attendance' && <AttendoAttendancePanel />}
 
         {/* TAB 1: LEAVE APPLICATIONS DASHBOARD */}
         {activeTab === 'leaves' && (
