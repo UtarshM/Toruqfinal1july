@@ -147,6 +147,33 @@ export async function GET(req: NextRequest) {
       }),
     ])
 
+    // Load configurable shift templates & attendance rules (Attendo defaults: 7h FD, 4h HD, 8h30m OT)
+    const [rulesRows, shiftsRows, empShiftsRows] = await Promise.all([
+      prisma.$queryRawUnsafe<any[]>(`SELECT * FROM hr_attendance_rules WHERE id = 'default' LIMIT 1`).catch(() => []),
+      prisma.$queryRawUnsafe<any[]>(`SELECT * FROM hr_shift_templates`).catch(() => []),
+      prisma.$queryRawUnsafe<any[]>(`SELECT user_id, shift_id FROM hr_employee_shifts`).catch(() => []),
+    ])
+    const fdMins = Number(rulesRows?.[0]?.full_day_minutes ?? 420)
+    const hdMins = Number(rulesRows?.[0]?.half_day_minutes ?? 240)
+    const otMins = Number(rulesRows?.[0]?.overtime_after_minutes ?? 510)
+    const weekOffSet = new Set(
+      String(rulesRows?.[0]?.week_off_days ?? '0')
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((x) => !isNaN(x))
+    )
+    const shiftById = new Map<string, any>()
+    let defaultShift: any = { name: '9:30 - 6:00', start_time: '09:30', is_open_shift: false, grace_minutes: 15 }
+    for (const s of shiftsRows || []) {
+      shiftById.set(String(s.id), s)
+      if (s.is_default) defaultShift = s
+    }
+    const userShiftMap = new Map<string, any>()
+    for (const es of empShiftsRows || []) {
+      const sh = shiftById.get(String(es.shift_id))
+      if (sh) userShiftMap.set(String(es.user_id), sh)
+    }
+
     // Index swipes by `${userId}|${dateIST}`
     const swipeMap = new Map<string, any[]>()
     for (const s of swipesRaw || []) {
@@ -261,7 +288,18 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const overtimeMins = Math.max(0, workMins - 510) // > 8h 30m
+      const overtimeMins = Math.max(0, workMins - otMins)
+
+      // Shift punctuality
+      const empShift = userShiftMap.get(userId) || defaultShift
+      let punctuality = 'Open Shift'
+      if (!empShift.is_open_shift && firstPunchDate) {
+        const [sh, sm] = String(empShift.start_time || '09:30').split(':').map(Number)
+        const istPunch = new Date(firstPunchDate.getTime() + 5.5 * 60 * 60 * 1000)
+        const punchMins = istPunch.getUTCHours() * 60 + istPunch.getUTCMinutes()
+        const limitMins = (sh || 9) * 60 + (sm || 30) + Number(empShift.grace_minutes ?? 15)
+        punctuality = punchMins <= limitMins ? 'On Time' : 'Late'
+      }
 
       // Determine Attendo status code
       let statusCode = 'A'
@@ -270,18 +308,18 @@ export async function GET(req: NextRequest) {
       } else if (hasLeave) {
         statusCode = 'L1'
       } else if (daySwipes.length > 0) {
-        if (dateStr === todayIST && isCurrentlyWorking && workMins < 360) {
+        if (dateStr === todayIST && isCurrentlyWorking && workMins < fdMins) {
           statusCode = 'FD'
-        } else if (workMins >= 360 || (firstPunchDate && !lastPunchDate && dateStr === todayIST)) {
+        } else if (workMins >= fdMins || (firstPunchDate && !lastPunchDate && dateStr === todayIST)) {
           statusCode = 'FD'
-        } else if (workMins >= 150) {
+        } else if (workMins >= hdMins) {
           statusCode = 'HD'
         } else if (firstPunchDate && lastPunchDate) {
           statusCode = 'HD'
         } else {
           statusCode = dateStr === todayIST ? 'FD' : 'HD'
         }
-      } else if (dayOfWeek === 0) {
+      } else if (weekOffSet.has(dayOfWeek)) {
         statusCode = 'WO'
       } else if (dateStr > todayIST) {
         statusCode = '-'
@@ -292,6 +330,8 @@ export async function GET(req: NextRequest) {
       return {
         date: dateStr,
         day: dayName,
+        shiftName: empShift.name || '9:30 - 6:00',
+        punctuality,
         firstPunch: formatTime12h(firstPunchDate),
         lastPunch: formatTime12h(lastPunchDate),
         workingHours: formatDuration(workMins),

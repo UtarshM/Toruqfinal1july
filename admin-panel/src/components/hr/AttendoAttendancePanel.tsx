@@ -11,13 +11,21 @@ import {
   Clock,
   Search,
   Download,
+  FileText,
   AlertTriangle,
   Save,
   RotateCcw,
   RefreshCw,
 } from 'lucide-react'
+import {
+  GeoTrackingTab,
+  PayrollTab,
+  ShiftsRulesTab,
+  exportToXlsx,
+  exportToPdf,
+} from './AttendoExtraTabs'
 
-type SubView = 'quick' | 'master' | 'punches' | 'muster' | 'adjust'
+type SubView = 'quick' | 'master' | 'punches' | 'muster' | 'adjust' | 'geo' | 'payroll' | 'settings'
 
 const STATUS_BADGE_STYLE: Record<string, string> = {
   FD: 'text-emerald-700 bg-emerald-50 border-emerald-200',
@@ -122,76 +130,98 @@ export default function AttendoAttendancePanel() {
     URL.revokeObjectURL(url)
   }
 
-  const handleExport = () => {
-    if (!report) return
+  const buildExportPayload = () => {
+    if (!report) return null
     if (subView === 'master') {
-      const headers = ['Emp ID', 'Employee', 'Role', 'Date', 'Day', 'First Punch', 'Last Punch', 'Working Hours', 'Break Hours', 'Status']
-      const rows = (report.masterRows || []).map((r: any) => [
+      return {
+        filename: `attendance-master-${startDate}-to-${endDate}.xlsx`,
+        title: `Attendance Master (${startDate} to ${endDate})`,
+        headers: ['Emp ID', 'Employee', 'Role', 'Date', 'Day', 'First Punch', 'Last Punch', 'Working Hours', 'Break Hours', 'Status'],
+        rows: (report.masterRows || []).map((r: any) => [
+          String(r.empCode),
+          r.fullName,
+          r.role,
+          formatDateDMY(r.date),
+          r.day,
+          r.firstPunch,
+          r.lastPunch,
+          r.workingHours,
+          r.breakHours,
+          r.status,
+        ]),
+      }
+    }
+    if (subView === 'muster') {
+      return {
+        filename: `muster-report-${startDate}-to-${endDate}.xlsx`,
+        title: `Muster Report (${startDate} to ${endDate})`,
+        headers: [
+          'Emp ID',
+          'Employee',
+          'Role',
+          'Full Days',
+          'Half Days',
+          'Absent Days',
+          'Week Off',
+          'Leaves',
+          'Holidays',
+          ...datesMeta.map((d) => `${formatDateDMY(d.date)} (${d.day.slice(0, 3)})`),
+        ],
+        rows: (report.musterRows || []).map((r: any) => [
+          String(r.empCode),
+          r.fullName,
+          r.role,
+          String(r.summary.fullDays),
+          String(r.summary.halfDays),
+          String(r.summary.absentDays),
+          String(r.summary.weekOffs),
+          String(r.summary.leavesCount),
+          String(r.summary.holidays),
+          ...datesMeta.map((d) => r.days?.[d.date]?.status || '-'),
+        ]),
+      }
+    }
+    if (subView === 'punches') {
+      return {
+        filename: `daily-punch-report-${startDate}-to-${endDate}.xlsx`,
+        title: `Daily Punch Report (${startDate} to ${endDate})`,
+        headers: ['Emp ID', 'Employee', 'Role', ...datesMeta.map((d) => `${formatDateDMY(d.date)} (${d.day.slice(0, 3)})`)],
+        rows: (report.punchMatrixRows || []).map((r: any) => [
+          String(r.empCode),
+          r.fullName,
+          r.role,
+          ...datesMeta.map((d) => {
+            const punches = r.days?.[d.date]?.punches || []
+            return punches.length ? punches.map((p: any) => p.timeLabel).join(' | ') : '-'
+          }),
+        ]),
+      }
+    }
+    return {
+      filename: `quick-attendance-${quickDate}.xlsx`,
+      title: `Quick Attendance (${quickDate})`,
+      headers: ['Emp ID', 'Employee', 'Role', 'Shift', 'Punctuality', 'First Punch', 'Last Punch', 'Working Hours', 'Break Hours', 'Overtime', 'Status'],
+      rows: quickRowsFiltered.map((r: any) => [
         String(r.empCode),
         r.fullName,
         r.role,
-        formatDateDMY(r.date),
-        r.day,
-        r.firstPunch,
-        r.lastPunch,
-        r.workingHours,
-        r.breakHours,
-        r.status,
-      ])
-      exportCsv(`attendance-master-${startDate}-to-${endDate}.csv`, headers, rows)
-    } else if (subView === 'muster') {
-      const headers = [
-        'Emp ID',
-        'Employee',
-        'Role',
-        'Full Days',
-        'Half Days',
-        'Absent Days',
-        'Week Off',
-        'Leaves',
-        'Holidays',
-        ...datesMeta.map((d) => `${formatDateDMY(d.date)} (${d.day.slice(0, 3)})`),
-      ]
-      const rows = (report.musterRows || []).map((r: any) => [
-        String(r.empCode),
-        r.fullName,
-        r.role,
-        String(r.summary.fullDays),
-        String(r.summary.halfDays),
-        String(r.summary.absentDays),
-        String(r.summary.weekOffs),
-        String(r.summary.leavesCount),
-        String(r.summary.holidays),
-        ...datesMeta.map((d) => r.days?.[d.date]?.status || '-'),
-      ])
-      exportCsv(`muster-report-${startDate}-to-${endDate}.csv`, headers, rows)
-    } else if (subView === 'punches') {
-      const headers = ['Emp ID', 'Employee', 'Role', ...datesMeta.map((d) => `${formatDateDMY(d.date)} (${d.day.slice(0, 3)})`)]
-      const rows = (report.punchMatrixRows || []).map((r: any) => [
-        String(r.empCode),
-        r.fullName,
-        r.role,
-        ...datesMeta.map((d) => {
-          const punches = r.days?.[d.date]?.punches || []
-          return punches.length ? punches.map((p: any) => p.timeLabel).join(' | ') : '-'
-        }),
-      ])
-      exportCsv(`daily-punch-report-${startDate}-to-${endDate}.csv`, headers, rows)
-    } else {
-      const headers = ['Emp ID', 'Employee', 'Role', 'First Punch', 'Last Punch', 'Working Hours', 'Break Hours', 'Overtime', 'Status']
-      const rows = quickRowsFiltered.map((r: any) => [
-        String(r.empCode),
-        r.fullName,
-        r.role,
+        r.shiftName || '-',
+        r.punctuality || '-',
         r.firstPunch,
         r.lastPunch,
         r.workingHours,
         r.breakHours,
         r.overtimeHours,
         r.status,
-      ])
-      exportCsv(`quick-attendance-${quickDate}.csv`, headers, rows)
+      ]),
     }
+  }
+
+  const handleExport = (mode: 'xlsx' | 'pdf') => {
+    const payload = buildExportPayload()
+    if (!payload) return
+    if (mode === 'xlsx') exportToXlsx(payload.filename, 'Attendance', payload.headers, payload.rows)
+    else exportToPdf(payload.title, payload.headers, payload.rows)
   }
 
   const handleSaveAdjustments = async () => {
@@ -283,6 +313,9 @@ export default function AttendoAttendancePanel() {
               { id: 'punches', label: 'Daily Punch Report' },
               { id: 'muster', label: 'Muster Report' },
               ...(canManage ? [{ id: 'adjust', label: 'Bulk Adjustments' }] : []),
+              { id: 'geo', label: 'Geo Tracking' },
+              { id: 'payroll', label: 'Payroll' },
+              ...(canManage ? [{ id: 'settings', label: 'Shifts & Rules' }] : []),
             ].map((t) => (
               <button
                 key={t.id}
@@ -306,16 +339,27 @@ export default function AttendoAttendancePanel() {
             >
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
-            <button
-              onClick={handleExport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg"
-            >
-              <Download size={13} /> Export CSV
-            </button>
+            {['quick', 'master', 'punches', 'muster'].includes(subView) && (
+              <>
+                <button
+                  onClick={() => handleExport('xlsx')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg"
+                >
+                  <Download size={13} /> Export Excel
+                </button>
+                <button
+                  onClick={() => handleExport('pdf')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg"
+                >
+                  <FileText size={13} /> Export PDF
+                </button>
+              </>
+            )}
           </div>
         </div>
 
         {/* Filters Bar */}
+        {['quick', 'master', 'punches', 'muster', 'adjust'].includes(subView) && (
         <div className="p-4 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center gap-3">
           {subView === 'quick' ? (
             <div className="flex items-center gap-2">
@@ -392,6 +436,7 @@ export default function AttendoAttendancePanel() {
             </div>
           )}
         </div>
+        )}
 
         {/* 1. QUICK ATTENDANCE VIEW */}
         {subView === 'quick' && (
@@ -732,6 +777,15 @@ export default function AttendoAttendancePanel() {
             </table>
           </div>
         )}
+
+        {/* 6. LIVE GEO TRACKING */}
+        {subView === 'geo' && <GeoTrackingTab />}
+
+        {/* 7. PAYROLL PROCESSING */}
+        {subView === 'payroll' && <PayrollTab />}
+
+        {/* 8. SHIFT TEMPLATES & ATTENDANCE RULES */}
+        {subView === 'settings' && canManage && <ShiftsRulesTab onSaved={loadReport} />}
       </div>
     </div>
   )

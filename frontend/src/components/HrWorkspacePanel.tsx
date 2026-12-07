@@ -10,6 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import AttendoAttendanceMobile from './AttendoAttendanceMobile';
@@ -70,12 +71,31 @@ export default function HrWorkspacePanel() {
         setAllSwipes(allS?.items || []);
         setRequests(reqRes?.items || []);
       }
-    } catch {}
+    } catch { }
   }, [canManageRequests]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const sendGeoPing = async (note: string, showAlert = false) => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        if (showAlert) Alert.alert('Location Permission', 'Please allow location permission to send GPS ping.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      await api.post('/hr/geo-tracking', {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        note,
+      });
+      if (showAlert) Alert.alert('GPS Updated', 'Your live location has been recorded for Geo Tracking.');
+    } catch {
+      if (showAlert) Alert.alert('GPS Error', 'Could not read current GPS location.');
+    }
+  };
 
   const handleSwipe = async (swipeType: string) => {
     if ((swipeType === 'outdoor_duty' || swipeType === 'personal_work') && !swipeNote.trim()) {
@@ -84,10 +104,14 @@ export default function HrWorkspacePanel() {
     }
     setBusy(true);
     try {
-      await api.post('/hr/swipes', { swipeType, note: swipeNote.trim() });
+      const noteVal = swipeNote.trim();
+      await api.post('/hr/swipes', { swipeType, note: noteVal });
       setSwipeNote('');
       Alert.alert('Recorded', `${swipeType.replace('_', ' ').toUpperCase()} saved.`);
       loadData();
+      if (swipeType === 'punch_in' || swipeType === 'outdoor_duty' || swipeType === 'punch_out') {
+        sendGeoPing(`${swipeType}: ${noteVal}`.trim(), false);
+      }
     } catch (e: any) {
       Alert.alert('Error', e?.message || 'Failed to record swipe');
     } finally {
@@ -102,8 +126,8 @@ export default function HrWorkspacePanel() {
         type === 'maintenance'
           ? { requestType: 'maintenance', category: maintCat, description: maintDesc }
           : type === 'stationery'
-          ? { requestType: 'stationery', title: statItem, quantity: statQty, description: statDesc }
-          : { requestType: 'referral', title: refName, phone: refPhone, category: refRole, description: refDesc };
+            ? { requestType: 'stationery', title: statItem, quantity: statQty, description: statDesc }
+            : { requestType: 'referral', title: refName, phone: refPhone, category: refRole, description: refDesc };
       await api.post('/hr/requests', payload);
       if (type === 'maintenance') setMaintDesc('');
       if (type === 'stationery') {
@@ -130,7 +154,7 @@ export default function HrWorkspacePanel() {
     try {
       await api.patch('/hr/requests', { id, status });
       loadData();
-    } catch {}
+    } catch { }
   };
 
   return (
@@ -186,6 +210,14 @@ export default function HrWorkspacePanel() {
               </Pressable>
             ))}
           </View>
+          <Pressable
+            style={[styles.swipeBtn, { backgroundColor: '#0F172A', alignSelf: 'flex-start' }]}
+            onPress={() => sendGeoPing(swipeNote.trim() || 'Manual GPS check-in', true)}
+            disabled={busy}
+          >
+            <Ionicons name="location-outline" size={16} color="#FFFFFF" />
+            <Text style={styles.swipeBtnText}>Send Live GPS Ping</Text>
+          </Pressable>
           {swipes.length > 0 && (
             <View style={{ gap: 4, marginTop: 4 }}>
               <Text style={styles.subHead}>Today&apos;s Swipes:</Text>
