@@ -108,6 +108,7 @@ export default function RatesManagementScreen() {
   const scrollViewRef = useRef<ScrollView>(null);
   const [activeTab, setActiveTab] = useState<'rules' | 'companies'>('rules');
   const [loading, setLoading] = useState(false);
+  const [savingRule, setSavingRule] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Initialize with seed data for instant 0ms rendering
@@ -262,15 +263,23 @@ export default function RatesManagementScreen() {
 
     const resolvedCategoryId = categoryId || (!id && categories[0]?.id ? categories[0].id : undefined);
 
+    setSavingRule(true);
     try {
-      const body: any = {
-        companyId,
-        ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
-        percentage: pct,
-        profit: prof,
-        remarks: remarks?.trim() || null,
-        status: parseInt(status, 10) || 1
-      };
+      const body: any = id
+        ? {
+            percentage: pct,
+            profit: prof,
+            remarks: remarks?.trim() || null,
+            status: parseInt(status, 10) || 1
+          }
+        : {
+            companyId,
+            ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
+            percentage: pct,
+            profit: prof,
+            remarks: remarks?.trim() || null,
+            status: parseInt(status, 10) || 1
+          };
 
       let savedRel: any = null;
       if (id) {
@@ -307,6 +316,8 @@ export default function RatesManagementScreen() {
       loadData(false);
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Failed to save quotation relationship');
+    } finally {
+      setSavingRule(false);
     }
   };
 
@@ -474,10 +485,14 @@ export default function RatesManagementScreen() {
             />
 
             <View style={styles.btnRow}>
-              <Pressable style={styles.saveBtn} onPress={handleSaveRule}>
-                <Text style={styles.saveBtnText}>
-                  {ruleForm.id ? 'Update Relationship' : 'Save Relationship'}
-                </Text>
+              <Pressable style={[styles.saveBtn, savingRule && { opacity: 0.7 }]} onPress={handleSaveRule} disabled={savingRule}>
+                {savingRule ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveBtnText}>
+                    {ruleForm.id ? 'Update Relationship' : 'Save Relationship'}
+                  </Text>
+                )}
               </Pressable>
               {ruleForm.id ? (
                 <Pressable
