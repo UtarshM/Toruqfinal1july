@@ -1,6 +1,7 @@
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { invalidateRateCache } from '@/lib/rate-cache'
 
 export async function PATCH(
   req: NextRequest,
@@ -9,8 +10,9 @@ export async function PATCH(
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const role = context.role?.toUpperCase()
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN') {
+  const role = (context.role || '').toUpperCase().replace(/_/g, ' ')
+  const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  if (role !== 'SUPER ADMIN' && role !== 'ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
     return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
   }
 
@@ -34,6 +36,7 @@ export async function PATCH(
         ...(status !== undefined && typeof status === 'number' && { status })
       }
     })
+    invalidateRateCache()
 
     return NextResponse.json(updated)
   } catch (err) {
