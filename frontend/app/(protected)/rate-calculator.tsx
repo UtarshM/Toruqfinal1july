@@ -304,10 +304,10 @@ export default function RateCalculatorScreen() {
     }, [fetchMasterData])
   );
 
-  // Build dropdown strictly from active Quotation Relationships (deleted rules/companies never linger)
+  // Build dropdown strictly from active (status === 1) Quotation Relationships
   const allAvailableCompanies = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
-    const activeRels = relationships.filter(r => r.status === 1 || r.status === 2 || r.status === undefined);
+    const activeRels = relationships.filter(r => r.status === 1 || r.status === undefined);
     const activeCompanyIds = new Set(activeRels.map(r => r.companyId || r.company?.id).filter(Boolean));
 
     companies.forEach(c => {
