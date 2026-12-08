@@ -564,7 +564,7 @@ export default function RateCalculatorPage() {
                 >
                   <option value="">-- Select Insurance Company --</option>
                   {(relationships.length > 0
-                    ? companies.filter(c => relationships.some(r => r.companyId === c.id && (r.status === 1 || r.status === 2 || r.status === undefined)))
+                    ? companies.filter(c => relationships.some(r => r.companyId === c.id && (r.status === 1 || r.status === undefined)))
                     : companies
                   ).map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
