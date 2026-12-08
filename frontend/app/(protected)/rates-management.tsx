@@ -150,17 +150,17 @@ export default function RatesManagementScreen() {
     // 2. Resilient live API fetch in background (direct fetch to avoid auth-refresh stall)
     try {
       const ts = Date.now();
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
       const fetchJson = async (path: string) => {
         try {
-          const res = await fetch(`${BASE_URL}/api/v1${path}`, {
-            method: 'GET',
-            headers: { 'Cache-Control': 'no-cache' },
-            signal: controller.signal,
-          });
-          if (!res.ok) return null;
-          return await res.json();
+          const res = await Promise.race([
+            fetch(`${BASE_URL}/api/v1${path}`, {
+              method: 'GET',
+              headers: { 'Cache-Control': 'no-cache' },
+            }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
+          ]);
+          if (!res || !(res as Response).ok) return null;
+          return await (res as Response).json();
         } catch {
           return null;
         }
@@ -170,7 +170,7 @@ export default function RatesManagementScreen() {
         fetchJson(`/rates/companies?t=${ts}`),
         fetchJson(`/rates/relationships?t=${ts}`),
         fetchJson(`/rates/categories?t=${ts}`),
-      ]).finally(() => clearTimeout(timer));
+      ]);
 
       const rawComps = Array.isArray(compRes?.data ?? compRes)
         ? (compRes?.data ?? compRes)

@@ -147,12 +147,14 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
   const cleanPath = path.replace(/\/+(\?|$)/, '$1');
   const url = `${BASE_URL}/api/v1${cleanPath}`;
 
-  const controller = new AbortController();
-  const reqTimer = setTimeout(() => controller.abort(), 25000);
-
+  const startedAt = Date.now();
   try {
-    const response = await fetch(url, { ...config, signal: controller.signal });
-    clearTimeout(reqTimer);
+    const response = await Promise.race([
+      fetch(url, config),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Timeout after 25s (${method} ${url}, auth=${token ? 'yes' : 'no'})`)), 25000)
+      ),
+    ]);
     if (!response.ok) {
       // If 401 Unauthorized, attempt to refresh token once and retry
       if (response.status === 401 && !isRetry) {
@@ -189,11 +191,8 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
       throw new Error('Server returned invalid JSON response');
     }
   } catch (err: any) {
-    clearTimeout(reqTimer);
-    if (err?.name === 'AbortError') {
-      throw new Error('Request timed out. Please check your internet connection.');
-    }
-    throw new Error(err?.message || 'Network request failed');
+    const ms = Date.now() - startedAt;
+    throw new Error(err?.message || `Network failed after ${ms}ms (${url})`);
   }
 }
 
