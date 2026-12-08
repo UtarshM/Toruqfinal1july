@@ -563,7 +563,10 @@ export default function RateCalculatorPage() {
                   className="w-full bg-white border border-slate-200 rounded-xl py-2.5 px-3.5 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20"
                 >
                   <option value="">-- Select Insurance Company --</option>
-                  {companies.map(c => (
+                  {(relationships.length > 0
+                    ? companies.filter(c => relationships.some(r => r.companyId === c.id && (r.status === 1 || r.status === 2 || r.status === undefined)))
+                    : companies
+                  ).map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>

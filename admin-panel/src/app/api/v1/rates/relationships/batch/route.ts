@@ -38,9 +38,25 @@ export async function POST(req: NextRequest) {
     const results = await prisma.$transaction(async (tx: any) => {
       // 1. Handle Deletions
       if (Array.isArray(deletes) && deletes.length > 0) {
+        const toDelete = await tx.quotationRelationship.findMany({
+          where: { id: { in: deletes } },
+          select: { companyId: true }
+        })
         await tx.quotationRelationship.deleteMany({
           where: { id: { in: deletes } }
         })
+        const affectedCompanyIds = Array.from(new Set(toDelete.map((r: any) => r.companyId).filter(Boolean))) as string[]
+        for (const cid of affectedCompanyIds) {
+          const remaining = await tx.quotationRelationship.count({
+            where: { companyId: cid, status: { in: [1, 2] } }
+          })
+          if (remaining === 0) {
+            await tx.companyDetail.update({
+              where: { id: cid },
+              data: { status: 2 }
+            }).catch(() => {})
+          }
+        }
       }
 
       // 2. Handle Updates

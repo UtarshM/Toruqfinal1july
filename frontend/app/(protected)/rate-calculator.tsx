@@ -304,13 +304,18 @@ export default function RateCalculatorScreen() {
     }, [fetchMasterData])
   );
 
-  // Merge companies list with any unique companies present in relationships to guarantee 100% coverage
+  // Build dropdown strictly from active Quotation Relationships (deleted rules/companies never linger)
   const allAvailableCompanies = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
+    const activeRels = relationships.filter(r => r.status === 1 || r.status === 2 || r.status === undefined);
+    const activeCompanyIds = new Set(activeRels.map(r => r.companyId || r.company?.id).filter(Boolean));
+
     companies.forEach(c => {
-      if (c && c.name) map.set(c.name.trim().toLowerCase(), { id: c.id, name: c.name });
+      if (c && c.name && (activeRels.length === 0 || activeCompanyIds.has(c.id))) {
+        map.set(c.name.trim().toLowerCase(), { id: c.id, name: c.name });
+      }
     });
-    relationships.forEach(r => {
+    activeRels.forEach(r => {
       const name = (r.companyName || r.company?.name || '').trim();
       const id = r.companyId || r.company?.id || r.id;
       if (name && !map.has(name.toLowerCase())) {
