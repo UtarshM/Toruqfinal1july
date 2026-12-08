@@ -103,8 +103,8 @@ export async function validateAuth(
       } else {
         // Resilient fallback 1: verify token directly with configured Supabase auth endpoint
         try {
-          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qzxresquqptqxajuffsd.supabase.co'
-          const supabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF6eHJlc3F1cXB0cXhhanVmZnNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyMDc1MzEsImV4cCI6MjEwNDc4MzUzMX0.tRftNSoyB-kL1cB5kJgKTxfoNtLtFs0wFIg1L47KI9A'
+          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ugwklaxdyibldmgdadyc.supabase.co'
+          const supabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_QBy9auAMk-DbrD-K8ygYyA_Jv6_-3B3'
           const verifyRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
             headers: {
               'apikey': supabaseAnon,
@@ -121,8 +121,8 @@ export async function validateAuth(
         // Resilient fallback 2: direct verify against primary active Supabase project
         if (!authUser) {
           try {
-            const primaryUrl = 'https://qzxresquqptqxajuffsd.supabase.co'
-            const primaryAnon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF6eHJlc3F1cXB0cXhhanVmZnNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyMDc1MzEsImV4cCI6MjEwNDc4MzUzMX0.tRftNSoyB-kL1cB5kJgKTxfoNtLtFs0wFIg1L47KI9A'
+            const primaryUrl = 'https://ugwklaxdyibldmgdadyc.supabase.co'
+            const primaryAnon = 'sb_publishable_QBy9auAMk-DbrD-K8ygYyA_Jv6_-3B3'
             const verifyRes = await fetch(`${primaryUrl}/auth/v1/user`, {
               headers: {
                 'apikey': primaryAnon,

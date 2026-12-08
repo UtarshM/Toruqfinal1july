@@ -9,11 +9,11 @@ const extra = Constants.expoConfig?.extra || {};
 const supabaseUrl =
   extra.supabaseUrl ||
   process.env.EXPO_PUBLIC_SUPABASE_URL ||
-  'https://qzxresquqptqxajuffsd.supabase.co';
+  'https://ugwklaxdyibldmgdadyc.supabase.co';
 const supabaseAnonKey =
   extra.supabaseAnonKey ||
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF6eHJlc3F1cXB0cXhhanVmZnNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyMDc1MzEsImV4cCI6MjEwNDc4MzUzMX0.tRftNSoyB-kL1cB5kJgKTxfoNtLtFs0wFIg1L47KI9A';
+  'sb_publishable_QBy9auAMk-DbrD-K8ygYyA_Jv6_-3B3';
 
 const isWeb = Platform.OS === 'web';
 const storage = isWeb ? (typeof window !== 'undefined' ? window.localStorage : undefined) : AsyncStorage;
