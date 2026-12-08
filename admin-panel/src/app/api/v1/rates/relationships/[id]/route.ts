@@ -117,6 +117,19 @@ export async function DELETE(
         updatedBy: context.userId
       }
     })
+
+    // Deactivate company in dropdowns if it has no remaining active relationships
+    if (relation.companyId) {
+      const remaining = await prisma.quotationRelationship.count({
+        where: { companyId: relation.companyId, status: { in: [1, 2] } }
+      })
+      if (remaining === 0) {
+        await prisma.companyDetail.update({
+          where: { id: relation.companyId },
+          data: { status: 2 }
+        }).catch(() => {})
+      }
+    }
     invalidateRateCache()
 
     return NextResponse.json({ success: true, deleted })
