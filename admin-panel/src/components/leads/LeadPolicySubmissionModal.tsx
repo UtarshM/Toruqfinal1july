@@ -50,16 +50,30 @@ export const REQUIRED_DOCUMENTS = [
 ]
 
 export const VEHICLE_TYPE_OPTIONS = [
-  'Two Wheeler (CC)',
-  '3W GCV - Loading Rixa',
-  '3W PCV - Passenger Rixa',
-  'LMV - Private Car (CC)',
-  'GCV - Loading Vehicle (GVW)',
-  'PCV - Passenger Vehicle (Seating Capacity & CC)',
-  'Other - MISC D',
-  'Agriculture Tractor',
-  'Commercial Tractor (GVW)',
-  'CPM - Machine',
+  'Private Vehicle → 2 Wheeler',
+  'Private Vehicle → LMV / Private Car',
+  'Commercial (GCV) → 3W GCV',
+  'Commercial (GCV) → LGV / MGV / HGV (Above 3000 GVW Guj Permit Compulsory)',
+  'Commercial (GCV) → Commercial Tractor',
+  'Commercial (PCV) → 3W (Gujarat Permit Compulsory)',
+  'Commercial (PCV) → Taxi, Maxi (Gujarat Permit Compulsory)',
+  'Commercial (PCV) → Bus (Passenger, Staff, School Bus — Gujarat Permit Compulsory)',
+  'Other / MISC D → Agriculture Tractor',
+  'Other / MISC D → Trailer',
+  'Other / MISC D → Other Vehicle',
+] as const
+
+export const PAYMENT_MODE_OPTIONS = [
+  { label: '1. Cash', value: 'cash' },
+  { label: '2. Online', value: 'online' },
+  { label: '3. Customer Cheque (Deposit Amount & Cheque Deposit date)', value: 'customer_cheque' },
+  { label: '4. Credit (Due Date)', value: 'credit' },
+  { label: '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)', value: 'other' },
+  { label: '6. Customer Cheque to be Deposited to Torque AC', value: 'cheque_torque_ac' },
+  { label: "7. Staff's Salary", value: 'staff_salary' },
+  { label: '8. Policy api ne payment levu', value: 'policy_api_ne_payment_levu' },
+  { label: '9. Link ready rakhvi', value: 'link_ready_rakhvi' },
+  { label: "10. NEFT / RTGS to Company's AC", value: 'neft_rtgs_company_ac' },
 ] as const
 
 export const POLICY_TYPE_OPTIONS = [
@@ -767,9 +781,9 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Vehicle Type *</label>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Vehicle Category *</label>
                     <select
-                      value={formData.vehicleType || 'LMV - Private Car (CC)'}
+                      value={formData.vehicleType || VEHICLE_TYPE_OPTIONS[1]}
                       onChange={e => setFormData({ ...formData, vehicleType: e.target.value })}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
@@ -779,6 +793,15 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                         </option>
                       ))}
                     </select>
+                    {String(formData.vehicleType || '').includes('LGV / MGV / HGV') && (
+                      <input
+                        type="text"
+                        placeholder="Enter GVW Manually (kg) — Above 3000 GVW Guj Permit Compulsory"
+                        value={formData.gvw || ''}
+                        onChange={e => setFormData({ ...formData, gvw: e.target.value })}
+                        className="mt-2 w-full bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    )}
                   </div>
 
                   <div>
@@ -1004,11 +1027,36 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                       onChange={e => setFormData({ ...formData, paymentMode: e.target.value })}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="cash">cash</option>
-                      <option value="online">online / UPI</option>
-                      <option value="cheque">cheque</option>
-                      <option value="credit">credit</option>
+                      {PAYMENT_MODE_OPTIONS.map(pm => (
+                        <option key={pm.value} value={pm.value}>{pm.label}</option>
+                      ))}
                     </select>
+                    {(formData.paymentMode === 'customer_cheque' || formData.paymentMode === 'cheque_torque_ac') && (
+                      <div className="mt-2 grid grid-cols-2 gap-2 bg-blue-50 p-2.5 rounded-xl border border-blue-200">
+                        <input
+                          type="number"
+                          placeholder="Deposit Amount (₹) *"
+                          value={formData.chequeDepositAmount || ''}
+                          onChange={e => setFormData({ ...formData, chequeDepositAmount: e.target.value })}
+                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                        />
+                        <input
+                          type="date"
+                          value={formData.chequeDepositDate || ''}
+                          onChange={e => setFormData({ ...formData, chequeDepositDate: e.target.value })}
+                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                        />
+                      </div>
+                    )}
+                    {formData.paymentMode === 'other' && (
+                      <input
+                        type="text"
+                        placeholder="Other / Cashback Jama hoy / hisab details..."
+                        value={formData.paymentNote || ''}
+                        onChange={e => setFormData({ ...formData, paymentNote: e.target.value })}
+                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    )}
                   </div>
                 </div>
 

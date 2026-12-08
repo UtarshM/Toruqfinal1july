@@ -60,17 +60,18 @@ export const DEFAULT_FORM_SCHEMAS: Record<string, { name: string; description: s
     name: 'Make Policy (Policy Submission Form)',
     description: 'Fields, rates, and coverage options used when converting a lead and booking an issued policy for management approval',
     fields: [
-      { id: 'vehicleType', label: 'Vehicle Category / Body Class', type: 'select', required: true, enabled: true, options: [
-        'Two Wheeler (CC)',
-        '3W GCV - Loading Rixa',
-        '3W PCV - Passenger Rixa',
-        'LMV - Private Car (CC)',
-        'GCV - Loading Vehicle (GVW)',
-        'PCV - Passenger Vehicle (Seating Capacity & CC)',
-        'Agriculture Tractor',
-        'Commercial Tractor (GVW)',
-        'CPM - Machine',
-        'Other - MISC D'
+      { id: 'vehicleType', label: 'Vehicle Category', type: 'select', required: true, enabled: true, options: [
+        'Private Vehicle → 2 Wheeler',
+        'Private Vehicle → LMV / Private Car',
+        'Commercial (GCV) → 3W GCV',
+        'Commercial (GCV) → LGV / MGV / HGV (Above 3000 GVW Guj Permit Compulsory)',
+        'Commercial (GCV) → Commercial Tractor',
+        'Commercial (PCV) → 3W (Gujarat Permit Compulsory)',
+        'Commercial (PCV) → Taxi, Maxi (Gujarat Permit Compulsory)',
+        'Commercial (PCV) → Bus (Passenger, Staff, School Bus — Gujarat Permit Compulsory)',
+        'Other / MISC D → Agriculture Tractor',
+        'Other / MISC D → Trailer',
+        'Other / MISC D → Other Vehicle',
       ] },
       { id: 'policyType', label: 'Policy Coverage Option', type: 'select', required: true, enabled: true, options: [
         'zero IMT 23 100%',
@@ -89,7 +90,18 @@ export const DEFAULT_FORM_SCHEMAS: Record<string, { name: string; description: s
       { id: 'endDate', label: 'Policy Expiry Date (DD/MM/YYYY)', type: 'date', required: true, enabled: true },
       { id: 'netPremium', label: 'Net Premium (Pre-Tax ₹)', type: 'number', required: true, enabled: true, placeholder: '₹' },
       { id: 'grossPremium', label: 'Gross Final Premium (₹)', type: 'number', required: true, enabled: true, placeholder: '₹' },
-      { id: 'paymentMode', label: 'Payment Mode', type: 'select', required: true, enabled: true, options: ['Online / UPI', 'NEFT / RTGS', 'Cheque', 'Cash', 'Company Portal Link'] },
+      { id: 'paymentMode', label: 'Payment Mode', type: 'select', required: true, enabled: true, options: [
+        '1. Cash',
+        '2. Online',
+        '3. Customer Cheque (Deposit Amount & Cheque Deposit date)',
+        '4. Credit (Due Date)',
+        '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)',
+        '6. Customer Cheque to be Deposited to Torque AC',
+        "7. Staff's Salary",
+        '8. Policy api ne payment levu',
+        '9. Link ready rakhvi',
+        "10. NEFT / RTGS to Company's AC",
+      ] },
       { id: 'transactionNo', label: 'Payment UTR / Txn Reference No', type: 'text', required: false, enabled: true, placeholder: 'e.g. UTR12345678' },
       { id: 'agentRemark', label: 'Agent Remarks / Internal Notes', type: 'textarea', required: false, enabled: true, placeholder: 'Any specific instructions...' }
     ]

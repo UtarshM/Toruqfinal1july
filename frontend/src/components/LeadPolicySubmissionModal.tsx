@@ -136,6 +136,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const [hpSelection, setHpSelection] = useState<string>('As per RC');
   const [formData, setFormData] = useState<any>({
     policyType: 'nil dep',
+    vehicleType: 'Private Vehicle → LMV / Private Car',
+    gvw: '',
     customerType: 'Existing',
     customerCategory: 'OPC-Our Premium Customer',
     regNo: lead?.vehicleNo || lead?.vehicle_number || '',
@@ -145,6 +147,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     description: '',
     otherWorks: '',
     paymentMode: 'cash',
+    chequeDepositAmount: '',
+    paymentNote: '',
     ncb: 'with ncb',
     expDate: lead?.expiryDate ? formatToDateMonthYear(lead.expiryDate) : '',
     mobileNo1: lead?.clientPhone || lead?.phone || '',
@@ -1609,6 +1613,29 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   
                   <FormField label="Registration No (Reg No)" value={formData.regNo} onChange={(v: string) => handleFieldChange('regNo', v)} placeholder="e.g. GJ18AV5577" />
                   <DropdownSelect
+                    label="Vehicle Category *"
+                    value={formData.vehicleType || ''}
+                    options={VEHICLE_CATEGORY_OPTIONS}
+                    onSelect={(v: string) => handleFieldChange('vehicleType', v)}
+                    placeholder="Select Vehicle Category"
+                  />
+                  {String(formData.vehicleType || '').includes('LGV / MGV / HGV') && (
+                    <FormField
+                      label="Enter GVW Manually (kg) — Above 3000 GVW Guj Permit Compulsory *"
+                      value={formData.gvw || ''}
+                      onChange={(v: string) => handleFieldChange('gvw', v)}
+                      placeholder="e.g. 16200"
+                    />
+                  )}
+                  {(String(formData.vehicleType || '').includes('Gujarat Permit Compulsory') ||
+                    (String(formData.vehicleType || '').includes('LGV / MGV / HGV') && Number(formData.gvw || 0) > 3000)) && (
+                    <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 8, padding: 8, marginBottom: 8 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309' }}>
+                        ⚠️ Gujarat Permit Compulsory for this Commercial Vehicle category.
+                      </Text>
+                    </View>
+                  )}
+                  <DropdownSelect
                     label="Policy Type"
                     value={formData.policyType}
                     options={POLICY_TYPE_OPTIONS}
@@ -1652,6 +1679,34 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     onSelect={(v: string) => handleFieldChange('paymentMode', v)}
                     placeholder="Select Payment Mode"
                   />
+
+                  {(formData.paymentMode === 'customer_cheque' || formData.paymentMode === 'cheque_torque_ac') && (
+                    <View style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 10, padding: 10, gap: 8, marginBottom: 8 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#1E3A8A' }}>Cheque Deposit Details</Text>
+                      <FormField
+                        label="Deposit Amount (₹) *"
+                        value={formData.chequeDepositAmount || ''}
+                        onChange={(v: string) => handleFieldChange('chequeDepositAmount', v)}
+                        placeholder="e.g. 25000"
+                      />
+                      <DatePickerSelector
+                        label="Cheque Deposit Date *"
+                        value={formData.chequeDepositDate || ''}
+                        onChange={(v: string) => handleFieldChange('chequeDepositDate', v)}
+                        placeholder="Select Deposit Date (DD/MM/YYYY)"
+                        format="DD/MM/YYYY"
+                      />
+                    </View>
+                  )}
+
+                  {formData.paymentMode === 'other' && (
+                    <FormField
+                      label="Other Payment / Cashback / Hisab Details"
+                      value={formData.paymentNote || ''}
+                      onChange={(v: string) => handleFieldChange('paymentNote', v)}
+                      placeholder="Cashback Jama hoy, bijo koi hisab hoy etc."
+                    />
+                  )}
 
                   {formData.paymentMode?.toLowerCase() === 'credit' && (
                     <View style={styles.conditionalCreditCard}>
@@ -2487,12 +2542,31 @@ export const INSPECTION_STATUS_OPTIONS = [
   { label: 'Approved on Declaration', value: 'Approved on Declaration' },
 ];
 
+export const VEHICLE_CATEGORY_OPTIONS = [
+  { label: 'Private Vehicle → 2 Wheeler', value: 'Private Vehicle → 2 Wheeler' },
+  { label: 'Private Vehicle → LMV / Private Car', value: 'Private Vehicle → LMV / Private Car' },
+  { label: 'Commercial (GCV) → 3W GCV', value: 'Commercial (GCV) → 3W GCV' },
+  { label: 'Commercial (GCV) → LGV / MGV / HGV (Enter GVW manually — >3000 Guj Permit Compulsory)', value: 'Commercial (GCV) → LGV / MGV / HGV (Above 3000 GVW Guj Permit Compulsory)' },
+  { label: 'Commercial (GCV) → Commercial Tractor', value: 'Commercial (GCV) → Commercial Tractor' },
+  { label: 'Commercial (PCV) → 3W (Gujarat Permit Compulsory)', value: 'Commercial (PCV) → 3W (Gujarat Permit Compulsory)' },
+  { label: 'Commercial (PCV) → Taxi, Maxi (Gujarat Permit Compulsory)', value: 'Commercial (PCV) → Taxi, Maxi (Gujarat Permit Compulsory)' },
+  { label: 'Commercial (PCV) → Bus (Passenger, Staff, School Bus — Gujarat Permit Compulsory)', value: 'Commercial (PCV) → Bus (Passenger, Staff, School Bus — Gujarat Permit Compulsory)' },
+  { label: 'Other / MISC D → Agriculture Tractor', value: 'Other / MISC D → Agriculture Tractor' },
+  { label: 'Other / MISC D → Trailer', value: 'Other / MISC D → Trailer' },
+  { label: 'Other / MISC D → Other Vehicle', value: 'Other / MISC D → Other Vehicle' },
+];
+
 export const PAYMENT_MODE_OPTIONS = [
-  { label: 'Cash', value: 'cash' },
-  { label: 'Online / UPI', value: 'online' },
-  { label: 'Cheque', value: 'cheque' },
-  { label: 'Bank Transfer / RTGS', value: 'bank' },
-  { label: 'Credit', value: 'credit' },
+  { label: '1. Cash', value: 'cash' },
+  { label: '2. Online', value: 'online' },
+  { label: '3. Customer Cheque (Deposit Amount & Cheque Deposit date)', value: 'customer_cheque' },
+  { label: '4. Credit (Due Date)', value: 'credit' },
+  { label: '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)', value: 'other' },
+  { label: '6. Customer Cheque to be Deposited to Torque AC', value: 'cheque_torque_ac' },
+  { label: "7. Staff's Salary", value: 'staff_salary' },
+  { label: '8. Policy api ne payment levu', value: 'policy_api_ne_payment_levu' },
+  { label: '9. Link ready rakhvi', value: 'link_ready_rakhvi' },
+  { label: "10. NEFT / RTGS to Company's AC", value: 'neft_rtgs_company_ac' },
 ];
 
 export const NCB_OPTIONS = [
