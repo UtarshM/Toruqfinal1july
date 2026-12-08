@@ -25,10 +25,10 @@ module.exports = ({ config }) => {
         : 'https://admin-panel-delta-steel.vercel.app',
       supabaseUrl: isStaging
         ? process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://pcopqancvickxrbzgttz.supabase.co'
-        : 'https://qzxresquqptqxajuffsd.supabase.co',
+        : 'https://ugwklaxdyibldmgdadyc.supabase.co',
       supabaseAnonKey: isStaging
         ? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable__7pcfvx7lDo_Avoje-K8fA_RjPw3MqA'
-        : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF6eHJlc3F1cXB0cXhhanVmZnNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyMDc1MzEsImV4cCI6MjEwNDc4MzUzMX0.tRftNSoyB-kL1cB5kJgKTxfoNtLtFs0wFIg1L47KI9A',
+        : 'sb_publishable_QBy9auAMk-DbrD-K8ygYyA_Jv6_-3B3',
     },
   };
 };
