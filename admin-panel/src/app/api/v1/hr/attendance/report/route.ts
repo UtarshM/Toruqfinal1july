@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
+import { ensureHrSwipesTable } from '@/lib/hr-swipes'
 
 export const dynamic = 'force-dynamic'
 
@@ -88,18 +89,7 @@ export async function GET(req: NextRequest) {
     const search = (searchParams.get('search') || '').trim().toLowerCase()
     const scopeMineOnly = !isManagerOrHr || searchParams.get('mine') === '1'
 
-    // Ensure hr_swipes table exists
-    await prisma.$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS hr_swipes (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id UUID NOT NULL,
-        swipe_type TEXT NOT NULL,
-        swipe_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        date_ist TEXT NOT NULL,
-        note TEXT DEFAULT '',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `)
+    await ensureHrSwipesTable()
 
     const dates = getDateRange(startDate, endDate)
     const allDatesNeeded = Array.from(new Set([...dates, quickDate])).sort()
@@ -124,7 +114,7 @@ export async function GET(req: NextRequest) {
         `SELECT id, user_id, swipe_type, swipe_time, date_ist, note
          FROM hr_swipes
          WHERE date_ist >= $1 AND date_ist <= $2
-         ${scopeMineOnly ? 'AND user_id = $3::uuid' : ''}
+         ${scopeMineOnly ? 'AND user_id::text = $3' : ''}
          ORDER BY swipe_time ASC`,
         ...(scopeMineOnly ? [minDate, maxDate, ctx.userId] : [minDate, maxDate])
       ),
@@ -139,7 +129,7 @@ export async function GET(req: NextRequest) {
       }),
       prisma.leaveRequest.findMany({
         where: {
-          status: 'approved',
+          status: { equals: 'approved', mode: 'insensitive' },
           startDate: { lte: new Date(`${maxDate}T23:59:59.999Z`) },
           endDate: { gte: new Date(`${minDate}T00:00:00.000Z`) },
           ...(scopeMineOnly ? { userId: ctx.userId } : {}),

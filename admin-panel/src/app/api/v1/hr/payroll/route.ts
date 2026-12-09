@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
+import { ensureHrSwipesTable, computeDayWork } from '@/lib/hr-swipes'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest) {
     const startDate = `${year}-${String(month).padStart(2, '0')}-01`
     const endDate = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`
 
+    await ensureHrSwipesTable()
+
     // Call internal muster logic directly by querying users, salaries, swipes, attendance, leaves
     const [users, salaries, swipesRaw, attendanceRaw, leavesRaw] = await Promise.all([
       prisma.user.findMany({
@@ -44,10 +47,10 @@ export async function GET(req: NextRequest) {
         where: { month, year, ...(!canManage ? { userId: auth.context.userId } : {}) },
       }),
       prisma.$queryRawUnsafe<any[]>(
-        `SELECT user_id, swipe_type, swipe_time, date_ist FROM hr_swipes WHERE date_ist >= $1 AND date_ist <= $2 ORDER BY swipe_time ASC`,
+        `SELECT user_id::text AS user_id, swipe_type, swipe_time, date_ist FROM hr_swipes WHERE date_ist >= $1 AND date_ist <= $2 ORDER BY swipe_time ASC`,
         startDate,
         endDate
-      ).catch(() => []),
+      ),
       prisma.attendance.findMany({
         where: {
           date: { gte: new Date(`${startDate}T00:00:00.000Z`), lte: new Date(`${endDate}T23:59:59.999Z`) },
@@ -55,7 +58,7 @@ export async function GET(req: NextRequest) {
       }),
       prisma.leaveRequest.findMany({
         where: {
-          status: 'approved',
+          status: { equals: 'approved', mode: 'insensitive' },
           startDate: { lte: new Date(`${endDate}T23:59:59.999Z`) },
           endDate: { gte: new Date(`${startDate}T00:00:00.000Z`) },
         },
@@ -102,6 +105,7 @@ export async function GET(req: NextRequest) {
       let leaves = 0
       let holidays = 0
       let overtimeMins = 0
+      let missingPunchOutDays = 0
 
       for (let d = 1; d <= daysInMonth; d++) {
         const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
@@ -120,13 +124,23 @@ export async function GET(req: NextRequest) {
         } else if (onLeave) {
           code = 'L1'
         } else if (daySwipes.length > 0) {
-          const first = new Date(daySwipes[0].swipe_time)
-          const last = daySwipes.length > 1 ? new Date(daySwipes[daySwipes.length - 1].swipe_time) : null
-          const workMins = last ? Math.max(0, (last.getTime() - first.getTime()) / 60000) : fdMin
-          if (workMins >= fdMin) code = 'FD'
-          else if (workMins >= hdMin) code = 'HD'
-          else code = 'HD'
-          overtimeMins += Math.max(0, workMins - otMin)
+          const { workMins, hasPunchIn, hasPunchOut } = computeDayWork(
+            daySwipes.map((s: any) => ({ type: s.swipe_type, time: s.swipe_time }))
+          )
+          if (!hasPunchIn) {
+            code = 'A'
+          } else if (!hasPunchOut) {
+            // Forgot to punch out: pay half day and flag it for HR to correct (never a free full day)
+            if (dateStr < todayIST) missingPunchOutDays++
+            code = 'HD'
+          } else if (workMins >= fdMin) {
+            code = 'FD'
+            overtimeMins += Math.max(0, workMins - otMin)
+          } else if (workMins >= hdMin) {
+            code = 'HD'
+          } else {
+            code = 'A'
+          }
         } else if (dow === 0) {
           code = 'WO'
         }
@@ -143,7 +157,7 @@ export async function GET(req: NextRequest) {
       const baseSalary = sal?.baseAmount ?? fallbackMap.get(u.id) ?? 0
       const payableDays = fullDays + halfDays * 0.5 + weekOffs + leaves + holidays
       const perDay = baseSalary > 0 ? baseSalary / daysInMonth : 0
-      const computedDeductions = Math.round(absentDays * perDay)
+      const computedDeductions = Math.round((absentDays + halfDays * 0.5) * perDay)
       const deductions = sal ? sal.deductions : computedDeductions
       const netAmount = sal ? sal.netAmount : Math.max(0, Math.round(baseSalary - deductions))
 
@@ -160,6 +174,7 @@ export async function GET(req: NextRequest) {
         weekOffs,
         leaves,
         holidays,
+        missingPunchOutDays,
         overtimeHours: `${Math.floor(overtimeMins / 60)}h ${Math.round(overtimeMins % 60)}m`,
         deductions,
         netAmount,

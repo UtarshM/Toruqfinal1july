@@ -69,14 +69,40 @@ export async function POST(req: NextRequest) {
 
     // Check permission: Self or has hr.manage_leave
     const isSelf = targetUserId === context.userId
-    const hasHRManage = context.permissions.includes('hr.manage_leave') || context.role?.toUpperCase().includes('ADMIN')
+    const roleUpper = (context.role || '').toUpperCase()
+    const hasHRManage = context.permissions.includes('hr.manage_leave') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || roleUpper.includes('HR')
     if (!isSelf && !hasHRManage) {
       return NextResponse.json({ error: 'Forbidden: Missing permission to request leaves for others' }, { status: 403 })
     }
 
     const startDate = new Date(body.startDate)
     const endDate = new Date(body.endDate)
-    const daysCalc = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1)
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      return NextResponse.json({ error: 'Valid start and end dates are required.' }, { status: 400 })
+    }
+    if (endDate < startDate) {
+      return NextResponse.json({ error: 'End date cannot be before start date.' }, { status: 400 })
+    }
+    // Count leave days excluding Sundays (weekly off)
+    let daysCalc = 0
+    for (let d = new Date(startDate); d <= endDate; d.setUTCDate(d.getUTCDate() + 1)) {
+      if (d.getUTCDay() !== 0) daysCalc++
+    }
+    daysCalc = Math.max(1, daysCalc)
+
+    // Block overlapping pending/approved leave for the same person
+    const overlap = await prisma.leaveRequest.findFirst({
+      where: {
+        userId: targetUserId,
+        status: { in: ['Pending', 'pending', 'Approved', 'approved'] },
+        startDate: { lte: endDate },
+        endDate: { gte: startDate },
+      },
+      select: { id: true },
+    })
+    if (overlap) {
+      return NextResponse.json({ error: 'You already have a leave request for these dates.' }, { status: 400 })
+    }
 
     const leave = await prisma.leaveRequest.create({
       data: {
@@ -84,7 +110,7 @@ export async function POST(req: NextRequest) {
         type: body.type || 'Casual',
         startDate,
         endDate,
-        days: body.days || daysCalc,
+        days: hasHRManage && body.days ? Number(body.days) : daysCalc,
         reason: body.reason || null,
         status: (hasHRManage && body.status) ? body.status : 'Pending'
       },
