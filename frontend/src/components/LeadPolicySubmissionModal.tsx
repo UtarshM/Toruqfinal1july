@@ -24,7 +24,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Print from 'expo-print';
 import { decode } from 'base64-arraybuffer';
 import { Colors, Spacing, FontSize, BorderRadius } from '../utils/theme';
-import { api } from '../utils/api';
+import { api, BASE_URL } from '../utils/api';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { saveFileToDevice } from '../utils/fileSaver';
@@ -118,7 +118,8 @@ interface Props {
   onUpdated?: () => void;
 }
 
-const LIVE_BASE_URL = 'https://admin-panel-delta-steel.vercel.app';
+// API host comes from the build config (staging builds talk to staging)
+const LIVE_BASE_URL = BASE_URL;
 
 export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClose, onUpdated }: Props) {
   const { user } = useAuth();

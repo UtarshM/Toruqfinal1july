@@ -81,16 +81,18 @@ export async function pullSync(): Promise<number> {
   let totalPulled = 0;
   let hasMore = true;
 
-  while (hasMore) {
+  let guard = 0;
+  while (hasMore && guard++ < 50) {
     const lastCursor = (await getSyncMetadata(SYNC_CURSOR_KEY)) || '0';
-    const res = await api.get('/sync/pull', {
-      params: { cursor: lastCursor, limit: 100 }
-    });
+    // api.get only accepts a path — pass params in the query string
+    const res: any = await api.get(`/sync/pull?cursor=${encodeURIComponent(lastCursor)}&limit=100`);
 
     const body = res.data?.data || res.data;
     const changes = body?.changes || [];
     const nextCursor = body?.nextCursor;
     hasMore = !!body?.hasMore;
+    // Safety: never loop on a cursor that does not move forward
+    if (!nextCursor || String(nextCursor) === String(lastCursor)) hasMore = false;
 
     if (changes.length === 0) {
       break;
