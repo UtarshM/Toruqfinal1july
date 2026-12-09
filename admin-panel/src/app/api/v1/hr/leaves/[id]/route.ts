@@ -23,7 +23,17 @@ export async function PUT(
     roleUpper.includes('SUPER') ||
     roleUpper.includes('ADMIN') ||
     roleUpper.includes('HR')
-  if (!isAuthorized) {
+  // Managers may approve/reject leave for their own team members
+  let managerOfApplicant = false
+  if (!isAuthorized && roleUpper === 'MANAGER') {
+    const { id: leaveId } = await params
+    const lr = await prisma.leaveRequest.findUnique({
+      where: { id: leaveId },
+      select: { user: { select: { managerId: true } } },
+    })
+    managerOfApplicant = lr?.user?.managerId === context.userId
+  }
+  if (!isAuthorized && !managerOfApplicant) {
     return apiError('Forbidden: Missing HR management permissions', 'FORBIDDEN', 403, null, req)
   }
 

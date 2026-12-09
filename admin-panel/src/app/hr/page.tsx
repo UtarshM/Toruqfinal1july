@@ -8,11 +8,15 @@ import { useAuth } from '@/context/AuthContext'
 import { useRouter } from 'next/navigation'
 import HrWorkspacePanel from '@/components/hr/HrWorkspacePanel'
 import AttendoAttendancePanel from '@/components/hr/AttendoAttendancePanel'
+import LeaveBalanceTab from '@/components/hr/LeaveBalanceTab'
+import HolidaysTab from '@/components/hr/HolidaysTab'
+import AdvancesTab from '@/components/hr/AdvancesTab'
+import OutdoorTab from '@/components/hr/OutdoorTab'
 
 export default function HRPage() {
   const { user, permissions } = useAuth()
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<'attendance' | 'employees' | 'leaves'>('attendance')
+  const [activeTab, setActiveTab] = useState<'attendance' | 'employees' | 'leaves' | 'leave-balance' | 'holidays' | 'advances' | 'outdoor'>('attendance')
 
   // Employee state
   const [employees, setEmployees] = useState<any[]>([])
@@ -290,10 +294,34 @@ export default function HRPage() {
           >
             <span>👥 Staff Directory ({employees.length})</span>
           </button>
+
+          {([
+            ['leave-balance', '🧮 Leave Balance'],
+            ['holidays', '🎉 Holidays & Leave Types'],
+            ['advances', '💰 Advances & Loans'],
+            ['outdoor', '🚗 Outdoor Requests'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setActiveTab(key)}
+              className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
+                activeTab === key
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-gray-400 hover:text-gray-600'
+              }`}
+            >
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
 
         {/* TAB 0: ATTENDO ATTENDANCE SYSTEM */}
         {activeTab === 'attendance' && <AttendoAttendancePanel />}
+
+        {activeTab === 'leave-balance' && <LeaveBalanceTab />}
+        {activeTab === 'holidays' && <HolidaysTab />}
+        {activeTab === 'advances' && <AdvancesTab />}
+        {activeTab === 'outdoor' && <OutdoorTab />}
 
         {/* TAB 1: LEAVE APPLICATIONS DASHBOARD */}
         {activeTab === 'leaves' && (

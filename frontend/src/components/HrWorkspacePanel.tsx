@@ -14,6 +14,10 @@ import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import AttendoAttendanceMobile from './AttendoAttendanceMobile';
 import PunchCard from './PunchCard';
+import LeavePanel from './hr/LeavePanel';
+import AdvancePanel from './hr/AdvancePanel';
+import OutdoorPanel from './hr/OutdoorPanel';
+import ApprovalsPanel from './hr/ApprovalsPanel';
 
 const MAINTENANCE_CATEGORIES = [
   'Fan is not working',
@@ -39,7 +43,9 @@ export default function HrWorkspacePanel() {
   const isHr = roleUpper.includes('HR');
   const canManageRequests = isSuperAdmin || isManager || isHr;
 
-  const [tab, setTab] = useState<'swipes' | 'attendance' | 'maintenance' | 'stationery' | 'referral' | 'queue'>('swipes');
+  const [tab, setTab] = useState<
+    'swipes' | 'attendance' | 'leave' | 'advance' | 'outdoor' | 'approvals' | 'maintenance' | 'stationery' | 'referral' | 'queue'
+  >('swipes');
   const [swipes, setSwipes] = useState<any[]>([]);
   const [allSwipes, setAllSwipes] = useState<any[]>([]);
   const [swipeNote, setSwipeNote] = useState('');
@@ -167,6 +173,10 @@ export default function HrWorkspacePanel() {
         {[
           { id: 'swipes', label: 'Swipes & Duty' },
           { id: 'attendance', label: 'Attendance' },
+          { id: 'leave', label: 'Leave' },
+          { id: 'advance', label: 'Advance / Loan' },
+          { id: 'outdoor', label: 'Outdoor' },
+          ...(canManageRequests ? [{ id: 'approvals', label: 'Approvals' }] : []),
           { id: 'maintenance', label: 'Maintenance / Safai' },
           { id: 'stationery', label: 'Stationery' },
           { id: 'referral', label: 'Refer Employee' },
@@ -183,6 +193,14 @@ export default function HrWorkspacePanel() {
       </ScrollView>
 
       {tab === 'attendance' && <AttendoAttendanceMobile />}
+
+      {tab === 'leave' && <LeavePanel />}
+
+      {tab === 'advance' && <AdvancePanel />}
+
+      {tab === 'outdoor' && <OutdoorPanel />}
+
+      {tab === 'approvals' && canManageRequests && <ApprovalsPanel isHrAdmin={isSuperAdmin || isHr} />}
 
       {tab === 'swipes' && (
         <View style={{ gap: 12 }}>

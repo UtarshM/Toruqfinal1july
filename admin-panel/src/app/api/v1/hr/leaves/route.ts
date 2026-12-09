@@ -19,7 +19,8 @@ export async function GET(req: NextRequest) {
     const isSelf = userId === context.userId
     const hasHRView = context.permissions.some(p => ['hr.view', 'hr.manage_leave', 'users.view'].includes(p)) ||
       context.role?.toUpperCase().includes('ADMIN') ||
-      context.role?.toUpperCase().includes('HR')
+      context.role?.toUpperCase().includes('HR') ||
+      context.role?.toUpperCase() === 'MANAGER'
 
     if (!isSelf && !hasHRView) {
       return NextResponse.json({ error: 'Forbidden: Missing permission to view leaves' }, { status: 403 })
@@ -34,6 +35,11 @@ export async function GET(req: NextRequest) {
     }
     if (userId) {
       where.userId = userId
+    }
+    // Managers (without HR permissions) only see their own team's leave requests
+    const roleU = (context.role || '').toUpperCase()
+    if (!isSelf && roleU === 'MANAGER' && !context.permissions.some(p => ['hr.view', 'hr.manage_leave'].includes(p))) {
+      where.user = { managerId: context.userId }
     }
 
     const [leaves, total] = await Promise.all([
