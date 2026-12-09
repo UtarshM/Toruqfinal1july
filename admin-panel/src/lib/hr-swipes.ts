@@ -11,6 +11,16 @@ import prisma from '@/lib/prisma'
 let ensured = false
 export async function ensureHrSwipesTable() {
   if (ensured) return
+  // One cheap catalog lookup; only run DDL/backfill when the table is missing or outdated.
+  const cols: any[] = await prisma.$queryRawUnsafe(
+    `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'hr_swipes'`
+  )
+  const have = new Set(cols.map((c) => String(c.column_name)))
+  const upToDate = ['user_name', 'swipe_date', 'date_ist', 'swipe_time'].every((c) => have.has(c))
+  if (upToDate) {
+    ensured = true
+    return
+  }
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "hr_swipes" (
       "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),

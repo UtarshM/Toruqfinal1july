@@ -70,6 +70,33 @@ function analyse(swipesAsc: Swipe[], now: number) {
   return { state, workMins, breakMins };
 }
 
+const OPTIONS: { type: string; label: string; color: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { type: 'punch_in', label: 'Punch In', color: '#059669', icon: 'log-in-outline' },
+  { type: 'punch_out', label: 'Punch Out', color: '#E11D48', icon: 'log-out-outline' },
+  { type: 'lunch_out', label: 'Lunch Out', color: '#D97706', icon: 'cafe-outline' },
+  { type: 'lunch_in', label: 'Lunch In', color: '#0284C7', icon: 'cafe' },
+  { type: 'outdoor_duty', label: 'Out Door Duty', color: '#002FA7', icon: 'briefcase-outline' },
+  { type: 'personal_work', label: 'Personal Work', color: '#7C3AED', icon: 'person-outline' },
+];
+
+/** Same rules as the server (nextSwipeError in admin-panel/src/lib/hr-swipes.ts). */
+function allowed(state: State, type: string): boolean {
+  switch (type) {
+    case 'punch_in':
+      return state === 'out' || state === 'done';
+    case 'punch_out':
+    case 'outdoor_duty':
+      return state === 'in' || state === 'break';
+    case 'lunch_out':
+    case 'personal_work':
+      return state === 'in';
+    case 'lunch_in':
+      return state === 'break';
+    default:
+      return true;
+  }
+}
+
 interface Props {
   swipes: Swipe[]; // any order
   busy: boolean;
@@ -141,6 +168,37 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing }: Props) {
         <Stat label="Break" value={fmtDur(breakMins)} />
       </View>
 
+      {/* All swipe options (tap). Options that don't fit the current status are dimmed. */}
+      <View style={styles.grid}>
+        {OPTIONS.map((o) => {
+          const ok = allowed(state, o.type);
+          return (
+            <Pressable
+              key={o.type}
+              disabled={busy || !ok}
+              onPress={() =>
+                o.type === 'outdoor_duty' || o.type === 'personal_work'
+                  ? setNoteFor(o.type)
+                  : onSwipe(o.type, '')
+              }
+              style={({ pressed }) => [
+                styles.opt,
+                { backgroundColor: ok ? o.color : '#F1F5F9' },
+                pressed && { transform: [{ scale: 0.97 }] },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={o.label}
+              accessibilityState={{ disabled: busy || !ok }}
+            >
+              <Ionicons name={o.icon} size={18} color={ok ? '#FFF' : '#94A3B8'} />
+              <Text style={[styles.optText, { color: ok ? '#FFF' : '#94A3B8' }]} numberOfLines={1}>
+                {o.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {/* Primary slide action */}
       <SlideToConfirm
         key={primary.type}
@@ -151,15 +209,10 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing }: Props) {
         onConfirm={() => onSwipe(primary.type, '')}
       />
 
-      {/* Secondary actions (only while working) */}
-      {state === 'in' && (
-        <View style={styles.actions}>
-          <Action icon="cafe-outline" label="Lunch" color="#D97706" disabled={busy} onPress={() => onSwipe('lunch_out', '')} />
-          <Action icon="briefcase-outline" label="Outdoor" color="#002FA7" disabled={busy} onPress={() => setNoteFor('outdoor_duty')} />
-          <Action icon="person-outline" label="Personal" color="#7C3AED" disabled={busy} onPress={() => setNoteFor('personal_work')} />
-          <Action icon="location-outline" label="GPS Ping" color="#0F172A" disabled={busy} onPress={onGeoPing} />
-        </View>
-      )}
+      <Pressable onPress={onGeoPing} disabled={busy} style={styles.gpsLink} accessibilityRole="button">
+        <Ionicons name="location-outline" size={14} color="#002FA7" />
+        <Text style={styles.gpsText}>Send live GPS ping</Text>
+      </Pressable>
 
       {/* Timeline */}
       {asc.length > 0 && (
@@ -225,23 +278,6 @@ function Stat({ label, value, highlight }: { label: string; value: string; highl
   );
 }
 
-function Action({ icon, label, color, onPress, disabled }: { icon: any; label: string; color: string; onPress: () => void; disabled?: boolean }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      style={({ pressed }) => [styles.action, pressed && { transform: [{ scale: 0.96 }] }, disabled && { opacity: 0.5 }]}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      <View style={[styles.actionIcon, { backgroundColor: color + '18' }]}>
-        <Ionicons name={icon} size={20} color={color} />
-      </View>
-      <Text style={styles.actionLabel}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
@@ -266,7 +302,11 @@ const styles = StyleSheet.create({
   divider: { width: 1, backgroundColor: '#E2E8F0' },
   statValue: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   statLabel: { fontSize: 11, color: '#64748B', marginTop: 2, fontWeight: '600' },
-  actions: { flexDirection: 'row', justifyContent: 'space-between' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  opt: { width: '48.5%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 14 },
+  optText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  gpsLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -6 },
+  gpsText: { fontSize: 12, fontWeight: '700', color: '#002FA7' },
   action: { alignItems: 'center', gap: 6, flex: 1 },
   actionIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   actionLabel: { fontSize: 12, fontWeight: '600', color: '#334155' },

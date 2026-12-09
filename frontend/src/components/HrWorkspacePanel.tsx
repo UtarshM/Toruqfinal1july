@@ -105,9 +105,13 @@ export default function HrWorkspacePanel() {
     }
     setBusy(true);
     try {
-      await api.post('/hr/swipes', { swipeType, note: noteVal });
+      const res: any = await api.post('/hr/swipes', { swipeType, note: noteVal });
+      // Show the new swipe instantly; refresh lists in the background
+      const item = res?.item || { id: `local-${Date.now()}`, swipeType, note: noteVal, createdAt: new Date().toISOString() };
+      setSwipes((prev) => [item, ...prev]);
       setSwipeNote('');
-      await loadData();
+      setBusy(false);
+      loadData();
       if (swipeType === 'punch_in' || swipeType === 'outdoor_duty' || swipeType === 'punch_out') {
         sendGeoPing(`${swipeType}: ${noteVal}`.trim(), false);
       }

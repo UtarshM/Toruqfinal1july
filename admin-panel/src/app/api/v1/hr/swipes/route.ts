@@ -81,19 +81,19 @@ export async function POST(req: NextRequest) {
     }
 
     // Enforce a sensible punch order (no double punch-in, no punch-out before punch-in, etc.)
-    const prev: any[] = await prisma.$queryRawUnsafe(
-      `SELECT swipe_type FROM "hr_swipes" WHERE user_id::text = $1 AND date_ist = $2 ORDER BY swipe_time ASC`,
-      context.userId,
-      swipeDate
-    )
+    const [prev, userRecord]: [any[], { fullName: string | null } | null] = await Promise.all([
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT swipe_type FROM "hr_swipes" WHERE user_id::text = $1 AND date_ist = $2 ORDER BY swipe_time ASC`,
+        context.userId,
+        swipeDate
+      ),
+      prisma.user.findUnique({ where: { id: context.userId }, select: { fullName: true } }).catch(() => null),
+    ])
     const orderError = nextSwipeError(prev.map((r) => String(r.swipe_type)), swipeType)
     if (orderError) {
       return NextResponse.json({ error: orderError }, { status: 400 })
     }
 
-    const userRecord = await prisma.user
-      .findUnique({ where: { id: context.userId }, select: { fullName: true } })
-      .catch(() => null)
     const userName = userRecord?.fullName || context.email || 'Staff'
 
     const inserted: any[] = await prisma.$queryRawUnsafe(
