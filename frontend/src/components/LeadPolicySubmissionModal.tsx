@@ -1248,61 +1248,22 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       const provider = providerInput.trim() || 'Go Digit';
       const premium = parseFloat(premiumInput) || 0;
 
-      // 1. Direct Supabase DB update (mark policySubmission as Issued and lead as Won)
-      try {
-        const { data: dbLead } = await supabase
-          .from('leads')
-          .select('customFields')
-          .eq('id', leadId)
-          .single();
-
-        const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-        const prevSub = cf.policySubmission || {};
-
-        await supabase
-          .from('leads')
-          .update({
-            status: 'Won',
-            customFields: {
-              ...cf,
-              policySubmission: {
-                ...prevSub,
-                status: 'Issued',
-                issuedPolicyNumber: policyNumber,
-                issuedProvider: provider,
-                issuedPremium: premium,
-                issuedAt: new Date().toISOString(),
-                issuedBy: user?.full_name || (user as any)?.fullName || 'Manager',
-                updatedAt: new Date().toISOString(),
-                history: [
-                  ...(prevSub.history || []),
-                  {
-                    action: 'POLICY_ISSUED',
-                    by: user?.full_name || (user as any)?.fullName || 'Manager',
-                    userId: user?.id,
-                    timestamp: new Date().toISOString(),
-                    notes: `Policy #${policyNumber} issued (${provider}, ₹${premium})`
-                  }
-                ]
-              }
-            }
-          })
-          .eq('id', leadId);
-      } catch {}
-
-      // 2. Call backend endpoint
-      try {
-        await api.post('/manager/submissions', {
-          leadId,
-          action: 'ISSUE_POLICY',
-          policyData: {
-            policyNumber,
-            provider,
-            premiumAmount: premium,
-            type: formData.policyType || 'Comprehensive'
-          }
-        });
-      } catch {}
+      // 1. Create the policy on the server (policy record, payment ledger, renewal, monthly sheet).
+      //    If this fails, stop — previously the error was swallowed and a fake success shown.
+      await api.post('/manager/submissions', {
+        leadId,
+        action: 'ISSUE_POLICY',
+        policyNumber,
+        provider,
+        totalPremium: premium,
+        policyType: formData.policyType || 'Comprehensive',
+        policyData: {
+          policyNumber,
+          provider,
+          premiumAmount: premium,
+          type: formData.policyType || 'Comprehensive'
+        }
+      });
 
       setSubmission((prev: any) => ({
         ...prev,

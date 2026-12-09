@@ -54,21 +54,21 @@ export async function POST(req: NextRequest) {
       const chunk = ids.slice(i, i + CHUNK_SIZE)
       await prisma.lead.updateMany({
         where: { id: { in: chunk } },
-        data: {
-          deletedAt: null,
-          deletedBy: null,
-          status: 'New'
-        }
+        data: { deletedAt: null, deletedBy: null }
       }).catch(async () => {
         // Fallback if deletedBy column does not exist in schema
-        await prisma.lead.updateMany({
-          where: { id: { in: chunk } },
-          data: {
-            deletedAt: null,
-            status: 'New'
-          }
-        })
+        await prisma.lead.updateMany({ where: { id: { in: chunk } }, data: { deletedAt: null } })
       })
+      // Restore a sensible status instead of forcing everything to "New":
+      // leads with a policy are Won, assigned leads go back to Assigned, others New.
+      await prisma.$executeRawUnsafe(
+        `UPDATE "leads" l SET status = CASE
+           WHEN EXISTS (SELECT 1 FROM "policies" p WHERE p."leadId" = l.id) THEN 'Won'
+           WHEN l."assignedTo" IS NOT NULL THEN 'Assigned'
+           ELSE 'New' END
+         WHERE l.id = ANY($1::uuid[]) AND l.status = 'Trashed'`,
+        chunk
+      )
     }
 
     return NextResponse.json({ success: true, count: ids.length })

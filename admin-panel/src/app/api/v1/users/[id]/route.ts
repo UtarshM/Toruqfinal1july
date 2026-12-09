@@ -240,6 +240,23 @@ export async function DELETE(
     const permanent = searchParams.get('permanent') === 'true'
 
     if (permanent) {
+      // 0. Users with work history can't be hard-deleted (calls, payments, audit log
+      //    reference them). Check first so nothing is deleted before the failure.
+      const [calls, txns, logs] = await Promise.all([
+        prisma.call.count({ where: { userId: id } }),
+        prisma.transaction.count({ where: { userId: id } }),
+        prisma.activityLog.count({ where: { userId: id } }),
+      ])
+      if (calls + txns + logs > 0) {
+        return NextResponse.json(
+          {
+            error: `This user has work history (${calls} calls, ${txns} transactions, ${logs} activity entries) and cannot be permanently deleted. Deactivate the user instead.`,
+            code: 'HAS_HISTORY',
+          },
+          { status: 409 }
+        )
+      }
+
       // 1. Clean up referencing records in other tables to avoid foreign key violations
       await prisma.document.deleteMany({
         where: {
@@ -256,15 +273,15 @@ export async function DELETE(
       await prisma.leaveRequest.updateMany({ where: { approvedBy: id }, data: { approvedBy: null } })
       await prisma.leaveRequest.deleteMany({ where: { userId: id } })
 
-      // 2. Delete from Supabase Auth
+      // 2. Delete from Prisma DB first
+      await prisma.user.delete({ where: { id } })
+
+      // 3. Then delete from Supabase Auth
       try {
         await supabaseAdmin.auth.admin.deleteUser(id)
       } catch (authErr) {
         console.warn('Failed to delete user from Supabase Auth:', authErr)
       }
-
-      // 3. Delete from Prisma DB
-      await prisma.user.delete({ where: { id } })
     } else {
       // Soft delete: Just set deletedAt
       await prisma.user.update({
