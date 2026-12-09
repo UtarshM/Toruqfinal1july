@@ -9,11 +9,11 @@ import {
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import AttendoAttendanceMobile from './AttendoAttendanceMobile';
+import PunchCard from './PunchCard';
 
 const MAINTENANCE_CATEGORIES = [
   'Fan is not working',
@@ -97,18 +97,17 @@ export default function HrWorkspacePanel() {
     }
   };
 
-  const handleSwipe = async (swipeType: string) => {
-    if ((swipeType === 'outdoor_duty' || swipeType === 'personal_work') && !swipeNote.trim()) {
+  const handleSwipe = async (swipeType: string, noteArg?: string) => {
+    const noteVal = (noteArg ?? swipeNote).trim();
+    if ((swipeType === 'outdoor_duty' || swipeType === 'personal_work') && !noteVal) {
       Alert.alert('Note Required', 'Please enter destination or reason for Out Door Duty / Personal Work.');
       return;
     }
     setBusy(true);
     try {
-      const noteVal = swipeNote.trim();
       await api.post('/hr/swipes', { swipeType, note: noteVal });
       setSwipeNote('');
-      Alert.alert('Recorded', `${swipeType.replace('_', ' ').toUpperCase()} saved.`);
-      loadData();
+      await loadData();
       if (swipeType === 'punch_in' || swipeType === 'outdoor_duty' || swipeType === 'punch_out') {
         sendGeoPing(`${swipeType}: ${noteVal}`.trim(), false);
       }
@@ -182,54 +181,13 @@ export default function HrWorkspacePanel() {
       {tab === 'attendance' && <AttendoAttendanceMobile />}
 
       {tab === 'swipes' && (
-        <View style={{ gap: 8 }}>
-          <TextInput
-            style={styles.input}
-            value={swipeNote}
-            onChangeText={setSwipeNote}
-            placeholder="Reason / Destination (for Out Door Duty & Personal Work)"
-            placeholderTextColor="#94A3B8"
+        <View style={{ gap: 12 }}>
+          <PunchCard
+            swipes={swipes}
+            busy={busy}
+            onSwipe={(type, note) => handleSwipe(type, note)}
+            onGeoPing={() => sendGeoPing('Manual GPS check-in', true)}
           />
-          <View style={styles.swipeGrid}>
-            {[
-              { type: 'punch_in', label: 'Punch In', bg: '#059669', icon: 'log-in-outline' },
-              { type: 'punch_out', label: 'Punch Out', bg: '#E11D48', icon: 'log-out-outline' },
-              { type: 'lunch_out', label: 'Lunch Out', bg: '#D97706', icon: 'cafe-outline' },
-              { type: 'lunch_in', label: 'Lunch In', bg: '#0284C7', icon: 'cafe' },
-              { type: 'outdoor_duty', label: 'Out Door Duty', bg: '#002FA7', icon: 'briefcase-outline' },
-              { type: 'personal_work', label: 'Personal Work', bg: '#7C3AED', icon: 'person-outline' },
-            ].map((b) => (
-              <Pressable
-                key={b.type}
-                style={[styles.swipeBtn, { backgroundColor: b.bg }]}
-                onPress={() => handleSwipe(b.type)}
-                disabled={busy}
-              >
-                <Ionicons name={b.icon as any} size={16} color="#FFFFFF" />
-                <Text style={styles.swipeBtnText}>{b.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Pressable
-            style={[styles.swipeBtn, { backgroundColor: '#0F172A', alignSelf: 'flex-start' }]}
-            onPress={() => sendGeoPing(swipeNote.trim() || 'Manual GPS check-in', true)}
-            disabled={busy}
-          >
-            <Ionicons name="location-outline" size={16} color="#FFFFFF" />
-            <Text style={styles.swipeBtnText}>Send Live GPS Ping</Text>
-          </Pressable>
-          {swipes.length > 0 && (
-            <View style={{ gap: 4, marginTop: 4 }}>
-              <Text style={styles.subHead}>Today&apos;s Swipes:</Text>
-              {swipes.map((s) => (
-                <Text key={s.id} style={styles.logLine}>
-                  • {s.swipeType.replace('_', ' ').toUpperCase()} —{' '}
-                  {new Date(s.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                  {s.note ? ` (${s.note})` : ''}
-                </Text>
-              ))}
-            </View>
-          )}
           {canManageRequests && allSwipes.length > 0 && (
             <View style={{ gap: 4, marginTop: 6, borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 6 }}>
               <Text style={styles.subHead}>All Staff Swipes Today:</Text>
