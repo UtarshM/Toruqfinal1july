@@ -111,10 +111,10 @@ export async function GET(req: NextRequest) {
               style={{ objectFit: 'contain' }}
             />
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', letterSpacing: '-0.5px' }}>
+              <div style={{ display: 'flex', fontSize: '26px', fontWeight: 900, color: '#0F172A', letterSpacing: '-0.5px' }}>
                 TORQUE AUTO ADVISOR
               </div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#002FA7', letterSpacing: '0.5px' }}>
+              <div style={{ display: 'flex', fontSize: '13px', fontWeight: 700, color: '#002FA7', letterSpacing: '0.5px' }}>
                 OFFICIAL INSURANCE RATE CALCULATION
               </div>
             </div>
@@ -131,10 +131,10 @@ export async function GET(req: NextRequest) {
               padding: '8px 16px',
             }}
           >
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+            <div style={{ display: 'flex', fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
               Calculation Date
             </div>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
+            <div style={{ display: 'flex', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
               {date}
             </div>
           </div>
@@ -155,10 +155,10 @@ export async function GET(req: NextRequest) {
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1, marginRight: '16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#93C5FD', letterSpacing: '1px', textTransform: 'uppercase' }}>
+            <div style={{ display: 'flex', fontSize: '11px', fontWeight: 700, color: '#93C5FD', letterSpacing: '1px', textTransform: 'uppercase' }}>
               Selected Insurance Company & Segment
             </div>
-            <div style={{ fontSize: company.length > 36 ? '18px' : '22px', fontWeight: 900, color: '#FFFFFF', marginTop: '2px', lineHeight: 1.25 }}>
+            <div style={{ display: 'flex', fontSize: company.length > 36 ? '18px' : '22px', fontWeight: 900, color: '#FFFFFF', marginTop: '2px', lineHeight: 1.25 }}>
               {company}
             </div>
           </div>
@@ -192,10 +192,10 @@ export async function GET(req: NextRequest) {
               padding: '12px 18px',
             }}
           >
-            <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
+            <div style={{ display: 'flex', fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
               Coverage & Policy Notes
             </div>
-            <div style={{ fontSize: '14px', fontWeight: 600, color: '#334155', marginTop: '4px' }}>
+            <div style={{ display: 'flex', fontSize: '14px', fontWeight: 600, color: '#334155', marginTop: '4px' }}>
               {remarks}
             </div>
           </div>
@@ -222,10 +222,10 @@ export async function GET(req: NextRequest) {
               padding: '18px',
             }}
           >
-            <div style={{ fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
+            <div style={{ display: 'flex', fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
               Net Premium
             </div>
-            <div style={{ fontSize: '24px', fontWeight: 900, color: '#1E293B', marginTop: '6px' }}>
+            <div style={{ display: 'flex', fontSize: '24px', fontWeight: 900, color: '#1E293B', marginTop: '6px' }}>
               {netPremium}
             </div>
           </div>
@@ -242,10 +242,10 @@ export async function GET(req: NextRequest) {
               padding: '18px',
             }}
           >
-            <div style={{ fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
+            <div style={{ display: 'flex', fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
               Total Premium (with GST)
             </div>
-            <div style={{ fontSize: '24px', fontWeight: 900, color: '#1E293B', marginTop: '6px' }}>
+            <div style={{ display: 'flex', fontSize: '24px', fontWeight: 900, color: '#1E293B', marginTop: '6px' }}>
               {totalPremium}
             </div>
           </div>
@@ -273,7 +273,7 @@ export async function GET(req: NextRequest) {
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: '12px', fontWeight: 900, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              <div style={{ display: 'flex', fontSize: '12px', fontWeight: 900, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                 Customer Payable Rate
               </div>
               <div
@@ -290,10 +290,10 @@ export async function GET(req: NextRequest) {
                 Best Quote
               </div>
             </div>
-            <div style={{ fontSize: '36px', fontWeight: 900, color: '#15803D', marginTop: '8px' }}>
+            <div style={{ display: 'flex', fontSize: '36px', fontWeight: 900, color: '#15803D', marginTop: '8px' }}>
               {rate}
             </div>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: '#166534', marginTop: '4px' }}>
+            <div style={{ display: 'flex', fontSize: '11px', fontWeight: 600, color: '#166534', marginTop: '4px' }}>
               Net amount payable by client
             </div>
           </div>
@@ -311,7 +311,7 @@ export async function GET(req: NextRequest) {
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: '12px', fontWeight: 900, color: '#1E40AF', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              <div style={{ display: 'flex', fontSize: '12px', fontWeight: 900, color: '#1E40AF', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                 Customer Benefit / Savings
               </div>
               <div
@@ -328,10 +328,10 @@ export async function GET(req: NextRequest) {
                 Instant Savings
               </div>
             </div>
-            <div style={{ fontSize: '36px', fontWeight: 900, color: '#002FA7', marginTop: '8px' }}>
+            <div style={{ display: 'flex', fontSize: '36px', fontWeight: 900, color: '#002FA7', marginTop: '8px' }}>
               {benefit}
             </div>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: '#1E40AF', marginTop: '4px' }}>
+            <div style={{ display: 'flex', fontSize: '11px', fontWeight: 600, color: '#1E40AF', marginTop: '4px' }}>
               Total direct customer discount
             </div>
           </div>
@@ -351,10 +351,10 @@ export async function GET(req: NextRequest) {
             padding: '10px 18px',
           }}
         >
-          <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B' }}>
+          <div style={{ display: 'flex', fontSize: '12px', fontWeight: 700, color: '#64748B' }}>
             Prepared by Sales Advisor:
           </div>
-          <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
+          <div style={{ display: 'flex', fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
             {advisorName}{advisorPhone ? ` • ${advisorPhone}` : ''}
           </div>
         </div>
@@ -372,10 +372,10 @@ export async function GET(req: NextRequest) {
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>
+            <div style={{ display: 'flex', fontSize: '11px', fontWeight: 700, color: '#64748B' }}>
               Torque Auto Advisor • Licensed & Authorized Motor Insurance Partner
             </div>
-            <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '2px' }}>
+            <div style={{ display: 'flex', fontSize: '10px', color: '#94A3B8', marginTop: '2px' }}>
               Subject to vehicle inspection and insurer underwriting norms at time of booking.
             </div>
           </div>

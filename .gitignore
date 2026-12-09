@@ -101,3 +101,15 @@ torque all details/
 scratch/
 **/scratch/
 vehiclebk/
+
+# Customer data / uploads must never be committed (repo was public)
+*.xlsx
+!admin-panel/public/uploads/imports/import_SAMPLE.xlsx
+admin-panel/public/uploads/*
+!admin-panel/public/uploads/imports/
+admin-panel/public/uploads/imports/*
+!admin-panel/public/uploads/imports/import_SAMPLE.xlsx
+master_migration_part2_leads_data.sql
+vehicle-bk/db/*.sql
+*.apk
+*.aab
