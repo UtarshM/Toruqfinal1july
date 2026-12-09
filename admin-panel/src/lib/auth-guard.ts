@@ -63,24 +63,6 @@ export async function validateAuth(
       token = searchParams.get('token') || ''
     }
 
-    const userEmailHeader = (req.headers.get('x-user-email') || req.headers.get('x-admin-email') || '').toLowerCase().trim()
-    const userRoleHeader = (req.headers.get('x-user-role') || '').toUpperCase().trim()
-    const isSuperAdminEmail = userEmailHeader === 'torqueautoadvisor@gmail.com'
-
-    // Resilient admin session fallback if mobile browser token dropped
-    if ((!token || token === 'admin-session' || token === 'admin-token') && (isSuperAdminEmail || userRoleHeader.includes('ADMIN') || userRoleHeader.includes('SUPER'))) {
-      const email = userEmailHeader || 'torqueautoadvisor@gmail.com'
-      const context: AuthContext = {
-        userId: 'admin-torque-verified',
-        email,
-        name: 'Super Admin',
-        fullName: 'Super Admin',
-        role: 'SUPER_ADMIN',
-        permissions: ['*']
-      }
-      return { context, userProfile: { id: 'admin-torque-verified', email, role: 'SUPER_ADMIN', name: 'Super Admin' } }
-    }
-
     if (!token) {
       console.error('[auth-guard] Missing Authorization header or query token');
       return { error: NextResponse.json({ error: 'Missing authorization token' }, { status: 401 }) }
@@ -97,45 +79,25 @@ export async function validateAuth(
       profile = cached.userProfile
     } else {
       let authUser: any = null
-      const { data, error: authError } = await supabaseAdmin.auth.getUser(token)
-      if (!authError && data?.user) {
-        authUser = data.user
-      } else {
-        // Resilient fallback 1: verify token directly with configured Supabase auth endpoint
-        try {
-          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ugwklaxdyibldmgdadyc.supabase.co'
-          const supabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_QBy9auAMk-DbrD-K8ygYyA_Jv6_-3B3'
-          const verifyRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-            headers: {
-              'apikey': supabaseAnon,
-              'Authorization': `Bearer ${token}`
-            }
-          })
-          if (verifyRes.ok) {
-            authUser = await verifyRes.json()
-          }
-        } catch (e) {
-          console.error('[auth-guard] Fallback auth verify failed:', e)
+      let authError: any = null
+      // Fast path: verify the JWT signature locally against the project's cached JWKS
+      // (no network call per request for asymmetric signing keys).
+      try {
+        const { data: claimsData, error: claimsError } = await supabaseAdmin.auth.getClaims(token)
+        const claims: any = claimsData?.claims
+        if (!claimsError && claims?.sub) {
+          authUser = { id: claims.sub, email: claims.email }
+        } else {
+          authError = claimsError
         }
-
-        // Resilient fallback 2: direct verify against primary active Supabase project
-        if (!authUser) {
-          try {
-            const primaryUrl = 'https://ugwklaxdyibldmgdadyc.supabase.co'
-            const primaryAnon = 'sb_publishable_QBy9auAMk-DbrD-K8ygYyA_Jv6_-3B3'
-            const verifyRes = await fetch(`${primaryUrl}/auth/v1/user`, {
-              headers: {
-                'apikey': primaryAnon,
-                'Authorization': `Bearer ${token}`
-              }
-            })
-            if (verifyRes.ok) {
-              authUser = await verifyRes.json()
-            }
-          } catch (e) {
-            console.error('[auth-guard] Primary Supabase fallback verify failed:', e)
-          }
-        }
+      } catch (e) {
+        authError = e
+      }
+      // Slow path: ask Supabase Auth directly (e.g. legacy HS256 tokens)
+      if (!authUser) {
+        const { data, error: userError } = await supabaseAdmin.auth.getUser(token)
+        if (!userError && data?.user) authUser = data.user
+        else authError = userError || authError
       }
 
       if (!authUser) {
@@ -203,6 +165,12 @@ export async function validateAuth(
           }
         }
       }
+    }
+
+    // Inactive (pending / deactivated) accounts may only use routes that opt in
+    // (auth/me and onboarding endpoints pass allowInactive = true).
+    if (!allowInactive && profile && profile.isActive === false) {
+      return { error: NextResponse.json({ error: 'Account is inactive. Please contact your administrator.' }, { status: 403 }) }
     }
 
     // Check for specific permission if required

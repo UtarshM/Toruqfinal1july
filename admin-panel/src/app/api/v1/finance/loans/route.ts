@@ -90,7 +90,7 @@ export async function PATCH(req: NextRequest) {
       requiredPermission = 'loan.track_conversion'
     }
 
-    const hasPermission = !requiredPermission || context.permissions.includes(requiredPermission) || context.permissions.includes('loan.edit') || context.permissions.includes('loan.view') || true
+    const hasPermission = !requiredPermission || context.permissions.includes(requiredPermission) || context.permissions.includes('loan.edit') || ['SUPER ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes((context.role || '').toUpperCase())
     if (!hasPermission) {
       return NextResponse.json({ error: `Forbidden: Missing ${requiredPermission} permission` }, { status: 403 })
     }

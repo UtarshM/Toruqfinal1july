@@ -193,7 +193,8 @@ export async function generateMasterSheet(options: SheetFilterOptions) {
 
       const totalPremium = Number(p.premiumAmount) || 0
       const incomeTotal = p.transactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0)
-      const paidAmount = incomeTotal > 0 ? incomeTotal : (parseFloat(formData.paidAmount) || totalPremium)
+      const paidRaw = parseFloat(formData.paidAmount)
+      const paidAmount = incomeTotal > 0 ? incomeTotal : (Number.isFinite(paidRaw) ? paidRaw : totalPremium)
       const pendingAmount = Math.max(0, totalPremium - paidAmount)
       const paymentStatus = pendingAmount === 0 ? 'Paid' : (paidAmount > 0 ? 'Partial' : 'Pending')
 
@@ -247,7 +248,8 @@ export async function generateMasterSheet(options: SheetFilterOptions) {
       const formData = submission.formData || {}
 
       const totalPremium = parseFloat(formData.totalPremium || formData.rsFromCustomer || submission.issuedPremium || '0') || 0
-      const paidAmount = parseFloat(formData.paidAmount || formData.rsFromCustomer || '0') || totalPremium
+      const paidRaw2 = parseFloat(formData.paidAmount ?? formData.rsFromCustomer)
+      const paidAmount = Number.isFinite(paidRaw2) ? paidRaw2 : totalPremium
       const pendingAmount = Math.max(0, totalPremium - paidAmount)
       const paymentStatus = pendingAmount === 0 ? 'Paid' : (paidAmount > 0 ? 'Partial' : 'Pending')
       const netPremium = parseFloat(formData.netPremium || formData.rate || '0') || totalPremium

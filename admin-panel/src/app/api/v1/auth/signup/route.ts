@@ -41,15 +41,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Get selected role or fallback to default role
-    let role = null
-    if (roleId) {
-      role = await prisma.role.findUnique({ where: { id: roleId } })
-    }
-    if (!role) {
-      const isSuperAdminEmail = email.toLowerCase().includes('admin') || email.toLowerCase().includes('jiya')
-      const roleName = isSuperAdminEmail ? 'Super Admin' : 'Sales Executive'
-      role = await prisma.role.findFirst({ where: { name: roleName } })
-    }
+    // SECURITY: this route is public. Never accept a role (or manager) from the
+    // request — every self-signup gets the default role and stays inactive until
+    // an admin approves it and assigns the real role.
+    void roleId
+    void managerId
+    const role = await prisma.role.findFirst({ where: { name: 'Sales Executive' } })
 
     // 2. Create or update user profile row in Prisma public.users table
     const user = await prisma.user.upsert({
@@ -58,7 +55,7 @@ export async function POST(req: NextRequest) {
         email,
         fullName,
         roleId: role?.id || null,
-        managerId: managerId || null,
+        managerId: null,
         isActive: false // Pending onboarding and admin approval by default
       },
       create: {
@@ -66,7 +63,7 @@ export async function POST(req: NextRequest) {
         email,
         fullName,
         roleId: role?.id || null,
-        managerId: managerId || null,
+        managerId: null,
         isActive: false // Pending onboarding and admin approval by default
       }
     })

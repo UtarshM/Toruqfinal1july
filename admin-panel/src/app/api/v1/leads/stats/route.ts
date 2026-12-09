@@ -87,26 +87,32 @@ export async function GET(req: NextRequest) {
             calls: true,
           }
         },
-        assignedLeads: {
-          select: {
-            status: true
-          }
-        }
       }
     })
 
-    const formattedEmployeeStats = employeeStats.map(emp => {
-      const converted = emp.assignedLeads.filter(l => l.status === 'Converted').length
-      const pending = emp.assignedLeads.filter(l => l.status === 'New' || l.status === 'Follow-up').length
-      return {
-        id: emp.id,
-        name: emp.fullName,
-        assigned: emp._count.assignedLeads,
-        called: emp._count.calls,
-        pending: pending,
-        converted: converted
-      }
-    })
+    // Count converted / pending per employee in the database instead of
+    // loading every assigned lead's status row.
+    const empIds = employeeStats.map((e) => e.id)
+    const statusCounts = empIds.length
+      ? await prisma.lead.groupBy({
+          by: ['assignedTo', 'status'],
+          where: { assignedTo: { in: empIds }, status: { in: ['Converted', 'New', 'Follow-up'] } },
+          _count: { _all: true },
+        })
+      : []
+    const countFor = (uid: string, statuses: string[]) =>
+      statusCounts
+        .filter((c) => c.assignedTo === uid && statuses.includes(c.status as string))
+        .reduce((sum, c) => sum + c._count._all, 0)
+
+    const formattedEmployeeStats = employeeStats.map(emp => ({
+      id: emp.id,
+      name: emp.fullName,
+      assigned: emp._count.assignedLeads,
+      called: emp._count.calls,
+      pending: countFor(emp.id, ['New', 'Follow-up']),
+      converted: countFor(emp.id, ['Converted']),
+    }))
 
     return NextResponse.json({
       summary: {

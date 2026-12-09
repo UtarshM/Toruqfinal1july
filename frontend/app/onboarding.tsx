@@ -14,16 +14,8 @@ import { supabase } from '../src/lib/supabase';
 import { useAuth } from '../src/context/AuthContext';
 import { Colors, Spacing, FontSize, BorderRadius } from '../src/utils/theme';
 
-const LIVE_BASE_URL = 'https://admin-panel-delta-steel.vercel.app';
-
-const getBaseUrl = () => {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    return 'http://localhost:3000';
-  }
-  return (process.env.EXPO_PUBLIC_API_URL || LIVE_BASE_URL + '/api/v1').replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
-};
-
-const BASE_URL = getBaseUrl();
+// API host comes from the build config (staging builds talk to staging)
+import { BASE_URL } from '../src/utils/api';
 
 import DatePickerSelector from '../src/components/DatePickerSelector';
 

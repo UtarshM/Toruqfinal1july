@@ -16,10 +16,24 @@ export async function PUT(
   }
 
   // Permission: HR or Admin
+  // Role names in DB are e.g. "Super Admin" / "HR Manager" — match loosely
+  const roleUpper = (context.role || '').toUpperCase()
   const isAuthorized =
     context.permissions.includes('hr.manage_leave') ||
-    ['SUPER_ADMIN', 'ADMIN', 'HR'].includes(context.role?.toUpperCase() || '')
-  if (!isAuthorized) {
+    roleUpper.includes('SUPER') ||
+    roleUpper.includes('ADMIN') ||
+    roleUpper.includes('HR')
+  // Managers may approve/reject leave for their own team members
+  let managerOfApplicant = false
+  if (!isAuthorized && roleUpper === 'MANAGER') {
+    const { id: leaveId } = await params
+    const lr = await prisma.leaveRequest.findUnique({
+      where: { id: leaveId },
+      select: { user: { select: { managerId: true } } },
+    })
+    managerOfApplicant = lr?.user?.managerId === context.userId
+  }
+  if (!isAuthorized && !managerOfApplicant) {
     return apiError('Forbidden: Missing HR management permissions', 'FORBIDDEN', 403, null, req)
   }
 
@@ -27,9 +41,13 @@ export async function PUT(
     const { id } = await params
     const body = await req.json()
     
-    const newStatus = body.status || 'Approved'
-    const isApproved = newStatus.toLowerCase() === 'approved'
-    const isRejected = newStatus.toLowerCase() === 'rejected'
+    const raw = String(body.status || 'Approved').toLowerCase()
+    if (!['approved', 'rejected', 'pending'].includes(raw)) {
+      return apiError('Invalid status', 'BAD_REQUEST', 400, null, req)
+    }
+    const newStatus = raw.charAt(0).toUpperCase() + raw.slice(1)
+    const isApproved = raw === 'approved'
+    const isRejected = raw === 'rejected'
     
     const leave = await prisma.leaveRequest.update({
       where: { id },

@@ -1,3 +1,4 @@
+import { intParam } from '@/lib/params'
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
@@ -8,7 +9,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url)
-    const limit = parseInt(searchParams.get('limit') || '50')
+    const limit = intParam(searchParams.get('limit'), 50, 1, 500)
     const isAdmin = context!.permissions.includes('system.audit_logs_view')
 
     // Admins/Managers see all logs; others see only their own

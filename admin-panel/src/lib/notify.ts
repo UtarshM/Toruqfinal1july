@@ -63,8 +63,11 @@ export async function notifyMany(userIds: string[], payload: Omit<NotifyPayload,
  * Notify all users with a specific role
  */
 export async function notifyRole(roleName: string, payload: Omit<NotifyPayload, 'userId'>) {
+  // DB role names are e.g. "Super Admin", "Manager", "HR Manager". Callers have used
+  // 'Admin' / 'ADMIN' / 'SUPER ADMIN' — match case-insensitively and treat "Admin" as Super Admin.
+  const wanted = roleName.trim().toLowerCase() === 'admin' ? 'Super Admin' : roleName.trim()
   const users = await prisma.user.findMany({
-    where: { isActive: true, role: { name: roleName } },
+    where: { isActive: true, role: { name: { equals: wanted, mode: 'insensitive' } } },
     select: { id: true }
   })
   await notifyMany(users.map(u => u.id), payload)

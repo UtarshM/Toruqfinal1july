@@ -78,6 +78,7 @@ export async function safeRefreshToken(): Promise<string | null> {
 
 let cachedToken: string | null = null;
 let cachedTokenExp = 0;
+let sessionLoad: Promise<any> | null = null;
 
 try {
   supabase.auth.getSession().then(({ data }) => {
@@ -99,9 +100,15 @@ async function getValidToken(): Promise<string | null> {
       return cachedToken;
     }
 
+    // On a cold start (e.g. right after an app update) the session is still loading
+    // from storage. Without a token the request would be rejected (401) and screens
+    // would show empty data, so wait longer when we have no token at all.
+    if (!sessionLoad) {
+      sessionLoad = supabase.auth.getSession().finally(() => { sessionLoad = null; });
+    }
     const sessionRes = await Promise.race([
-      supabase.auth.getSession(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      sessionLoad,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), cachedToken ? 2500 : 10000)),
     ]);
     const session = (sessionRes as any)?.data?.session;
     if (!session) return cachedToken;

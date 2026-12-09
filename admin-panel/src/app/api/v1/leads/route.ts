@@ -1,3 +1,4 @@
+import { intParam } from '@/lib/params'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -26,9 +27,9 @@ export async function GET(req: NextRequest) {
     const pageParam = searchParams.get('page')
     const page = pageParam ? Math.max(1, parseInt(pageParam) || 1) : null
     const cursor = searchParams.get('cursor')
-    const rawLimit = parseInt(searchParams.get('limit') || '50')
+    const rawLimit = intParam(searchParams.get('limit'), 50, 1, 500)
     const limit = Math.min(Math.max(rawLimit, 1), 100) // Default 50, strictly max 100
-    const offset = page ? (page - 1) * limit : parseInt(searchParams.get('offset') || '0')
+    const offset = page ? (page - 1) * limit : intParam(searchParams.get('offset'), 0, 0, 10000000)
 
     const fromParam = searchParams.get('startDate') || searchParams.get('from')
     const toParam = searchParams.get('endDate') || searchParams.get('to')

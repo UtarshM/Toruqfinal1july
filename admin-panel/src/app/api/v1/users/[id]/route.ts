@@ -89,6 +89,21 @@ export async function PATCH(
     const userRole = context.role?.toUpperCase()
     const isAllowedRole = userRole === 'SUPER ADMIN' || userRole === 'ADMIN' || userRole === 'HR MANAGER' || userRole === 'MANAGER'
 
+    const isSuperAdmin = userRole === 'SUPER ADMIN' || userRole === 'SUPER_ADMIN' || context.permissions.includes('*')
+    // Only Super Admin may change roles / extra permissions, or another user's email/password
+    if (!isSuperAdmin && (roleId !== undefined || extraPermissionIds !== undefined)) {
+      return NextResponse.json({ error: 'Forbidden: Only Super Admin can change roles or permissions' }, { status: 403 })
+    }
+    if (!isSuperAdmin && !isSelf && (body.email !== undefined || body.password !== undefined)) {
+      return NextResponse.json({ error: "Forbidden: Only Super Admin can change another user's email or password" }, { status: 403 })
+    }
+    if (!isSuperAdmin && !isSelf) {
+      const target = await prisma.user.findUnique({ where: { id }, select: { role: { select: { name: true } } } })
+      if ((target?.role?.name || '').toUpperCase().includes('SUPER')) {
+        return NextResponse.json({ error: 'Forbidden: Cannot modify a Super Admin account' }, { status: 403 })
+      }
+    }
+
     if (isSelf && isEditingSensitiveFields && !context.permissions.includes('users.edit') && !isAllowedRole) {
       return NextResponse.json({ error: 'Forbidden: Cannot modify own role or administrative fields' }, { status: 403 })
     }
@@ -225,6 +240,23 @@ export async function DELETE(
     const permanent = searchParams.get('permanent') === 'true'
 
     if (permanent) {
+      // 0. Users with work history can't be hard-deleted (calls, payments, audit log
+      //    reference them). Check first so nothing is deleted before the failure.
+      const [calls, txns, logs] = await Promise.all([
+        prisma.call.count({ where: { userId: id } }),
+        prisma.transaction.count({ where: { userId: id } }),
+        prisma.activityLog.count({ where: { userId: id } }),
+      ])
+      if (calls + txns + logs > 0) {
+        return NextResponse.json(
+          {
+            error: `This user has work history (${calls} calls, ${txns} transactions, ${logs} activity entries) and cannot be permanently deleted. Deactivate the user instead.`,
+            code: 'HAS_HISTORY',
+          },
+          { status: 409 }
+        )
+      }
+
       // 1. Clean up referencing records in other tables to avoid foreign key violations
       await prisma.document.deleteMany({
         where: {
@@ -237,24 +269,19 @@ export async function DELETE(
       await prisma.notification.deleteMany({ where: { userId: id } })
       await prisma.attendance.deleteMany({ where: { userId: id } })
       await prisma.salary.deleteMany({ where: { userId: id } })
-      await prisma.leaveRequest.deleteMany({
-        where: {
-          OR: [
-            { userId: id },
-            { approvedBy: id }
-          ]
-        }
-      })
+      // Delete this user's own leaves; keep other employees' leaves they approved
+      await prisma.leaveRequest.updateMany({ where: { approvedBy: id }, data: { approvedBy: null } })
+      await prisma.leaveRequest.deleteMany({ where: { userId: id } })
 
-      // 2. Delete from Supabase Auth
+      // 2. Delete from Prisma DB first
+      await prisma.user.delete({ where: { id } })
+
+      // 3. Then delete from Supabase Auth
       try {
         await supabaseAdmin.auth.admin.deleteUser(id)
       } catch (authErr) {
         console.warn('Failed to delete user from Supabase Auth:', authErr)
       }
-
-      // 3. Delete from Prisma DB
-      await prisma.user.delete({ where: { id } })
     } else {
       // Soft delete: Just set deletedAt
       await prisma.user.update({

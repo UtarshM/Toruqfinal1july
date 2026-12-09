@@ -1,3 +1,4 @@
+import { intParam } from '@/lib/params'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -10,8 +11,8 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const provider = searchParams.get('provider')
     const vehicleType = searchParams.get('vehicleType')
-    const limit = parseInt(searchParams.get('limit') || '50')
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const limit = intParam(searchParams.get('limit'), 50, 1, 500)
+    const offset = intParam(searchParams.get('offset'), 0, 0, 10000000)
 
     const where: any = {}
     if (provider) {

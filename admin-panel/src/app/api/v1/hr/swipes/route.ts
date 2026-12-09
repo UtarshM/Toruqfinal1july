@@ -1,44 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
-
-let tableEnsured = false
-async function ensureHrSwipesTable() {
-  if (tableEnsured) return
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "hr_swipes" (
-      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      "user_id" TEXT NOT NULL,
-      "user_name" TEXT DEFAULT '',
-      "swipe_date" TEXT NOT NULL,
-      "swipe_type" TEXT NOT NULL,
-      "note" TEXT DEFAULT '',
-      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )
-  `)
-  await prisma.$executeRawUnsafe(
-    `CREATE INDEX IF NOT EXISTS "hr_swipes_user_date_idx" ON "hr_swipes"("user_id", "swipe_date")`
-  ).catch(() => {})
-  tableEnsured = true
-}
-
-function isHrManagerOrSuperAdmin(context: { role: string; email?: string | null }) {
-  const roleUpper = (context.role || '').toUpperCase()
-  const isSuperAdmin =
-    roleUpper === 'SUPER ADMIN' ||
-    roleUpper === 'SUPER_ADMIN' ||
-    roleUpper.includes('SUPER') ||
-    (context.email || '').toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
-  const isHr = roleUpper.includes('HR')
-  return isSuperAdmin || isManager || isHr
-}
-
-function getTodayIstDate(): string {
-  const now = new Date()
-  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000)
-  return ist.toISOString().split('T')[0]
-}
+import { ensureHrSwipesTable, getTodayIstDate, isHrManagerOrSuperAdmin, nextSwipeError } from '@/lib/hr-swipes'
 
 const VALID_SWIPE_TYPES = [
   'punch_in',
@@ -63,12 +26,12 @@ export async function GET(req: NextRequest) {
     if (all && canViewAll) {
       const rows: any[] = await prisma.$queryRawUnsafe(
         `
-        SELECT id::text, user_id AS "userId", user_name AS "userName",
-               swipe_date AS "swipeDate", swipe_type AS "swipeType",
-               note, created_at AS "createdAt"
+        SELECT id::text, user_id::text AS "userId", user_name AS "userName",
+               date_ist AS "swipeDate", swipe_type AS "swipeType",
+               note, swipe_time AS "createdAt"
         FROM "hr_swipes"
-        WHERE swipe_date = $1
-        ORDER BY created_at DESC
+        WHERE date_ist = $1
+        ORDER BY swipe_time DESC
         LIMIT 300
         `,
         date
@@ -79,12 +42,12 @@ export async function GET(req: NextRequest) {
     // Default: return current user's swipes for the date
     const rows: any[] = await prisma.$queryRawUnsafe(
       `
-      SELECT id::text, user_id AS "userId", user_name AS "userName",
-             swipe_date AS "swipeDate", swipe_type AS "swipeType",
-             note, created_at AS "createdAt"
+      SELECT id::text, user_id::text AS "userId", user_name AS "userName",
+             date_ist AS "swipeDate", swipe_type AS "swipeType",
+             note, swipe_time AS "createdAt"
       FROM "hr_swipes"
-      WHERE user_id = $1 AND swipe_date = $2
-      ORDER BY created_at DESC
+      WHERE user_id::text = $1 AND date_ist = $2
+      ORDER BY swipe_time DESC
       `,
       context.userId,
       date
@@ -117,18 +80,29 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const userRecord = await prisma.user
-      .findUnique({ where: { id: context.userId }, select: { fullName: true } })
-      .catch(() => null)
+    // Enforce a sensible punch order (no double punch-in, no punch-out before punch-in, etc.)
+    const [prev, userRecord]: [any[], { fullName: string | null } | null] = await Promise.all([
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT swipe_type FROM "hr_swipes" WHERE user_id::text = $1 AND date_ist = $2 ORDER BY swipe_time ASC`,
+        context.userId,
+        swipeDate
+      ),
+      prisma.user.findUnique({ where: { id: context.userId }, select: { fullName: true } }).catch(() => null),
+    ])
+    const orderError = nextSwipeError(prev.map((r) => String(r.swipe_type)), swipeType)
+    if (orderError) {
+      return NextResponse.json({ error: orderError }, { status: 400 })
+    }
+
     const userName = userRecord?.fullName || context.email || 'Staff'
 
     const inserted: any[] = await prisma.$queryRawUnsafe(
       `
-      INSERT INTO "hr_swipes" (user_id, user_name, swipe_date, swipe_type, note)
-      VALUES ($1, $2, $3, $4, $5)
-      RETURNING id::text, user_id AS "userId", user_name AS "userName",
-                swipe_date AS "swipeDate", swipe_type AS "swipeType",
-                note, created_at AS "createdAt"
+      INSERT INTO "hr_swipes" (user_id, user_name, swipe_date, date_ist, swipe_type, swipe_time, note)
+      VALUES ($1, $2, $3, $3, $4, NOW(), $5)
+      RETURNING id::text, user_id::text AS "userId", user_name AS "userName",
+                date_ist AS "swipeDate", swipe_type AS "swipeType",
+                note, swipe_time AS "createdAt"
       `,
       context.userId,
       userName,

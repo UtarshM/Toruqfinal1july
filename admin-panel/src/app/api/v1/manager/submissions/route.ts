@@ -343,16 +343,17 @@ export async function POST(req: NextRequest) {
     // ==========================================
     // ACTION 2: UPLOAD_ISSUED_POLICY
     // ==========================================
-    if (action === 'UPLOAD_POLICY' || action === 'UPLOAD_ISSUED_POLICY') {
-      if (!issuedPolicyPdfUrl && !body.policyFileUrl) {
+    if (action === 'UPLOAD_POLICY' || action === 'UPLOAD_ISSUED_POLICY' || action === 'ISSUE_POLICY') {
+      // Mobile "Issue Policy" sends policy details without a PDF (uploaded later)
+      if (action !== 'ISSUE_POLICY' && !issuedPolicyPdfUrl && !body.policyFileUrl) {
         return NextResponse.json({ error: 'Issued Policy PDF file URL is required' }, { status: 400 })
       }
 
-      const finalPdfUrl = issuedPolicyPdfUrl || body.policyFileUrl
-      const finalPolicyNo = policyNumber || submission.formData?.policyNumber || `POL-${(lead.vehicleNo || 'NA').replace(/[^a-zA-Z0-9]/g, '')}-${Date.now().toString().slice(-4)}`
-      const finalProvider = provider || submission.formData?.provider || 'Torque Insurance'
-      const finalType = policyType || submission.formData?.policyType || 'Motor'
-      const rawTotalPrem = parseFloat(totalPremium || submission.formData?.rsFromCustomer || submission.formData?.rate || '0') || 0
+      const finalPdfUrl = issuedPolicyPdfUrl || body.policyFileUrl || null
+      const finalPolicyNo = policyNumber || body.policyData?.policyNumber || submission.formData?.policyNumber || `POL-${(lead.vehicleNo || 'NA').replace(/[^a-zA-Z0-9]/g, '')}-${Date.now().toString().slice(-4)}`
+      const finalProvider = provider || body.policyData?.provider || submission.formData?.provider || 'Torque Insurance'
+      const finalType = policyType || body.policyData?.type || submission.formData?.policyType || 'Motor'
+      const rawTotalPrem = parseFloat(totalPremium || body.policyData?.premiumAmount || submission.formData?.rsFromCustomer || submission.formData?.rate || '0') || 0
       const rawPaid = parseFloat(paidAmount !== undefined ? paidAmount : (submission.formData?.paidAmount || rawTotalPrem)) || 0
       const rawPending = Math.max(0, rawTotalPrem - rawPaid)
       const finalPaymentMode = paymentMode || submission.formData?.paymentMode || 'Cash'
@@ -436,7 +437,9 @@ export async function POST(req: NextRequest) {
         await prisma.renewalRecord.updateMany({
           where: {
             leadId,
-            renewalStatus: { in: ['Active', 'PendingRenewal'] }
+            renewalStatus: { in: ['Active', 'PendingRenewal'] },
+            // a re-upload of the SAME policy must not mark its own record as renewed
+            OR: [{ policyId: null }, { policyId: { not: policyRecord?.id } }],
           },
           data: {
             renewalStatus: 'Renewed',
@@ -450,8 +453,7 @@ export async function POST(req: NextRequest) {
       // 2.5 Auto-create RenewalRecord for renewal lifecycle
       if (policyRecord) {
         try {
-          await prisma.renewalRecord.create({
-            data: {
+          const renewalData = {
               leadId,
               policyId: policyRecord.id,
               vehicleNo: lead.vehicleNo || null,
@@ -468,8 +470,16 @@ export async function POST(req: NextRequest) {
               renewalStatus: 'Active',
               createdBySalesId: lead.assignedTo || context.userId,
               documents: finalPdfUrl ? [finalPdfUrl] : []
-            }
+          }
+          const existingRenewal = await prisma.renewalRecord.findFirst({
+            where: { policyId: policyRecord.id },
+            select: { id: true },
           })
+          if (existingRenewal) {
+            await prisma.renewalRecord.update({ where: { id: existingRenewal.id }, data: renewalData })
+          } else {
+            await prisma.renewalRecord.create({ data: renewalData })
+          }
         } catch (renewalErr) {
           console.warn('[submissions] Failed to create renewal record:', renewalErr)
         }

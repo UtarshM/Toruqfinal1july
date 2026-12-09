@@ -42,6 +42,19 @@ export async function PATCH(
 
     const isApproved = action === 'approve'
 
+    if (isApproved) {
+      try {
+        await applyChange(changeReq.entityType, changeReq.entityId, changeReq.field, changeReq.newValue, assignedTo)
+      } catch (applyErr: any) {
+        console.error('[DataChange] Failed to apply change:', applyErr)
+        // Leave the request pending so it can be reviewed again
+        return apiError(
+          `Could not apply this change: ${applyErr?.message || 'invalid value'}. The request is still pending.`,
+          'APPLY_FAILED', 422, null, req
+        )
+      }
+    }
+
     const updated = await prisma.dataChangeRequest.update({
       where: { id },
       data: {
@@ -53,7 +66,6 @@ export async function PATCH(
     })
 
     if (isApproved) {
-      await applyChange(changeReq.entityType, changeReq.entityId, changeReq.field, changeReq.newValue, assignedTo)
       logActivity(context.userId, 'change_approved', changeReq.entityType, changeReq.entityId, {
         field: changeReq.field,
         oldValue: changeReq.oldValue,
@@ -138,9 +150,9 @@ async function applyChange(
   newValue: string,
   assignedTo?: string | null
 ) {
-  const update: any = { [field]: newValue, updatedAt: new Date() }
+  const update: any = { [field]: coerceChangeValue(field, newValue), updatedAt: new Date() }
 
-  try {
+  {
     switch (entityType.toLowerCase()) {
       case 'lead': {
         if (field === 'vehicleNo') {
@@ -193,7 +205,25 @@ async function applyChange(
       default:
         console.warn(`[DataChange] No auto-apply handler for entity type: ${entityType}`)
     }
-  } catch (err) {
-    console.error('[DataChange] Failed to apply change:', err)
   }
+}
+
+/**
+ * Change requests store values as display strings. Date columns need a Date:
+ * accepts DD/MM/YYYY (how the app formats them), YYYY-MM-DD or ISO.
+ * Throws on an unparseable date so the approval fails loudly instead of silently.
+ */
+function coerceChangeValue(field: string, value: string | null): any {
+  if (value === null || value === undefined) return null
+  const v = String(value).trim()
+  if (v === '' || v.toLowerCase() === 'null' || v === '-') return null
+  if (/date$/i.test(field) || /At$/.test(field)) {
+    const dmy = v.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/)
+    const d = dmy
+      ? new Date(Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])))
+      : new Date(v)
+    if (isNaN(d.getTime())) throw new Error(`"${v}" is not a valid date for ${field}`)
+    return d
+  }
+  return value
 }

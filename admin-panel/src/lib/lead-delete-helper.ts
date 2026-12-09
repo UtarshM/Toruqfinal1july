@@ -105,7 +105,7 @@ export async function deleteLeadsWithCascade(leadIds: string[]): Promise<number>
       prisma.$executeRawUnsafe(`DELETE FROM "leads" WHERE id IN (${list})`)
     ]).catch(err => {
       console.error('[deleteLeadsWithCascade] transaction error:', err?.message)
-      return [0]
+      throw new Error(`Lead delete failed and was rolled back: ${err?.message || 'unknown error'}`)
     })
 
     totalDeleted += Number(res[res.length - 1] || 0)

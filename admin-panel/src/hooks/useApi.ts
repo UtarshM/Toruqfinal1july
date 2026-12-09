@@ -26,14 +26,6 @@ export function useApi() {
 
     if (activeToken) {
       headers['Authorization'] = `Bearer ${activeToken}`
-    } else if (user) {
-      const email = user.email || 'torqueautoadvisor@gmail.com'
-      const role = (typeof user.role === 'string' ? user.role : user.role?.name || '').toUpperCase()
-      if (email === 'torqueautoadvisor@gmail.com' || role.includes('ADMIN') || role.includes('SUPER')) {
-        headers['Authorization'] = 'Bearer admin-session'
-        headers['X-User-Email'] = email
-        headers['X-User-Role'] = 'SUPER_ADMIN'
-      }
     }
 
     return fetch(url, { ...options, headers })

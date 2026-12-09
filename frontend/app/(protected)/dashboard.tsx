@@ -408,12 +408,22 @@ export default function DashboardScreen() {
       Alert.alert('Reason Required', 'Please enter a reason for your leave.');
       return;
     }
+    const leaveStart = new Date(leaveStartDate.trim());
+    const leaveEnd = new Date(leaveEndDate.trim());
+    if (isNaN(leaveStart.getTime()) || isNaN(leaveEnd.getTime())) {
+      Alert.alert('Invalid date', 'Please pick valid start and end dates.');
+      return;
+    }
+    if (leaveEnd < leaveStart) {
+      Alert.alert('Invalid date', 'End date cannot be before start date.');
+      return;
+    }
     setLeaveSubmitting(true);
     try {
       await api.post('/hr/leaves', {
         userId: user?.id,
-        startDate: new Date(leaveStartDate.trim()).toISOString(),
-        endDate: new Date(leaveEndDate.trim()).toISOString(),
+        startDate: leaveStart.toISOString(),
+        endDate: leaveEnd.toISOString(),
         reason: leaveReason.trim(),
         type: leaveType.charAt(0).toUpperCase() + leaveType.slice(1),
         status: 'Pending',

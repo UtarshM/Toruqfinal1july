@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
         }).catch(() => 0),
         prisma.leaveRequest.count({
           where: {
-            status: 'approved',
+            status: { equals: 'approved', mode: 'insensitive' },
             startDate: { lte: endOfToday },
             endDate: { gte: todayDate }
           }
@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
       // Batch simple counts to stay well below Supabase connection pool limitations (max 15 concurrent clients)
       const [totalLeads, activeLeads, wonLeads, lostLeads] = await Promise.all([
         prisma.lead.count({ where: { assignedTo: { in: teamIds }, status: { not: 'Trashed' } } }),
-        prisma.lead.count({ where: { assignedTo: { in: teamIds }, status: { in: ['New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation'] } } }),
+        prisma.lead.count({ where: { assignedTo: { in: teamIds }, status: { notIn: ['Trashed', 'Won', 'Lost', 'Not Interested'] } } }),
         prisma.lead.count({ where: { assignedTo: { in: teamIds }, status: 'Won', createdAt: dateFilter } }),
         prisma.lead.count({ where: { assignedTo: { in: teamIds }, status: 'Lost', createdAt: dateFilter } }),
       ])

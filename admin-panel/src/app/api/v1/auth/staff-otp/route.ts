@@ -6,7 +6,6 @@ let tableChecked = false
 async function ensureOtpTable() {
   if (tableChecked) return
   try {
-    await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "otp_verifications" CASCADE`).catch(() => {})
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "otp_verifications" (
         "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -36,7 +35,7 @@ async function ensureOtpTable() {
       const roleId = roleMap.get(acc.roleName.toLowerCase()) || null
       await prisma.user.upsert({
         where: { email: acc.email },
-        update: { isActive: true, fullName: acc.fullName, ...(roleId ? { roleId } : {}) },
+        update: {},  // never re-activate or change role of existing accounts
         create: {
           email: acc.email,
           fullName: acc.fullName,
@@ -48,30 +47,6 @@ async function ensureOtpTable() {
     tableChecked = true
   } catch (e) {
     console.error('[staff-otp] Failed to ensure otp_verifications table:', e)
-  }
-}
-
-export async function GET() {
-  try {
-    await ensureOtpTable()
-    const users = await prisma.user.findMany({
-      select: { email: true, fullName: true, isActive: true },
-      take: 20,
-    })
-    const dbUrl = process.env.DATABASE_URL || ''
-    const sanitizedUrl = dbUrl ? dbUrl.replace(/:[^:@]+@/, ':***@') : 'not set'
-    return NextResponse.json({
-      status: 'ok',
-      tableReady: true,
-      userCount: users.length,
-      users,
-      db: sanitizedUrl,
-    })
-  } catch (error: any) {
-    return NextResponse.json({
-      status: 'error',
-      message: error.message,
-    }, { status: 500 })
   }
 }
 
