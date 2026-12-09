@@ -130,23 +130,6 @@ export async function fetchApi(path: string, options: RequestInit = {}, retries 
     await new Promise(r => setTimeout(r, 600))
     token = await getValidAccessToken()
 
-    if (!token && hasCachedProfile) {
-      try {
-        const rawProf = localStorage.getItem('toque_user_profile')
-        const prof = rawProf ? JSON.parse(rawProf) : null
-        const role = (typeof prof?.role === 'string' ? prof.role : prof?.role?.name || '').toUpperCase()
-        const email = prof?.email?.toLowerCase() || ''
-        if (email === 'torqueautoadvisor@gmail.com' || role.includes('ADMIN') || role.includes('SUPER')) {
-          token = 'admin-session'
-          options.headers = {
-            ...(options.headers as Record<string, string> || {}),
-            'X-User-Email': email || 'torqueautoadvisor@gmail.com',
-            'X-User-Role': role || 'SUPER_ADMIN'
-          }
-        }
-      } catch {}
-    }
-
     if (!token) {
       if (hasCachedProfile) {
         console.warn('[api] Token transiently unavailable; preserving page state.')
