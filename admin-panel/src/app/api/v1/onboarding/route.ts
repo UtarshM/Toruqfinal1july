@@ -79,15 +79,6 @@ export async function POST(req: NextRequest) {
 
     // Notify all admins about the new onboarding request
     try {
-      // Notify ADMIN role
-      await notifyRole('ADMIN', {
-        title: '🆕 New Employee Onboarding',
-        body: `${fullName} (${email}) has submitted an onboarding application and is awaiting approval.`,
-        type: 'action',
-        entityType: 'User',
-        entityId: user.id,
-        data: { action: 'onboarding_approval', userId: user.id, fullName, email }
-      })
       // Also notify SUPER ADMIN role if it exists
       await notifyRole('SUPER ADMIN', {
         title: '🆕 New Employee Onboarding',

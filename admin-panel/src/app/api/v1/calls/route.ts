@@ -93,7 +93,8 @@ export async function POST(req: NextRequest) {
 
       if (shouldCreateFollowUp) {
         const followupDays = predefined?.followupDays && predefined.followupDays > 0 ? predefined.followupDays : 2
-        const scheduledAt = body.scheduledAt ? new Date(body.scheduledAt) : new Date(Date.now() + followupDays * 24 * 60 * 60 * 1000)
+        const parsedAt = body.scheduledAt ? new Date(body.scheduledAt) : new Date(Date.now() + followupDays * 24 * 60 * 60 * 1000)
+        const scheduledAt = isNaN(parsedAt.getTime()) ? new Date(Date.now() + followupDays * 24 * 60 * 60 * 1000) : parsedAt
 
         // Check for existing pending followup today to ensure idempotency
         const existingFollowUp = await tx.followUp.findFirst({
@@ -101,8 +102,8 @@ export async function POST(req: NextRequest) {
             leadId,
             status: 'pending',
             scheduledAt: {
-              gte: new Date(scheduledAt.setHours(0, 0, 0, 0)),
-              lte: new Date(scheduledAt.setHours(23, 59, 59, 999))
+              gte: new Date(new Date(scheduledAt).setHours(0, 0, 0, 0)),
+              lte: new Date(new Date(scheduledAt).setHours(23, 59, 59, 999))
             }
           }
         })

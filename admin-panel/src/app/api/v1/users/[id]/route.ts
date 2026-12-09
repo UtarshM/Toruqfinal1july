@@ -252,14 +252,9 @@ export async function DELETE(
       await prisma.notification.deleteMany({ where: { userId: id } })
       await prisma.attendance.deleteMany({ where: { userId: id } })
       await prisma.salary.deleteMany({ where: { userId: id } })
-      await prisma.leaveRequest.deleteMany({
-        where: {
-          OR: [
-            { userId: id },
-            { approvedBy: id }
-          ]
-        }
-      })
+      // Delete this user's own leaves; keep other employees' leaves they approved
+      await prisma.leaveRequest.updateMany({ where: { approvedBy: id }, data: { approvedBy: null } })
+      await prisma.leaveRequest.deleteMany({ where: { userId: id } })
 
       // 2. Delete from Supabase Auth
       try {

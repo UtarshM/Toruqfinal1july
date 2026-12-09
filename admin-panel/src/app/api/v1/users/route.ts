@@ -1,3 +1,4 @@
+import { intParam } from '@/lib/params'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -42,8 +43,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url)
-    const limit = parseInt(searchParams.get('limit') || '50')
-    const skip = parseInt(searchParams.get('skip') || '0')
+    const limit = intParam(searchParams.get('limit'), 50, 1, 500)
+    const skip = intParam(searchParams.get('skip'), 0, 0, 10000000)
 
     const isManager = context?.role?.toUpperCase() === 'MANAGER'
     const where: any = {}

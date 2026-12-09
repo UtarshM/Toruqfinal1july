@@ -35,7 +35,7 @@ async function ensureOtpTable() {
       const roleId = roleMap.get(acc.roleName.toLowerCase()) || null
       await prisma.user.upsert({
         where: { email: acc.email },
-        update: { isActive: true, fullName: acc.fullName, ...(roleId ? { roleId } : {}) },
+        update: {},  // never re-activate or change role of existing accounts
         create: {
           email: acc.email,
           fullName: acc.fullName,

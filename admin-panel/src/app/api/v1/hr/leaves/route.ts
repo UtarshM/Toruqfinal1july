@@ -1,3 +1,4 @@
+import { intParam } from '@/lib/params'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -23,8 +24,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden: Missing permission to view leaves' }, { status: 403 })
     }
 
-    const limit = parseInt(searchParams.get('limit') || '100')
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const limit = intParam(searchParams.get('limit'), 100, 1, 500)
+    const offset = intParam(searchParams.get('offset'), 0, 0, 10000000)
 
     const where: any = {}
     if (status && status !== 'all') {
