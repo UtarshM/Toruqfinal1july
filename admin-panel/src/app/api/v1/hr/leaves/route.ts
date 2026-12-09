@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { notifyRole } from '@/lib/notify'
 import { formatDateDMY } from '@/lib/date-format'
+import { computeLeaveBalances, countLeaveDays, getHolidaySet, getLeaveTypes, getWeekOffDays, normalizeLeaveCode } from '@/lib/hr-features'
 
 export async function GET(req: NextRequest) {
   const { context, error } = await validateAuth(req)
@@ -84,12 +85,33 @@ export async function POST(req: NextRequest) {
     if (endDate < startDate) {
       return NextResponse.json({ error: 'End date cannot be before start date.' }, { status: 400 })
     }
-    // Count leave days excluding Sundays (weekly off)
-    let daysCalc = 0
-    for (let d = new Date(startDate); d <= endDate; d.setUTCDate(d.getUTCDate() + 1)) {
-      if (d.getUTCDay() !== 0) daysCalc++
+    // Count working leave days (skip configured week-offs and holidays)
+    const [weekOff, holidays, leaveTypes] = await Promise.all([
+      getWeekOffDays(),
+      getHolidaySet(startDate.toISOString().slice(0, 10), endDate.toISOString().slice(0, 10)),
+      getLeaveTypes(),
+    ])
+    const daysCalc = countLeaveDays(startDate, endDate, weekOff, holidays)
+    if (daysCalc === 0) {
+      return NextResponse.json({ error: 'The selected dates are all week-offs or holidays.' }, { status: 400 })
     }
-    daysCalc = Math.max(1, daysCalc)
+    const leaveCode = normalizeLeaveCode(body.type, leaveTypes)
+    const leaveType = leaveTypes.find((t) => t.code === leaveCode)
+    if (!leaveType || !leaveType.is_active) {
+      return NextResponse.json({ error: 'This leave type is not available.' }, { status: 400 })
+    }
+    // Paid leave must fit the remaining balance (Leave Without Pay is unlimited)
+    if (leaveType.is_paid) {
+      const year = startDate.getUTCFullYear()
+      const bal = (await computeLeaveBalances([targetUserId], year)).get(targetUserId)?.find((b) => b.code === leaveCode)
+      const available = bal ? bal.remaining - bal.pending : 0
+      if (daysCalc > available) {
+        return NextResponse.json(
+          { error: `Not enough ${leaveType.name} balance: ${Math.max(0, available)} day(s) left, ${daysCalc} requested. Apply as Leave Without Pay or pick fewer days.` },
+          { status: 400 }
+        )
+      }
+    }
 
     // Block overlapping pending/approved leave for the same person
     const overlap = await prisma.leaveRequest.findFirst({
@@ -108,7 +130,7 @@ export async function POST(req: NextRequest) {
     const leave = await prisma.leaveRequest.create({
       data: {
         userId: targetUserId,
-        type: body.type || 'Casual',
+        type: leaveCode,
         startDate,
         endDate,
         days: hasHRManage && body.days ? Number(body.days) : daysCalc,

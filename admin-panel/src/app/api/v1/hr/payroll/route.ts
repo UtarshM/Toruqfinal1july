@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { ensureHrSwipesTable, computeDayWork } from '@/lib/hr-swipes'
+import { deductionForMonth, ensureHrFeatureTables, getApprovedAdvances, getHolidaySet, getLeaveTypes, getWeekOffDays, minutesBetween, normalizeLeaveCode } from '@/lib/hr-features'
 
 export const dynamic = 'force-dynamic'
 
@@ -70,6 +71,28 @@ export async function GET(req: NextRequest) {
     const hdMin = Number(rulesRows?.[0]?.half_day_minutes ?? 240)
     const otMin = Number(rulesRows?.[0]?.overtime_after_minutes ?? 510)
 
+    // Phase 2–4 inputs: holidays, configured week-offs, unpaid leave types,
+    // approved outdoor duty and approved salary advances / loans
+    await ensureHrFeatureTables()
+    const [holidayMap, weekOffDays, leaveTypes, outdoorRows, advances] = await Promise.all([
+      getHolidaySet(startDate, endDate),
+      getWeekOffDays(),
+      getLeaveTypes(),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT user_id, request_date, from_time, to_time FROM hr_outdoor_requests
+         WHERE status = 'approved' AND kind = 'outdoor_duty' AND request_date >= $1 AND request_date <= $2`,
+        startDate,
+        endDate
+      ),
+      getApprovedAdvances(users.map((u) => u.id)),
+    ])
+    const unpaidCodes = new Set(leaveTypes.filter((t) => !t.is_paid).map((t) => t.code))
+    const outdoorMins = new Map<string, number>()
+    for (const o of outdoorRows) {
+      const k = `${o.user_id}|${o.request_date}`
+      outdoorMins.set(k, (outdoorMins.get(k) || 0) + minutesBetween(o.from_time, o.to_time))
+    }
+
     const salaryMap = new Map<string, any>()
     for (const s of salaries) salaryMap.set(s.userId, s)
 
@@ -106,6 +129,7 @@ export async function GET(req: NextRequest) {
       let holidays = 0
       let overtimeMins = 0
       let missingPunchOutDays = 0
+      let unpaidLeaves = 0
 
       for (let d = 1; d <= daysInMonth; d++) {
         const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
@@ -114,15 +138,22 @@ export async function GET(req: NextRequest) {
         const manual = manualMap.get(k)
         const daySwipes = swipeMap.get(k) || []
         const dow = new Date(`${dateStr}T00:00:00.000Z`).getUTCDay()
-        const onLeave = leavesRaw.some(
+        const leaveToday = leavesRaw.find(
           (l) => l.userId === u.id && dateStr >= l.startDate.toISOString().slice(0, 10) && dateStr <= l.endDate.toISOString().slice(0, 10)
         )
+        const isWeekOff = weekOffDays.has(dow)
+        const isHoliday = holidayMap.has(dateStr)
+        const onLeave = !!leaveToday && !isWeekOff && !isHoliday
+        const approvedOutdoor = outdoorMins.get(k) || 0
 
         let code = 'A'
         if (manual && (manual.notes?.includes('[MANUAL]') || ['FD', 'HD', 'A', 'L1', 'WO', 'H'].includes((manual.status || '').toUpperCase()))) {
           code = manual.status.toUpperCase()
         } else if (onLeave) {
-          code = 'L1'
+          code = unpaidCodes.has(normalizeLeaveCode(leaveToday!.type, leaveTypes)) ? 'LWP' : 'L1'
+        } else if (daySwipes.length === 0 && approvedOutdoor > 0) {
+          // Approved out door duty for the whole day (no office punches)
+          code = approvedOutdoor >= fdMin ? 'FD' : approvedOutdoor >= hdMin ? 'HD' : 'A'
         } else if (daySwipes.length > 0) {
           const { workMins, hasPunchIn, hasPunchOut } = computeDayWork(
             daySwipes.map((s: any) => ({ type: s.swipe_type, time: s.swipe_time }))
@@ -141,7 +172,9 @@ export async function GET(req: NextRequest) {
           } else {
             code = 'A'
           }
-        } else if (dow === 0) {
+        } else if (isHoliday) {
+          code = 'H'
+        } else if (isWeekOff) {
           code = 'WO'
         }
 
@@ -150,6 +183,7 @@ export async function GET(req: NextRequest) {
         else if (code === 'WO') weekOffs++
         else if (code === 'L1') leaves++
         else if (code === 'H') holidays++
+        else if (code === 'LWP') unpaidLeaves++
         else if (code === 'A') absentDays++
       }
 
@@ -157,7 +191,11 @@ export async function GET(req: NextRequest) {
       const baseSalary = sal?.baseAmount ?? fallbackMap.get(u.id) ?? 0
       const payableDays = fullDays + halfDays * 0.5 + weekOffs + leaves + holidays
       const perDay = baseSalary > 0 ? baseSalary / daysInMonth : 0
-      const computedDeductions = Math.round((absentDays + halfDays * 0.5) * perDay)
+      const advanceDeduction = advances
+        .filter((a) => a.user_id === u.id)
+        .reduce((sum, a) => sum + deductionForMonth(a, monthStr), 0)
+      const attendanceDeduction = Math.round((absentDays + unpaidLeaves + halfDays * 0.5) * perDay)
+      const computedDeductions = attendanceDeduction + advanceDeduction
       const deductions = sal ? sal.deductions : computedDeductions
       const netAmount = sal ? sal.netAmount : Math.max(0, Math.round(baseSalary - deductions))
 
@@ -175,6 +213,9 @@ export async function GET(req: NextRequest) {
         leaves,
         holidays,
         missingPunchOutDays,
+        unpaidLeaves,
+        attendanceDeduction,
+        advanceDeduction,
         overtimeHours: `${Math.floor(overtimeMins / 60)}h ${Math.round(overtimeMins % 60)}m`,
         deductions,
         netAmount,
