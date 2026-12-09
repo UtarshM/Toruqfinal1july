@@ -171,6 +171,7 @@ export default function HRScreen() {
   });
 
   const roleUpper = user?.role?.toUpperCase() || '';
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper === 'MANAGER' || roleUpper.includes('HR');
 
   // Load cache on mount
@@ -203,8 +204,11 @@ export default function HRScreen() {
     }
     try {
       const fetchRoles = roles.length === 0;
+      setLoadError(null);
+      const getUsers = () => api.get<any[]>('/users/?limit=500');
       const [uData, rData] = await Promise.all([
-        api.get<any[]>('/users/'),
+        // Retry once: the first call after app start can fail while the session loads
+        getUsers().catch(() => new Promise<any>((r) => setTimeout(r, 1500)).then(getUsers)),
         fetchRoles ? api.get<any[]>('/roles').catch(() => []) : Promise.resolve(null)
       ]);
       const arr = Array.isArray(uData) ? uData : (uData as any).items || [];
@@ -236,6 +240,7 @@ export default function HRScreen() {
       }
     } catch (e) {
       console.error('[HRScreen] Failed to load HR users', e);
+      setLoadError((e as any)?.message || 'Could not load employees');
     }
   }, [isAdmin, user?.id, setCache]);
 
@@ -562,7 +567,12 @@ export default function HRScreen() {
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="people-outline" size={48} color={Colors.textLight} />
-            <Text style={styles.emptyText}>No employees</Text>
+            <Text style={styles.emptyText}>{loadError ? 'Could not load employees' : 'No employees'}</Text>
+            {!!loadError && (
+              <Pressable onPress={onRefresh} style={{ marginTop: 8 }}>
+                <Text style={{ color: Colors.primary, fontWeight: '700' }}>Tap to retry</Text>
+              </Pressable>
+            )}
           </View>
         }
         renderItem={({ item }) => {
