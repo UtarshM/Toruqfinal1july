@@ -167,6 +167,12 @@ export async function validateAuth(
       }
     }
 
+    // Inactive (pending / deactivated) accounts may only use routes that opt in
+    // (auth/me and onboarding endpoints pass allowInactive = true).
+    if (!allowInactive && profile && profile.isActive === false) {
+      return { error: NextResponse.json({ error: 'Account is inactive. Please contact your administrator.' }, { status: 403 }) }
+    }
+
     // Check for specific permission if required
     if (requiredPermission) {
       const roleUpper = (context.role || '').toUpperCase();

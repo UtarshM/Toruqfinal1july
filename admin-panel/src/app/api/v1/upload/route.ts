@@ -6,25 +6,35 @@ import path from 'path'
 
 export const dynamic = 'force-dynamic'
 
+const ALLOWED_FOLDERS = new Set(['claims', 'policies', 'leads', 'documents', 'rto', 'fitness', 'loans', 'misc'])
+const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.csv'])
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get('Authorization')
-  if (authHeader) {
-    const { error } = await validateAuth(req)
-    if (error) return error
-  }
+  const { error } = await validateAuth(req)
+  if (error) return error
 
   try {
     const formData = await req.formData()
     const file = formData.get('file') as File | null
-    const folder = (formData.get('folder') as string) || 'claims'
+    const requestedFolder = String(formData.get('folder') || 'claims')
+    // Only known folders (prevents path traversal like "../../")
+    const folder = ALLOWED_FOLDERS.has(requestedFolder) ? requestedFolder : 'misc'
 
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: 'File is too large (max 15 MB).' }, { status: 413 })
+    }
+    const extLower = path.extname(file.name || '').toLowerCase()
+    if (!ALLOWED_EXTENSIONS.has(extLower)) {
+      return NextResponse.json({ error: 'Only images, PDF, Word and Excel files are allowed.' }, { status: 415 })
+    }
 
     const buffer = Buffer.from(await file.arrayBuffer())
     const originalName = file.name
-    const ext = path.extname(originalName) || ''
+    const ext = path.extname(originalName).toLowerCase() || ''
     const sanitizedBase = path.basename(originalName, ext).replace(/[^a-zA-Z0-9_-]/g, '_')
     const fileName = `${Date.now()}_${sanitizedBase}${ext}`
     const storagePath = `${folder}/${fileName}`

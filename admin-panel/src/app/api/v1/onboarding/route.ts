@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
       update: {
         email,
         fullName,
-        roleId: roleId || null,
+        roleId: null /* assigned by admin on approval */,
         isActive: false, // Wait for admin approval
         highestQualification,
         dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
         id: authData.user.id,
         email,
         fullName,
-        roleId: roleId || null,
+        roleId: null /* assigned by admin on approval */,
         isActive: false, // Wait for admin approval
         highestQualification,
         dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,

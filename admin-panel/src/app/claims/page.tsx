@@ -1,7 +1,7 @@
 "use client"
 import React, { useState, useEffect, useRef } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
-import { fetchApi } from '@/lib/api'
+import { fetchApi, getValidAccessToken } from '@/lib/api'
 import {
   FileText, Clock, CheckCircle2, AlertCircle, Search, Plus, X, Upload,
   Download, Eye, Trash2, Car, Shield, Phone, Mail, MapPin, Building2,
@@ -141,7 +141,7 @@ export default function ClaimsPage() {
       data.append('file', file)
       data.append('folder', 'claims')
 
-      const token = typeof window !== 'undefined' ? localStorage.getItem('token') || '' : ''
+      const token = (await getValidAccessToken()) || ''
       const res = await fetch('/api/v1/upload', {
         method: 'POST',
         headers: {

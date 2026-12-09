@@ -89,6 +89,21 @@ export async function PATCH(
     const userRole = context.role?.toUpperCase()
     const isAllowedRole = userRole === 'SUPER ADMIN' || userRole === 'ADMIN' || userRole === 'HR MANAGER' || userRole === 'MANAGER'
 
+    const isSuperAdmin = userRole === 'SUPER ADMIN' || userRole === 'SUPER_ADMIN' || context.permissions.includes('*')
+    // Only Super Admin may change roles / extra permissions, or another user's email/password
+    if (!isSuperAdmin && (roleId !== undefined || extraPermissionIds !== undefined)) {
+      return NextResponse.json({ error: 'Forbidden: Only Super Admin can change roles or permissions' }, { status: 403 })
+    }
+    if (!isSuperAdmin && !isSelf && (body.email !== undefined || body.password !== undefined)) {
+      return NextResponse.json({ error: "Forbidden: Only Super Admin can change another user's email or password" }, { status: 403 })
+    }
+    if (!isSuperAdmin && !isSelf) {
+      const target = await prisma.user.findUnique({ where: { id }, select: { role: { select: { name: true } } } })
+      if ((target?.role?.name || '').toUpperCase().includes('SUPER')) {
+        return NextResponse.json({ error: 'Forbidden: Cannot modify a Super Admin account' }, { status: 403 })
+      }
+    }
+
     if (isSelf && isEditingSensitiveFields && !context.permissions.includes('users.edit') && !isAllowedRole) {
       return NextResponse.json({ error: 'Forbidden: Cannot modify own role or administrative fields' }, { status: 403 })
     }
