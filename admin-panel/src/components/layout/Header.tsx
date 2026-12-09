@@ -5,6 +5,24 @@ import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { fetchApi } from '@/lib/api'
 
+const NOTIF_CACHE_KEY = 'toque_notif_cache'
+const NOTIF_TTL_MS = 30000
+function readNotifCache(): any | null {
+  try {
+    const raw = sessionStorage.getItem(NOTIF_CACHE_KEY)
+    if (!raw) return null
+    const { at, data } = JSON.parse(raw)
+    return Date.now() - at < NOTIF_TTL_MS ? data : null
+  } catch {
+    return null
+  }
+}
+function writeNotifCache(data: any) {
+  try {
+    sessionStorage.setItem(NOTIF_CACHE_KEY, JSON.stringify({ at: Date.now(), data }))
+  } catch {}
+}
+
 export default function Header() {
   const router = useRouter()
   const { user } = useAuth()
@@ -54,11 +72,19 @@ export default function Header() {
     }
   }
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (force = false) => {
     if (typeof window !== 'undefined' && (!navigator.onLine || document.hidden)) return
     try {
-      setLoadingNotifs(true)
-      const data = await fetchApi('/api/v1/notifications?limit=20', {}, 1)
+      // Reuse a result fetched in the last 30s (Header remounts on every page)
+      const cachedNotifs = readNotifCache()
+      let data: any
+      if (!force && cachedNotifs) {
+        data = cachedNotifs
+      } else {
+        setLoadingNotifs(true)
+        data = await fetchApi('/api/v1/notifications?limit=20', {}, 1)
+        writeNotifCache(data)
+      }
       if (data) {
         const notifs = data.notifications || []
         const currentUnread = data.unreadCount || 0
@@ -92,8 +118,10 @@ export default function Header() {
 
   // Fetch notifications on mount, poll every 30s when active, and fetch with debounce when tab becomes visible
   useEffect(() => {
-    fetchNotifications()
-    const interval = setInterval(fetchNotifications, 30000)
+    // Show cached data at once; let page data load first before hitting the API
+    if (readNotifCache()) fetchNotifications()
+    const initialTimer = setTimeout(() => fetchNotifications(), 1500)
+    const interval = setInterval(() => fetchNotifications(true), 30000)
 
     const handleVisibilityChange = () => {
       if (!document.hidden && typeof navigator !== 'undefined' && navigator.onLine) {
@@ -108,6 +136,7 @@ export default function Header() {
 
     return () => {
       clearInterval(interval)
+      clearTimeout(initialTimer)
       if (visTimeoutRef.current) clearTimeout(visTimeoutRef.current)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }

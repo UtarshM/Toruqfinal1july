@@ -77,79 +77,40 @@ export async function GET(req: NextRequest) {
       policyWhere.createdAt = dateFilter
     }
 
-    const livePolicies = await prisma.policy.findMany({
-      where: policyWhere,
-      select: {
-        id: true,
-        policyNumber: true,
-        policyCount: true,
-        premiumAmount: true,
-        type: true,
-        createdAt: true,
-        lead: {
-          select: {
-            id: true,
-            assignedTo: true,
-            assignee: {
-              select: {
-                id: true,
-                fullName: true,
-                email: true,
-                role: { select: { name: true } }
-              }
-            }
-          }
-        }
-      }
-    })
+    // Sum policies per assignee and renewals per agent inside the database
+    // (previously every policy & renewal row ever was loaded and summed in JS).
+    const policyParams: any[] = []
+    const policyConds: string[] = []
+    if (dateFilter.gte) { policyParams.push(dateFilter.gte); policyConds.push(`p."createdAt" >= $${policyParams.length}`) }
+    if (dateFilter.lte) { policyParams.push(dateFilter.lte); policyConds.push(`p."createdAt" <= $${policyParams.length}`) }
 
-    // 2. Fetch live renewal records
-    const renewalWhere: any = {
-      renewalStatus: { in: ['Renewed', 'Active'] }
-    }
-    if (Object.keys(dateFilter).length > 0) {
-      renewalWhere.updatedAt = dateFilter
-    }
+    const renewalWhere: any = { renewalStatus: { in: ['Renewed', 'Active'] } }
+    if (Object.keys(dateFilter).length > 0) renewalWhere.updatedAt = dateFilter
 
-    const liveRenewals = await prisma.renewalRecord.findMany({
-      where: renewalWhere,
-      select: {
-        id: true,
-        policyNumber: true,
-        policyCount: true,
-        premiumAmount: true,
-        renewalStatus: true,
-        assignedTo: true,
-        createdBySalesId: true,
-        assignee: {
-          select: {
-            id: true,
-            fullName: true,
-            email: true,
-            role: { select: { name: true } }
-          }
-        },
-        createdBy: {
-          select: {
-            id: true,
-            fullName: true,
-            email: true,
-            role: { select: { name: true } }
-          }
-        }
-      }
-    })
+    const [policySums, renewalSums] = await Promise.all([
+      prisma.$queryRawUnsafe<{ uid: string | null; total: number }[]>(
+        `SELECT l."assignedTo"::text AS uid, SUM(COALESCE(p."policyCount", 1))::float AS total
+         FROM policies p LEFT JOIN leads l ON l.id = p."leadId"
+         ${policyConds.length ? 'WHERE ' + policyConds.join(' AND ') : ''}
+         GROUP BY 1`,
+        ...policyParams
+      ),
+      prisma.renewalRecord.groupBy({
+        by: ['assignedTo', 'createdBySalesId'],
+        where: renewalWhere,
+        _sum: { policyCount: true },
+      }),
+    ])
 
-    // 3. Fetch registered users from database to match names
-    const dbUsers = await prisma.user.findMany({
-      where: { isActive: true },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        role: { select: { name: true } }
-      }
-    })
+    const userIds = new Set<string>()
+    policySums.forEach((r) => { if (r.uid) userIds.add(r.uid) })
+    renewalSums.forEach((r) => { const id = r.assignedTo || r.createdBySalesId; if (id) userIds.add(id) })
+    const usersById = new Map(
+      (await prisma.user.findMany({
+        where: { id: { in: Array.from(userIds) } },
+        select: { id: true, fullName: true, email: true, role: { select: { name: true } } },
+      })).map((u) => [u.id, u])
+    )
 
     // Map to accumulate policy counts: key = lower-cased first name or full name
     const liveCountsByName: Record<string, { newPolicies: number; renewals: number; total: number; matchedUser?: any }> = {}
@@ -176,17 +137,16 @@ export async function GET(req: NextRequest) {
     }
 
     // Process live policies
-    livePolicies.forEach(p => {
-      const pCount = p.policyCount !== undefined && p.policyCount !== null ? Number(p.policyCount) : 1.0
-      const assigneeName = p.lead?.assignee?.fullName || 'Other'
-      recordUserCount(assigneeName, pCount, false, p.lead?.assignee)
+    policySums.forEach((r) => {
+      const u = r.uid ? usersById.get(r.uid) : undefined
+      recordUserCount(u?.fullName || 'Other', Number(r.total) || 0, false, u)
     })
 
     // Process live renewals
-    liveRenewals.forEach(r => {
-      const rCount = r.policyCount !== undefined && r.policyCount !== null ? Number(r.policyCount) : 1.0
-      const renewalAgent = r.assignee?.fullName || r.createdBy?.fullName || 'Jalpa'
-      recordUserCount(renewalAgent, rCount, true, r.assignee || r.createdBy)
+    renewalSums.forEach((r) => {
+      const id = r.assignedTo || r.createdBySalesId
+      const u = id ? usersById.get(id) : undefined
+      recordUserCount(u?.fullName || 'Jalpa', Number(r._sum.policyCount ?? 0), true, u)
     })
 
     // 4. Build leaderboard members combining benchmark baseline + live increments
