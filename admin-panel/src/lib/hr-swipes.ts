@@ -16,7 +16,7 @@ export async function ensureHrSwipesTable() {
     `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'hr_swipes'`
   )
   const have = new Set(cols.map((c) => String(c.column_name)))
-  const upToDate = ['user_name', 'swipe_date', 'date_ist', 'swipe_time'].every((c) => have.has(c))
+  const upToDate = ['user_name', 'swipe_date', 'date_ist', 'swipe_time', 'lat', 'lng', 'distance_m', 'photo_path', 'source'].every((c) => have.has(c))
   if (upToDate) {
     ensured = true
     return
@@ -39,6 +39,11 @@ export async function ensureHrSwipesTable() {
     `"swipe_date" TEXT`,
     `"date_ist" TEXT`,
     `"swipe_time" TIMESTAMPTZ DEFAULT NOW()`,
+    `"lat" DOUBLE PRECISION`,
+    `"lng" DOUBLE PRECISION`,
+    `"distance_m" INT`,
+    `"photo_path" TEXT`,
+    `"source" TEXT DEFAULT 'mobile'`,
   ]) {
     await prisma.$executeRawUnsafe(`ALTER TABLE "hr_swipes" ADD COLUMN IF NOT EXISTS ${col}`)
   }

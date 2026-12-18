@@ -191,7 +191,7 @@ export async function computeLeaveBalances(userIds: string[], year: number): Pro
       types.map((t) => {
         const mine = leaves.filter((l) => l.userId === uid && normalizeLeaveCode(l.type, types) === t.code)
         const used = mine.filter((l) => (l.status || '').toLowerCase() === 'approved').reduce((s, l) => s + (l.days || 0), 0)
-        const pending = mine.filter((l) => (l.status || '').toLowerCase() === 'pending').reduce((s, l) => s + (l.days || 0), 0)
+        const pending = mine.filter((l) => ['pending', 'l1 approved', 'l1_approved'].includes((l.status || '').toLowerCase())).reduce((s, l) => s + (l.days || 0), 0)
         const quota = quotaMap.get(`${uid}|${t.code}`) ?? t.annual_quota
         return {
           code: t.code,

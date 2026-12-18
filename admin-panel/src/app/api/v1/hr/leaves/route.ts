@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
     const overlap = await prisma.leaveRequest.findFirst({
       where: {
         userId: targetUserId,
-        status: { in: ['Pending', 'pending', 'Approved', 'approved'] },
+        status: { in: ['Pending', 'pending', 'L1 Approved', 'l1_approved', 'Approved', 'approved'] },
         startDate: { lte: endDate },
         endDate: { gte: startDate },
       },
