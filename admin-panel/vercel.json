@@ -1,11 +1,5 @@
 {
   "regions": [
     "bom1"
-  ],
-  "crons": [
-    {
-      "path": "/api/v1/hr/auto-punch-out",
-      "schedule": "0 15 * * *"
-    }
   ]
 }
