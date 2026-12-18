@@ -36,7 +36,8 @@ import AppFooter from '../../src/components/AppFooter';
 import LeadPolicySubmissionModal, { formatToDateMonthYear } from '../../src/components/LeadPolicySubmissionModal';
 import { saveFileToDevice } from '../../src/utils/fileSaver';
 
-const LIVE_BASE_URL = 'https://admin-panel-delta-steel.vercel.app';
+import { BASE_URL } from '../../src/utils/api';
+const LIVE_BASE_URL = BASE_URL;
 
 const resolveMediaUrl = (url: string) => {
   if (!url) return '';

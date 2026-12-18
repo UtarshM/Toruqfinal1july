@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
 import { ensureHrSwipesTable, getTodayIstDate, isHrManagerOrSuperAdmin, nextSwipeError } from '@/lib/hr-swipes'
+import { distanceMeters, getAttendancePermission, savePunchPhoto } from '@/lib/hr-attendance'
 
 const VALID_SWIPE_TYPES = [
   'punch_in',
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest) {
         `
         SELECT id::text, user_id::text AS "userId", user_name AS "userName",
                date_ist AS "swipeDate", swipe_type AS "swipeType",
-               note, swipe_time AS "createdAt"
+               note, swipe_time AS "createdAt",
+               (photo_path IS NOT NULL) AS "hasPhoto", distance_m AS "distance", source
         FROM "hr_swipes"
         WHERE date_ist = $1
         ORDER BY swipe_time DESC
@@ -44,7 +46,8 @@ export async function GET(req: NextRequest) {
       `
       SELECT id::text, user_id::text AS "userId", user_name AS "userName",
              date_ist AS "swipeDate", swipe_type AS "swipeType",
-             note, swipe_time AS "createdAt"
+             note, swipe_time AS "createdAt",
+               (photo_path IS NOT NULL) AS "hasPhoto", distance_m AS "distance", source
       FROM "hr_swipes"
       WHERE user_id::text = $1 AND date_ist = $2
       ORDER BY swipe_time DESC
@@ -96,19 +99,58 @@ export async function POST(req: NextRequest) {
 
     const userName = userRecord?.fullName || context.email || 'Staff'
 
+    // ── Attendance permission: mobile punch, geofence, photo ──
+    const perm = await getAttendancePermission(context.userId)
+    if (!perm.mobile_punch) {
+      return NextResponse.json({ error: 'Mobile punching is turned off for your account. Please use the office device.' }, { status: 403 })
+    }
+    const lat = body.lat !== undefined ? Number(body.lat) : NaN
+    const lng = body.lng !== undefined ? Number(body.lng) : NaN
+    const accuracy = Number(body.accuracy) || 0
+    const hasLocation = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+    let distance: number | null = null
+    // Geofence applies to office punches; outdoor duty / personal work are taken outside on purpose
+    const geofenced = perm.geofence && perm.branch && ['punch_in', 'punch_out', 'lunch_in', 'lunch_out'].includes(swipeType)
+    if (geofenced) {
+      if (!hasLocation) {
+        return NextResponse.json({ error: 'Turn on location to punch. Your account can only punch at the office.', code: 'LOCATION_REQUIRED' }, { status: 400 })
+      }
+      distance = Math.round(distanceMeters(lat, lng, perm.branch!.lat, perm.branch!.lng))
+      // allow for GPS accuracy, capped so a bad fix can't open the fence
+      const allowed = perm.branch!.radius_m + Math.min(accuracy, 100)
+      if (distance > allowed) {
+        return NextResponse.json(
+          { error: `You are ${distance} m from ${perm.branch!.name}. Punching is allowed within ${perm.branch!.radius_m} m.`, code: 'OUTSIDE_GEOFENCE', distance },
+          { status: 403 }
+        )
+      }
+    } else if (hasLocation && perm.branch) {
+      distance = Math.round(distanceMeters(lat, lng, perm.branch.lat, perm.branch.lng))
+    }
+    let photoPath: string | null = null
+    if (typeof body.photo === 'string' && body.photo.length > 0) {
+      photoPath = await savePunchPhoto(context.userId, body.photo)
+    } else if (perm.photo_required && (swipeType === 'punch_in' || swipeType === 'punch_out')) {
+      return NextResponse.json({ error: 'A photo is required to punch in / out.', code: 'PHOTO_REQUIRED' }, { status: 400 })
+    }
+
     const inserted: any[] = await prisma.$queryRawUnsafe(
       `
-      INSERT INTO "hr_swipes" (user_id, user_name, swipe_date, date_ist, swipe_type, swipe_time, note)
-      VALUES ($1, $2, $3, $3, $4, NOW(), $5)
+      INSERT INTO "hr_swipes" (user_id, user_name, swipe_date, date_ist, swipe_type, swipe_time, note, lat, lng, distance_m, photo_path, source)
+      VALUES ($1, $2, $3, $3, $4, NOW(), $5, $6, $7, $8, $9, 'mobile')
       RETURNING id::text, user_id::text AS "userId", user_name AS "userName",
                 date_ist AS "swipeDate", swipe_type AS "swipeType",
-                note, swipe_time AS "createdAt"
+                note, swipe_time AS "createdAt", distance_m AS "distance"
       `,
       context.userId,
       userName,
       swipeDate,
       swipeType,
-      note
+      note,
+      hasLocation ? lat : null,
+      hasLocation ? lng : null,
+      distance,
+      photoPath
     )
 
     return NextResponse.json({ success: true, item: inserted?.[0] })

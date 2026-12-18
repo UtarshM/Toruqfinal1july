@@ -12,11 +12,17 @@ import LeaveBalanceTab from '@/components/hr/LeaveBalanceTab'
 import HolidaysTab from '@/components/hr/HolidaysTab'
 import AdvancesTab from '@/components/hr/AdvancesTab'
 import OutdoorTab from '@/components/hr/OutdoorTab'
+import TodayTab from '@/components/hr/TodayTab'
+import ApprovalsTab from '@/components/hr/ApprovalsTab'
+import AttendancePermissionTab from '@/components/hr/AttendancePermissionTab'
+import RosterTab from '@/components/hr/RosterTab'
+import SalarySetupTab from '@/components/hr/SalarySetupTab'
+import ArrearsTab from '@/components/hr/ArrearsTab'
 
 export default function HRPage() {
   const { user, permissions } = useAuth()
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<'attendance' | 'employees' | 'leaves' | 'leave-balance' | 'holidays' | 'advances' | 'outdoor'>('attendance')
+  const [activeTab, setActiveTab] = useState<'today' | 'approvals' | 'attendance-permission' | 'attendance' | 'employees' | 'leaves' | 'leave-balance' | 'holidays' | 'advances' | 'outdoor' | 'roster' | 'salary-setup' | 'arrears'>('today')
 
   // Employee state
   const [employees, setEmployees] = useState<any[]>([])
@@ -257,6 +263,23 @@ export default function HRPage() {
 
         {/* Tab Navigation */}
         <div className="flex border-b border-gray-200 gap-2 overflow-x-auto">
+          {([
+            ['today', '📅 Today'],
+            ['approvals', '✅ Approvals'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setActiveTab(key)}
+              className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
+                activeTab === key
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-gray-400 hover:text-gray-600'
+              }`}
+            >
+              <span>{label}</span>
+            </button>
+          ))}
+
           <button
             onClick={() => setActiveTab('attendance')}
             className={`px-5 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
@@ -300,6 +323,10 @@ export default function HRPage() {
             ['holidays', '🎉 Holidays & Leave Types'],
             ['advances', '💰 Advances & Loans'],
             ['outdoor', '🚗 Outdoor Requests'],
+            ['attendance-permission', '📍 Attendance Permission'],
+            ['roster', '🗓️ Shifts & Roster'],
+            ['salary-setup', '🧾 Salary Setup'],
+            ['arrears', '⏳ Arrears'],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -316,12 +343,18 @@ export default function HRPage() {
         </div>
 
         {/* TAB 0: ATTENDO ATTENDANCE SYSTEM */}
+        {activeTab === 'today' && <TodayTab onOpenApprovals={() => setActiveTab('approvals')} />}
+        {activeTab === 'approvals' && <ApprovalsTab />}
+        {activeTab === 'attendance-permission' && <AttendancePermissionTab />}
         {activeTab === 'attendance' && <AttendoAttendancePanel />}
 
         {activeTab === 'leave-balance' && <LeaveBalanceTab />}
         {activeTab === 'holidays' && <HolidaysTab />}
         {activeTab === 'advances' && <AdvancesTab />}
         {activeTab === 'outdoor' && <OutdoorTab />}
+        {activeTab === 'roster' && <RosterTab />}
+        {activeTab === 'salary-setup' && <SalarySetupTab />}
+        {activeTab === 'arrears' && <ArrearsTab />}
 
         {/* TAB 1: LEAVE APPLICATIONS DASHBOARD */}
         {activeTab === 'leaves' && (

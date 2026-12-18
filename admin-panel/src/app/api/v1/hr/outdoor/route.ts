@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { notify, notifyRole } from '@/lib/notify'
 import { ensureHrFeatureTables, isValidTime, isValidYmd, minutesBetween, roleOf } from '@/lib/hr-features'
+import { ensureAttendanceTables, isTwoLevel } from '@/lib/hr-attendance'
 
 export const dynamic = 'force-dynamic'
 
@@ -105,13 +106,25 @@ export async function PATCH(req: NextRequest) {
     const action = String(b.action || '')
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Valid id is required' }, { status: 400 })
     if (!['approve', 'reject'].includes(action)) return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 })
+    await ensureAttendanceTables()
+    const roles = roleOf(context)
+    // HR / Super Admin: final decision (also on L1-approved items). Manager: L1 when two-level is on.
+    const allowedFrom = roles.hrAdmin ? ['pending', 'l1_approved'] : ['pending']
+    const status = action === 'reject' ? 'rejected' : roles.hrAdmin || !(await isTwoLevel()) ? 'approved' : 'l1_approved'
+    if (!roles.hrAdmin) {
+      const owner: any[] = await prisma.$queryRawUnsafe(
+        `SELECT u."managerId" FROM hr_outdoor_requests o JOIN users u ON u.id::text = o.user_id WHERE o.id = $1::uuid`, id
+      )
+      if (owner[0]?.managerId !== context.userId) return NextResponse.json({ error: 'Not your team member' }, { status: 403 })
+    }
     const rows: any[] = await prisma.$queryRawUnsafe(
       `UPDATE hr_outdoor_requests SET status = $2, approved_by = $3, remarks = $4
-       WHERE id = $1::uuid AND status = 'pending' RETURNING user_id, request_date, kind`,
+       WHERE id = $1::uuid AND status = ANY($5::text[]) RETURNING user_id, request_date, kind`,
       id,
-      action === 'approve' ? 'approved' : 'rejected',
+      status,
       context.userId,
-      String(b.remarks || '').trim()
+      String(b.remarks || '').trim(),
+      allowedFrom
     )
     if (!rows.length) return NextResponse.json({ error: 'Request not found or already reviewed' }, { status: 409 })
     await notify({

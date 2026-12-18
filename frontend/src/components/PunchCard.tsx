@@ -102,9 +102,11 @@ interface Props {
   busy: boolean;
   onSwipe: (type: string, note: string) => Promise<void>;
   onGeoPing: () => void;
+  /** When set, punching is disabled and this reason is shown. */
+  lockedReason?: string | null;
 }
 
-export default function PunchCard({ swipes, busy, onSwipe, onGeoPing }: Props) {
+export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReason }: Props) {
   const [now, setNow] = useState(Date.now());
   const [noteFor, setNoteFor] = useState<null | 'outdoor_duty' | 'personal_work'>(null);
   const [note, setNote] = useState('');
@@ -168,10 +170,17 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing }: Props) {
         <Stat label="Break" value={fmtDur(breakMins)} />
       </View>
 
+      {lockedReason ? (
+        <View style={styles.locked} accessibilityRole="alert">
+          <Ionicons name="lock-closed-outline" size={16} color="#E11D48" />
+          <Text style={styles.lockedText}>{lockedReason}</Text>
+        </View>
+      ) : null}
+
       {/* All swipe options (tap). Options that don't fit the current status are dimmed. */}
       <View style={styles.grid}>
         {OPTIONS.map((o) => {
-          const ok = allowed(state, o.type);
+          const ok = !lockedReason && allowed(state, o.type);
           return (
             <Pressable
               key={o.type}
@@ -206,6 +215,7 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing }: Props) {
         color={primary.color}
         icon={primary.icon}
         loading={busy}
+        disabled={!!lockedReason}
         onConfirm={() => onSwipe(primary.type, '')}
       />
 
@@ -305,6 +315,8 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   opt: { width: '48.5%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 14 },
   optText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  locked: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#E11D481A', borderRadius: 12, padding: 10 },
+  lockedText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#E11D48' },
   gpsLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -6 },
   gpsText: { fontSize: 12, fontWeight: '700', color: '#002FA7' },
   action: { alignItems: 'center', gap: 6, flex: 1 },

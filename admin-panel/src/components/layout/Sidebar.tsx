@@ -55,6 +55,7 @@ const MENU_GROUPS = [
       { name: 'HR', href: '/hr' },
       { name: 'Customer Responses', href: '/settings/responses' },
       { name: 'Form Customizer', href: '/settings/forms' },
+      { name: 'Home Banners', href: '/settings/home-banners' },
       { name: 'Settings', href: '/settings' },
     ]
   }
@@ -91,9 +92,9 @@ export default function Sidebar() {
       items = items.filter(i => i.name !== 'Quotation Relationship')
     }
 
-    // Roles & Permissions is strictly admin-only configuration
+    // Roles & Permissions and Home Banners are strictly admin-only configuration
     if (!isAdmin) {
-      items = items.filter(i => i.name !== 'Roles & Permissions')
+      items = items.filter(i => i.name !== 'Roles & Permissions' && i.name !== 'Home Banners')
     }
 
     if (isHr) {

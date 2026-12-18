@@ -10,6 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import * as Location from 'expo-location';
+import { useFocusEffect } from 'expo-router';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import AttendoAttendanceMobile from './AttendoAttendanceMobile';
@@ -18,6 +19,11 @@ import LeavePanel from './hr/LeavePanel';
 import AdvancePanel from './hr/AdvancePanel';
 import OutdoorPanel from './hr/OutdoorPanel';
 import ApprovalsPanel from './hr/ApprovalsPanel';
+import CorrectionsPanel from './hr/CorrectionsPanel';
+import HrTodayCard from './hr/HrTodayCard';
+import PayslipPanel from './hr/PayslipPanel';
+import MyShiftPanel from './hr/MyShiftPanel';
+import { AttendancePermission, getCachedPermission, loadAttendancePermission, MOBILE_PUNCH_OFF, smartPunch } from './hr/punch';
 
 const MAINTENANCE_CATEGORIES = [
   'Fan is not working',
@@ -44,12 +50,19 @@ export default function HrWorkspacePanel() {
   const canManageRequests = isSuperAdmin || isManager || isHr;
 
   const [tab, setTab] = useState<
-    'swipes' | 'attendance' | 'leave' | 'advance' | 'outdoor' | 'approvals' | 'maintenance' | 'stationery' | 'referral' | 'queue'
+    'swipes' | 'attendance' | 'myshift' | 'payslips' | 'leave' | 'advance' | 'outdoor' | 'corrections' | 'approvals' | 'maintenance' | 'stationery' | 'referral' | 'queue'
   >('swipes');
   const [swipes, setSwipes] = useState<any[]>([]);
   const [allSwipes, setAllSwipes] = useState<any[]>([]);
   const [swipeNote, setSwipeNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [perm, setPerm] = useState<AttendancePermission | null>(getCachedPermission());
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAttendancePermission(true).then(setPerm);
+    }, [])
+  );
 
   const [maintCat, setMaintCat] = useState(MAINTENANCE_CATEGORIES[0]);
   const [maintDesc, setMaintDesc] = useState('');
@@ -111,9 +124,10 @@ export default function HrWorkspacePanel() {
     }
     setBusy(true);
     try {
-      const res: any = await api.post('/hr/swipes', { swipeType, note: noteVal });
+      const res = await smartPunch(swipeType, noteVal);
+      if (!res) return; // cancelled / blocked on device (alert already shown)
       // Show the new swipe instantly; refresh lists in the background
-      const item = res?.item || { id: `local-${Date.now()}`, swipeType, note: noteVal, createdAt: new Date().toISOString() };
+      const item = res.item || { id: `local-${Date.now()}`, swipeType, note: noteVal, createdAt: new Date().toISOString() };
       setSwipes((prev) => [item, ...prev]);
       setSwipeNote('');
       setBusy(false);
@@ -173,9 +187,12 @@ export default function HrWorkspacePanel() {
         {[
           { id: 'swipes', label: 'Swipes & Duty' },
           { id: 'attendance', label: 'Attendance' },
+          { id: 'myshift', label: 'My Shift' },
+          { id: 'payslips', label: 'Payslips' },
           { id: 'leave', label: 'Leave' },
           { id: 'advance', label: 'Advance / Loan' },
           { id: 'outdoor', label: 'Outdoor' },
+          { id: 'corrections', label: 'Missed Punch' },
           ...(canManageRequests ? [{ id: 'approvals', label: 'Approvals' }] : []),
           { id: 'maintenance', label: 'Maintenance / Safai' },
           { id: 'stationery', label: 'Stationery' },
@@ -194,21 +211,29 @@ export default function HrWorkspacePanel() {
 
       {tab === 'attendance' && <AttendoAttendanceMobile />}
 
+      {tab === 'myshift' && <MyShiftPanel canPlan={canManageRequests} />}
+
+      {tab === 'payslips' && <PayslipPanel />}
+
       {tab === 'leave' && <LeavePanel />}
 
       {tab === 'advance' && <AdvancePanel />}
 
       {tab === 'outdoor' && <OutdoorPanel />}
 
+      {tab === 'corrections' && <CorrectionsPanel />}
+
       {tab === 'approvals' && canManageRequests && <ApprovalsPanel isHrAdmin={isSuperAdmin || isHr} />}
 
       {tab === 'swipes' && (
         <View style={{ gap: 12 }}>
+          {canManageRequests && <HrTodayCard onOpenApprovals={() => setTab('approvals')} />}
           <PunchCard
             swipes={swipes}
             busy={busy}
             onSwipe={(type, note) => handleSwipe(type, note)}
             onGeoPing={() => sendGeoPing('Manual GPS check-in', true)}
+            lockedReason={perm && !perm.mobile_punch ? MOBILE_PUNCH_OFF : null}
           />
           {canManageRequests && allSwipes.length > 0 && (
             <View style={{ gap: 4, marginTop: 6, borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 6 }}>

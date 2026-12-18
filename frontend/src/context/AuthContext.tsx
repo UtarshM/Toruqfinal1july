@@ -163,6 +163,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 }
                 setUser(parsed);
                 setIsLoading(false);
+                // Verify there is a real session behind the cached profile; if not, ask to sign in again
+                supabase.auth.getSession().then(({ data: sessData }) => {
+                  if (mounted && !sessData?.session) {
+                    console.warn('[auth] Cached profile has no Supabase session. Signing out.');
+                    logout().finally(() => {
+                      Alert.alert('Please sign in again', 'Your login session has expired. Sign in to continue.');
+                    });
+                  }
+                }).catch(() => {});
               }
             }
           } catch (err) {
@@ -512,24 +521,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(data.error || 'Invalid OTP code.');
     }
 
-    // Exchange tokenHash with Supabase in background so post-OTP navigation is instant
-    if (data.tokenHash) {
-      void (async () => {
-        try {
-          const { error: vErr } = await supabase.auth.verifyOtp({
-            token_hash: data.tokenHash,
-            type: 'magiclink',
-          });
-          if (vErr) {
-            await supabase.auth.verifyOtp({
-              token_hash: data.tokenHash,
-              type: 'email',
-            });
-          }
-        } catch (err) {
-          console.warn('[auth] Background Supabase verifyOtp exchange note:', err);
-        }
-      })();
+    // Exchange tokenHash for a real Supabase session BEFORE continuing.
+    // Without it every API call is sent without a token (screens stay empty / 401).
+    if (!data.tokenHash) {
+      throw new Error('Login could not be completed (no session from server). Please try again.');
+    }
+    try {
+      const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: data.tokenHash, type: 'magiclink' });
+      if (vErr) {
+        const { error: vErr2 } = await supabase.auth.verifyOtp({ token_hash: data.tokenHash, type: 'email' });
+        if (vErr2) throw vErr2;
+      }
+    } catch (err: any) {
+      console.warn('[auth] Supabase verifyOtp exchange failed:', err);
+      throw new Error(`Login could not be completed: ${err?.message || 'session error'}. Please request a new OTP.`);
     }
 
     const userData = data.user;

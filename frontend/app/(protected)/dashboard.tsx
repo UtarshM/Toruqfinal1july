@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   RefreshControl,
-  Dimensions,
   StatusBar,
   Modal,
   Linking,
@@ -17,7 +16,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import { api } from '../../src/utils/api';
 import { leadsService } from '../../src/services/leads';
@@ -25,182 +23,10 @@ import { useCacheStore } from '../../src/store/cacheStore';
 import AppFooter from '../../src/components/AppFooter';
 import Sidebar from '../../src/components/Sidebar';
 import LeadPolicySubmissionModal from '../../src/components/LeadPolicySubmissionModal';
-
-const { width } = Dimensions.get('window');
-
-const getBannersForRole = (isAdmin: boolean, isManager: boolean, isAccountant: boolean, isHrManager: boolean) => {
-  if (isAccountant) {
-    return [
-      {
-        id: 'cheques',
-        badge: 'CHEQUES & CLEARING',
-        title: 'Inward Cheques Desk',
-        subtitle: 'Fast Clearance & Banking Reconciliation',
-        leftTag: 'STATUS TRACKING',
-        leftValue: 'INWARD / DEPOSITED',
-        rightTag: 'BANK DEPOSIT',
-        rightValue: 'DAILY VOUCHERS',
-        btnText: 'View Cheques Clearing',
-        type: 'cheques',
-        gradientBg: '#1E293B',
-      },
-      {
-        id: 'ughrani',
-        badge: 'COLLECTIONS & RECOVERY',
-        title: 'Credit Ledgers',
-        subtitle: 'Track Field & Office Payment Recoveries',
-        leftTag: 'OUTSTANDING',
-        leftValue: 'ACTIVE BOOKS',
-        rightTag: 'RECEIPTS',
-        rightValue: 'INSTANT VOUCHER',
-        btnText: 'Manage Credit Books',
-        type: 'ughrani',
-        gradientBg: '#831843',
-      },
-      {
-        id: 'finance',
-        badge: 'FINANCE & LEDGER',
-        title: 'Receivables & Ledgers',
-        subtitle: 'Real-time Premium Collections & Expenses',
-        leftTag: 'RECONCILIATION',
-        leftValue: 'DAILY AUDIT',
-        rightTag: 'MONEY RECEIPTS',
-        rightValue: 'PRINT & SHARE',
-        btnText: 'Open Finance Desk',
-        type: 'finance',
-        gradientBg: '#064E3B',
-      },
-    ];
-  }
-  if (isHrManager) {
-    return [
-      {
-        id: 'users',
-        badge: 'PEOPLE & TEAM',
-        title: 'Staff Directory Desk',
-        subtitle: 'Manage Advisors, Telecallers & Backoffice',
-        leftTag: 'ACTIVE MEMBERS',
-        leftValue: 'VERIFIED KYC',
-        rightTag: 'ROLES & RIGHTS',
-        rightValue: 'ROLE BASED',
-        btnText: 'View Staff Directory',
-        type: 'users',
-        gradientBg: '#3B0764',
-      },
-      {
-        id: 'onboarding',
-        badge: 'FAST-TRACK ONBOARDING',
-        title: 'Candidate Approvals',
-        subtitle: 'Review New Joining Requests & Docs',
-        leftTag: 'DOCUMENT VERIFY',
-        leftValue: 'INSTANT REVIEW',
-        rightTag: 'DESK STATUS',
-        rightValue: 'READY TO WORK',
-        btnText: 'Review Onboarding',
-        type: 'onboarding',
-        gradientBg: '#1E1B4B',
-      },
-      {
-        id: 'payroll',
-        badge: 'SALARIES & PAYROLL',
-        title: 'Monthly Salary Desks',
-        subtitle: 'Attendance Slips, Deductions & Payouts',
-        leftTag: 'ATTENDANCE',
-        leftValue: 'BIOMETRIC / APP',
-        rightTag: 'PAYROLL SLIPS',
-        rightValue: 'MONTHLY AUDIT',
-        btnText: 'View Payroll Desk',
-        type: 'payroll',
-        gradientBg: '#064E3B',
-      },
-    ];
-  }
-  if (isAdmin || isManager) {
-    return [
-      {
-        id: 'insurance',
-        badge: 'EMPLOYEE PERFORMANCE ACCELERATOR',
-        title: 'Boost Your Sales Performance',
-        subtitle: 'Instant Multi-Insurer Rates · Accurate Client Quotes',
-        leftTag: 'QUOTE SPEED',
-        leftValue: '< 30 SECONDS',
-        rightTag: 'DEAL CONVERSION',
-        rightValue: 'CLOSE DEALS FASTER',
-        btnText: 'Rate Calculator & Quotes',
-        type: 'quote',
-        gradientBg: '#0F172A',
-      },
-      {
-        id: 'approvals',
-        badge: 'EXECUTIVE APPROVALS',
-        title: 'Policy Submissions Desk',
-        subtitle: 'Review & Verify Submissions Before Issuance',
-        leftTag: 'PENDING VERIFY',
-        leftValue: 'SAME DAY QC',
-        rightTag: 'COMMISSION',
-        rightValue: 'VERIFIED',
-        btnText: 'Review Policies To Be Done',
-        type: 'approvals',
-        gradientBg: '#701A75',
-      },
-      {
-        id: 'rates_rules',
-        badge: 'RATES & COMMISSION RULES',
-        title: 'Manage Insurer Margins',
-        subtitle: 'Configure Multi-Insurer Payouts & Commission Margins',
-        leftTag: 'COMPANIES',
-        leftValue: 'MULTI-INSURER',
-        rightTag: 'RULES',
-        rightValue: 'INSTANT SYNC',
-        btnText: 'Quotation Relationship',
-        type: 'rates',
-        gradientBg: '#064E3B',
-      },
-    ];
-  }
-  // Default: Sales Executive / Telecaller
-  return [
-    {
-      id: 'insurance',
-      badge: 'EMPLOYEE PERFORMANCE ACCELERATOR',
-      title: 'Boost Your Sales Performance',
-      subtitle: 'Instant Multi-Insurer Rates · Accurate Client Quotes',
-      leftTag: 'QUOTE SPEED',
-      leftValue: '< 30 SECONDS',
-      rightTag: 'DEAL CONVERSION',
-      rightValue: 'CLOSE DEALS FASTER',
-      btnText: 'Rate Calculator & Quotes',
-      type: 'quote',
-      gradientBg: '#0F172A',
-    },
-    {
-      id: 'claims',
-      badge: 'CLIENT SERVICE EXCELLENCE',
-      title: 'Fast-Track Claim Assistance',
-      subtitle: 'Support Your Clients with Instant Intimation',
-      leftTag: 'OD & TP CLAIMS',
-      leftValue: 'DIRECT DESK',
-      rightTag: 'CLIENT TRUST',
-      rightValue: 'HIGHER RETENTION',
-      btnText: 'File New Claim',
-      type: 'claim',
-      gradientBg: '#831843',
-    },
-    {
-      id: 'loans',
-      badge: 'CROSS-SELL OPPORTUNITY',
-      title: 'Vehicle Finance & Refinance',
-      subtitle: 'Expand Client Deals & Maximize Your Monthly Performance',
-      leftTag: 'FAST SANCTION',
-      leftValue: 'WITHIN 24 HRS',
-      rightTag: 'CROSS-SELL',
-      rightValue: 'BOOST INCENTIVES',
-      btnText: 'New Loan Inquiry',
-      type: 'loan',
-      gradientBg: '#14532D',
-    },
-  ];
-};
+import HomePunchCard from '../../src/components/hr/HomePunchCard';
+import HomeBanners from '../../src/components/home/HomeBanners';
+import WorkspaceSection from '../../src/components/home/WorkspaceSection';
+import ScoreboardSection from '../../src/components/home/ScoreboardSection';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -241,30 +67,11 @@ export default function DashboardScreen() {
     return 'Good Evening';
   };
 
-  const heroBanners = getBannersForRole(isAdmin, isManager, isAccountant, isHrManager);
-
-  const [stats, setStats] = useState<any>(
-    cache['/dashboard/stats']?.stats || {
-      leads: 0,
-      revenue: 0,
-      pending: 0,
-      claims: 0,
-      active_policies: 0,
-      renewals_count: 0,
-      active_loans: 0,
-      pending_rto: 0,
-      pending_fitness: 0,
-    }
-  );
   const [items, setItems] = useState<any[]>(
     cache['/dashboard/stats']?.items || []
   );
   const [refreshing, setRefreshing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  // Timeframe Filter (Default: "This month")
-  const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('month');
-  const [timeframeModalVisible, setTimeframeModalVisible] = useState(false);
 
   // Modals
   const [fabActionVisible, setFabActionVisible] = useState(false);
@@ -438,143 +245,53 @@ export default function DashboardScreen() {
     }
   };
 
-  // Carousel Active Index
-  const [activeBannerIndex, setActiveBannerIndex] = useState(0);
-  const carouselScrollRef = useRef<ScrollView>(null);
-
   // Hydrate cache on mount
   useEffect(() => {
     loadCache().then(() => {
       const cached = cache['/dashboard/stats'];
       if (cached) {
-        if (cached.stats) setStats(cached.stats);
         if (cached.items) setItems(cached.items);
       }
     });
   }, []);
 
+  // Home sections (banners, workspace, scoreboard) reload when this key changes.
+  const [homeRefreshKey, setHomeRefreshKey] = useState(0);
+  // The punch card reloads itself on focus; remount it only on pull-to-refresh.
+  const [punchKey, setPunchKey] = useState(0);
+  const firstFocus = useRef(true);
+
   const loadData = useCallback(async () => {
     try {
-      const [sRes, nRes] = await Promise.all([
-        api.get(`/dashboard/stats?timeframe=${timeframe}`).catch(() => null),
-        api.get('/notifications?limit=6').catch(() => null),
-      ]);
-
-      const sData = sRes?.data || sRes;
+      const nRes: any = await api.get('/notifications?limit=6').catch(() => null);
       const nData = nRes?.data || nRes;
-
-      let leads = 0;
-      let revenue = 0;
-      let pending = 0;
-      let claims = 0;
-      let active_policies = 0;
-      let renewals_count = 0;
-      let active_loans = 0;
-      let pending_rto = 0;
-      let pending_fitness = 0;
-
-      if (sData) {
-        leads = sData.total_leads || sData.leads || sData.my_leads || 0;
-        pending = sData.pending_followups || sData.pending || 0;
-        claims = sData.active_claims || sData.claims || 0;
-        active_policies = sData.active_policies || sData.policies_count || 0;
-        renewals_count = sData.renewals_count || 0;
-        active_loans = sData.active_loans || 0;
-        pending_rto = sData.pending_rto || 0;
-        pending_fitness = sData.pending_fitness || 0;
-
-        if (sData.revenue_trend) {
-          revenue = sData.revenue_trend.reduce(
-            (acc: number, item: any) => acc + (Number(item._sum?.amount) || 0),
-            0
-          );
-        } else {
-          revenue = sData.revenue || 0;
-        }
-      }
-
-      const newStats = {
-        ...sData,
-        leads,
-        revenue,
-        pending,
-        claims,
-        active_policies,
-        renewals_count,
-        active_loans,
-        pending_rto,
-        pending_fitness,
-      };
       const newItems = nData?.notifications || nData || [];
-
-      setStats(newStats);
-      setItems(Array.isArray(newItems) ? newItems : []);
-      setCache('/dashboard/stats', { stats: newStats, items: Array.isArray(newItems) ? newItems : [], timestamp: Date.now() });
+      const list = Array.isArray(newItems) ? newItems : [];
+      setItems(list);
+      setCache('/dashboard/stats', { items: list, timestamp: Date.now() });
     } catch (e) {
       console.warn('Dashboard load error:', e);
     }
-  }, [setCache, timeframe]);
+  }, [setCache]);
 
   useFocusEffect(
     useCallback(() => {
       loadData();
+      if (firstFocus.current) {
+        firstFocus.current = false;
+      } else {
+        setHomeRefreshKey((k) => k + 1);
+      }
     }, [loadData])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
     setCache('/dashboard/stats', null);
+    setHomeRefreshKey((k) => k + 1);
+    setPunchKey((k) => k + 1);
     await loadData();
     setRefreshing(false);
-  };
-
-  const handleTimeframeSelect = (tf: 'today' | 'week' | 'month' | 'year') => {
-    setTimeframe(tf);
-    setTimeframeModalVisible(false);
-    setTimeout(() => {
-      loadData();
-    }, 50);
-  };
-
-  const getTimeframeLabel = () => {
-    switch (timeframe) {
-      case 'today':
-        return 'Today';
-      case 'week':
-        return 'This week';
-      case 'month':
-        return 'This month';
-      case 'year':
-        return 'This year';
-    }
-  };
-
-  const handleBannerAction = (banner: any) => {
-    if (banner.type === 'quote') {
-      router.push('/(protected)/rate-calculator' as any);
-    } else if (banner.type === 'claim') {
-      router.push('/(protected)/claims' as any);
-    } else if (banner.type === 'loan') {
-      router.push('/(protected)/loan-inquiries' as any);
-    } else if (banner.type === 'cheques') {
-      router.push('/(protected)/cheques' as any);
-    } else if (banner.type === 'ughrani') {
-      router.push('/(protected)/ughrani' as any);
-    } else if (banner.type === 'finance') {
-      router.push('/(protected)/finance' as any);
-    } else if (banner.type === 'users') {
-      router.push('/(protected)/users' as any);
-    } else if (banner.type === 'onboarding') {
-      router.push('/(protected)/onboarding-approvals' as any);
-    } else if (banner.type === 'payroll') {
-      router.push('/(protected)/payroll' as any);
-    } else if (banner.type === 'approvals') {
-      router.push('/(protected)/policy-approvals' as any);
-    } else if (banner.type === 'rates') {
-      router.push('/(protected)/rates-management' as any);
-    } else if (banner.type === 'renewals') {
-      router.push('/(protected)/rate-calculator' as any);
-    }
   };
 
   return (
@@ -634,701 +351,20 @@ export default function DashboardScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#002FA7" />}
         showsVerticalScrollIndicator={false}
       >
-        {/* 2. HERO PROMOTIONAL CAROUSEL (Role-Tailored Banners) */}
-        <View style={styles.carouselContainer}>
-          <ScrollView
-            ref={carouselScrollRef}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onScroll={(e) => {
-              const slide = Math.round(e.nativeEvent.contentOffset.x / (width - 32));
-              if (slide !== activeBannerIndex && slide >= 0 && slide < heroBanners.length) {
-                setActiveBannerIndex(slide);
-              }
-            }}
-            scrollEventThrottle={16}
-          >
-            {heroBanners.map((banner) => (
-              <View key={banner.id} style={[styles.heroCard, { backgroundColor: banner.gradientBg }]}>
-                {/* Decorative Elements */}
-                <View style={styles.heroDecorativeCircle} />
+        {/* 1. BANNERS (admin-editable: announcement, rate update, social post, custom) */}
+        <HomeBanners refreshKey={homeRefreshKey} />
 
-                {/* Top Tagline */}
-                <View style={styles.heroTopTag}>
-                  <Text style={styles.heroTopTagText}>{banner.badge}</Text>
-                </View>
+        {/* 2. WORKSPACE (non-admins only) */}
+        <WorkspaceSection refreshKey={homeRefreshKey} />
 
-                {/* Main Title & Subtitle */}
-                <Text style={styles.heroTitle}>{banner.title}</Text>
-                <Text style={styles.heroSubtitle}>{banner.subtitle}</Text>
+        {/* 3. SCOREBOARD (admins see full team boards + policies) */}
+        <ScoreboardSection refreshKey={homeRefreshKey} />
 
-                {/* Center / Dual Value Badges */}
-                <View style={styles.heroRewardRow}>
-                  <View style={styles.heroMiniBadge}>
-                    <Text style={styles.heroMiniTag}>{banner.leftTag}</Text>
-                    <Text style={styles.heroMiniValue}>{banner.leftValue}</Text>
-                  </View>
-
-                  <View style={styles.heroWheelIconWrap}>
-                    <Ionicons
-                      name="shield-checkmark"
-                      size={26}
-                      color="#FBBF24"
-                    />
-                  </View>
-
-                  <View style={styles.heroMiniBadge}>
-                    <Text style={styles.heroMiniTag}>{banner.rightTag}</Text>
-                    <Text style={styles.heroMiniValue}>{banner.rightValue}</Text>
-                  </View>
-                </View>
-
-                {/* Action CTA */}
-                <Pressable
-                  onPress={() => handleBannerAction(banner)}
-                  style={styles.heroActionBtn}
-                >
-                  <Text style={styles.heroActionBtnText}>{banner.btnText}</Text>
-                  <Ionicons name="arrow-forward" size={14} color="#0F172A" />
-                </Pressable>
-              </View>
-            ))}
-          </ScrollView>
-
-          {/* Carousel Pagination Dots */}
-          <View style={styles.dotsContainer}>
-            {heroBanners.map((_, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.dot,
-                  i === activeBannerIndex ? styles.dotActive : styles.dotInactive,
-                ]}
-              />
-            ))}
-          </View>
+        {/* 4. HR & ATTENDANCE: punch in / punch out + HR shortcuts */}
+        <View style={styles.hrSection}>
+          <Text style={styles.hrSectionTitle} accessibilityRole="header">{'HR & Attendance'}</Text>
         </View>
-
-        {/* 3. PERFORMANCE METRICS (Fully Role-Adaptive) */}
-        <View style={styles.performanceOuterCard}>
-          {/* Header row with Title & Dropdown Filter */}
-          <View style={styles.performanceHeaderRow}>
-            <Text style={styles.sectionHeading}>
-              {isAccountant
-                ? 'Collections & Cash Flow'
-                : isHrManager
-                ? 'Staff & HR Operations'
-                : isSales
-                ? 'My Sales Pipeline'
-                : 'Executive Performance'}
-            </Text>
-            <Pressable
-              onPress={() => setTimeframeModalVisible(true)}
-              style={styles.dropdownPill}
-            >
-              <Text style={styles.dropdownPillText}>{getTimeframeLabel()}</Text>
-              <Ionicons name="chevron-down" size={14} color="#002FA7" />
-            </Pressable>
-          </View>
-
-          {/* 3 Primary Metric Cards in a row (Role-Adaptive) */}
-          {isAccountant ? (
-            <View style={styles.metricsRow}>
-              {/* Inward Cheques */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/cheques')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="card" size={16} color="#D97706" />
-                  <Text style={styles.metricLabel}>Cheques</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.pending_cheques ?? stats.cheques_count ?? 0}
-                </Text>
-              </Pressable>
-
-              {/* Credit Debt */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/ughrani')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="wallet" size={16} color="#DC2626" />
-                  <Text style={styles.metricLabel}>Credit</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.ughrani_pending || 'Active'}
-                </Text>
-              </Pressable>
-
-              {/* Collections Inflow */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/finance')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="cash" size={16} color="#10B981" />
-                  <Text style={styles.metricLabel}>Total Inflow</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.revenue ? `₹${stats.revenue.toLocaleString()}` : '₹0'}
-                </Text>
-              </Pressable>
-            </View>
-          ) : isHrManager ? (
-            <View style={styles.metricsRow}>
-              {/* Active Staff */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/users')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="people" size={16} color="#2563EB" />
-                  <Text style={styles.metricLabel}>Staff Members</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.users_count ?? stats.active_users ?? 0}
-                </Text>
-              </Pressable>
-
-              {/* Onboarding Pending */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/onboarding-approvals')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="checkmark-circle" size={16} color="#D97706" />
-                  <Text style={styles.metricLabel}>Onboarding</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.pending_onboarding ?? 0}
-                </Text>
-              </Pressable>
-
-              {/* Payroll Desk */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/payroll')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="cash" size={16} color="#10B981" />
-                  <Text style={styles.metricLabel}>Salaries</Text>
-                </View>
-                <Text style={styles.metricValue}>Active</Text>
-              </Pressable>
-            </View>
-          ) : isSales ? (
-            <View style={styles.metricsRow}>
-              {/* My Assigned List */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/leads')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="list" size={16} color="#2563EB" />
-                  <Text style={styles.metricLabel}>My List</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.my_leads ?? stats.leads ?? 0}
-                </Text>
-              </Pressable>
-
-              {/* Today's Follow-ups */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/follow-ups')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="calendar" size={16} color="#D97706" />
-                  <Text style={styles.metricLabel}>Follow-ups</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.pending_followups ?? stats.pending ?? 0}
-                </Text>
-              </Pressable>
-
-              {/* Renewals */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/rate-calculator')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="calculator" size={16} color="#7E22CE" />
-                  <Text style={styles.metricLabel}>Calculator</Text>
-                </View>
-                <Text style={[styles.metricValue, { fontSize: 13, color: '#7E22CE' }]}>
-                  Instant
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
-            // Admin & Manager Executive Overview
-            <View style={styles.metricsRow}>
-              {/* Premium */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/policies')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="cash" size={16} color="#10B981" />
-                  <Text style={styles.metricLabel}>Total Premium</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.revenue ? `₹${stats.revenue.toLocaleString()}` : '₹0'}
-                </Text>
-              </Pressable>
-
-              {/* Policies */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/policies')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="shield-checkmark" size={16} color="#3B82F6" />
-                  <Text style={styles.metricLabel}>Policies PDF</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.active_policies ?? stats.policies ?? 0}
-                </Text>
-              </Pressable>
-
-              {/* Total List */}
-              <Pressable
-                style={styles.metricCard}
-                onPress={() => router.push('/(protected)/leads')}
-              >
-                <View style={styles.metricTopRow}>
-                  <Ionicons name="list" size={16} color="#7C3AED" />
-                  <Text style={styles.metricLabel}>Total List</Text>
-                </View>
-                <Text style={styles.metricValue}>
-                  {stats.total_leads ?? stats.leads ?? 0}
-                </Text>
-              </Pressable>
-            </View>
-          )}
-
-          {/* Operational Sub-Metrics Bar (Role-Adaptive) */}
-          <View style={styles.subMetricsBar}>
-            {isAccountant ? (
-              <>
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/cheques')}
-                >
-                  <Text style={styles.subMetricLabel}>CHEQUES CLEARING</Text>
-                  <Text style={styles.subMetricValue}>{stats.pending_cheques ?? 0}</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/ughrani')}
-                >
-                  <Text style={styles.subMetricLabel}>CREDIT LEDGERS</Text>
-                  <Text style={styles.subMetricValue}>Active</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/finance')}
-                >
-                  <Text style={styles.subMetricLabel}>MONEY RECEIPTS</Text>
-                  <Text style={styles.subMetricValue}>Vouchers</Text>
-                </Pressable>
-              </>
-            ) : isHrManager ? (
-              <>
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/users')}
-                >
-                  <Text style={styles.subMetricLabel}>STAFF DIRECTORY</Text>
-                  <Text style={styles.subMetricValue}>{stats.users_count ?? 0}</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/hr')}
-                >
-                  <Text style={styles.subMetricLabel}>HR DESK</Text>
-                  <Text style={styles.subMetricValue}>Active</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/onboarding-approvals')}
-                >
-                  <Text style={styles.subMetricLabel}>NEW JOINING</Text>
-                  <Text style={styles.subMetricValue}>{stats.pending_onboarding ?? 0}</Text>
-                </Pressable>
-              </>
-            ) : isSales ? (
-              <>
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/policies')}
-                >
-                  <Text style={styles.subMetricLabel}>POLICIES ISSUED</Text>
-                  <Text style={styles.subMetricValue}>{stats.active_policies ?? 0}</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/rate-calculator')}
-                >
-                  <Text style={styles.subMetricLabel}>RATE CALCULATOR</Text>
-                  <Text style={[styles.subMetricValue, { color: '#002FA7' }]}>Quotes</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/claims')}
-                >
-                  <Text style={styles.subMetricLabel}>ACTIVE CLAIMS</Text>
-                  <Text style={styles.subMetricValue}>{stats.active_claims ?? 0}</Text>
-                </Pressable>
-              </>
-            ) : (
-              <>
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/policy-approvals')}
-                >
-                  <Text style={styles.subMetricLabel}>APPROVALS PENDING</Text>
-                  <Text style={styles.subMetricValue}>{stats.pending_approvals ?? 0}</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/rate-calculator')}
-                >
-                  <Text style={styles.subMetricLabel}>RATE CALCULATOR</Text>
-                  <Text style={styles.subMetricValue}>Open →</Text>
-                </Pressable>
-                <View style={styles.subMetricDivider} />
-                <Pressable
-                  style={styles.subMetricItem}
-                  onPress={() => router.push('/(protected)/claims')}
-                >
-                  <Text style={styles.subMetricLabel}>ACTIVE CLAIMS</Text>
-                  <Text style={styles.subMetricValue}>{stats.active_claims ?? 0}</Text>
-                </Pressable>
-              </>
-            )}
-          </View>
-        </View>
-
-        {/* 4. RECOMMENDED MODULES (Role-Filtered Grid) */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionHeading}>Quick Access Modules</Text>
-
-          {isAccountant ? (
-            <>
-              <View style={styles.recommendedGrid}>
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/cheques')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#FEF3C7' }]}>
-                    <Ionicons name="card" size={24} color="#D97706" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Cheques</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/ughrani')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#FEE2E2' }]}>
-                    <Ionicons name="wallet" size={24} color="#DC2626" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Ughrani</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/finance')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#DCFCE7' }]}>
-                    <Ionicons name="cash" size={24} color="#16A34A" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Finance Desk</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/rate-calculator')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#F3E8FF' }]}>
-                    <Ionicons name="calculator" size={24} color="#7E22CE" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Rate Calc</Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.secondaryRecRow}>
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/settings')}
-                >
-                  <Ionicons name="settings-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Settings</Text>
-                </Pressable>
-              </View>
-            </>
-          ) : isHrManager ? (
-            <>
-              <View style={styles.recommendedGrid}>
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/users')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#EFF6FF' }]}>
-                    <Ionicons name="people" size={24} color="#2563EB" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Staff Users</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/onboarding-approvals')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#F3E8FF' }]}>
-                    <Ionicons name="checkmark-circle" size={24} color="#7E22CE" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Onboarding</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/hr')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#FEF3C7' }]}>
-                    <Ionicons name="person-circle" size={24} color="#D97706" />
-                  </View>
-                  <Text style={styles.recItemTitle}>HR Desk</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/payroll')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#DCFCE7' }]}>
-                    <Ionicons name="cash" size={24} color="#16A34A" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Payroll</Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.secondaryRecRow}>
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/settings')}
-                >
-                  <Ionicons name="settings-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Settings</Text>
-                </Pressable>
-              </View>
-            </>
-          ) : isSales ? (
-            <>
-              <View style={styles.recommendedGrid}>
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/leads')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#EFF6FF' }]}>
-                    <Ionicons name="list" size={24} color="#2563EB" />
-                  </View>
-                  <Text style={styles.recItemTitle}>My List</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/follow-ups')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#FEF3C7' }]}>
-                    <Ionicons name="calendar" size={24} color="#D97706" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Follow-ups</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/rate-calculator')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#ECFDF5' }]}>
-                    <Ionicons name="calculator" size={24} color="#059669" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Rate Calc</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/claims')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#EFF6FF' }]}>
-                    <Ionicons name="shield-checkmark" size={24} color="#2563EB" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Claims Hub</Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.secondaryRecRow}>
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/cheques')}
-                >
-                  <Ionicons name="card-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Cheques Desk</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/loan-inquiries' as any)}
-                >
-                  <Ionicons name="cash-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Loans Desk</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/fitness')}
-                >
-                  <Ionicons name="fitness-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Fitness Desk</Text>
-                </Pressable>
-              </View>
-            </>
-          ) : (
-            // Admin & Manager Core Modules
-            <>
-              <View style={styles.recommendedGrid}>
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/leads')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#EFF6FF' }]}>
-                    <Ionicons name="list" size={24} color="#2563EB" />
-                  </View>
-                  <Text style={styles.recItemTitle}>List Management</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/policy-approvals')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#FEE2E2' }]}>
-                    <Ionicons name="shield-checkmark" size={24} color="#DC2626" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Approvals</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/rate-calculator')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#ECFDF5' }]}>
-                    <Ionicons name="calculator" size={24} color="#059669" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Calculator</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.recommendedItem}
-                  onPress={() => router.push('/(protected)/rates-management')}
-                >
-                  <View style={[styles.recIconWrap, { backgroundColor: '#F3E8FF' }]}>
-                    <Ionicons name="options-outline" size={24} color="#7E22CE" />
-                  </View>
-                  <Text style={styles.recItemTitle}>Rate Rules</Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.secondaryRecRow}>
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/cheques')}
-                >
-                  <Ionicons name="card-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Cheques</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/ughrani')}
-                >
-                  <Ionicons name="wallet-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Ughrani</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/finance')}
-                >
-                  <Ionicons name="cash-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Finance</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/claims')}
-                >
-                  <Ionicons name="document-text-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Claims</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.secRecPill}
-                  onPress={() => router.push('/(protected)/reports')}
-                >
-                  <Ionicons name="bar-chart-outline" size={14} color="#002FA7" />
-                  <Text style={styles.secRecPillText}>Reports</Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-        </View>
-
-        {/* 5. RECENT UPDATES & INQUIRIES */}
-        <View style={styles.activitySection}>
-          <View style={styles.activityHeaderRow}>
-            <Text style={styles.activitySectionTitle}>Recent Activity & Inquiries</Text>
-            <Pressable onPress={() => router.push('/(protected)/notifications')}>
-              <Text style={styles.seeAllText}>View All</Text>
-            </Pressable>
-          </View>
-
-          {items.length === 0 ? (
-            <View style={styles.emptyActivity}>
-              <Ionicons name="flash-outline" size={28} color="#94A3B8" />
-              <Text style={styles.emptyActivityText}>No recent updates logged yet.</Text>
-            </View>
-          ) : (
-            items.slice(0, 4).map((item, idx) => (
-              <Pressable
-                key={idx}
-                style={styles.activityItem}
-                onPress={() => router.push('/(protected)/notifications')}
-              >
-                <View style={styles.activityIconCircle}>
-                  <Ionicons name="flash" size={14} color="#002FA7" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.activityTitle} numberOfLines={1}>
-                    {item.title || 'New inquiry logged'}
-                  </Text>
-                  <Text style={styles.activitySub}>
-                    {item.message || 'Updated in Torque CRM'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={14} color="#94A3B8" />
-              </Pressable>
-            ))
-          )}
-        </View>
+        <HomePunchCard key={`punch-${punchKey}`} />
 
         <View style={{ height: 96 }} />
       </ScrollView>
@@ -1368,50 +404,6 @@ export default function DashboardScreen() {
 
       {/* 7. STICKY BOTTOM FOOTER (Role-Adaptive Footer) */}
       <AppFooter active="home" />
-
-      {/* MODAL: TIMEFRAME SELECTOR */}
-      <Modal
-        visible={timeframeModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setTimeframeModalVisible(false)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setTimeframeModalVisible(false)}
-        >
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Select Performance Timeframe</Text>
-            {[
-              { key: 'today', label: 'Today' },
-              { key: 'week', label: 'This Week' },
-              { key: 'month', label: 'This Month' },
-              { key: 'year', label: 'This Year' },
-            ].map((opt) => (
-              <Pressable
-                key={opt.key}
-                style={[
-                  styles.timeframeOption,
-                  timeframe === opt.key && styles.timeframeOptionActive,
-                ]}
-                onPress={() => handleTimeframeSelect(opt.key as any)}
-              >
-                <Text
-                  style={[
-                    styles.timeframeOptionText,
-                    timeframe === opt.key && styles.timeframeOptionTextActive,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-                {timeframe === opt.key && (
-                  <Ionicons name="checkmark" size={18} color="#002FA7" />
-                )}
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
 
       {/* MODAL: QUICK ACTIONS FAB (Role Adaptive) */}
       <Modal
@@ -2050,6 +1042,8 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  hrSection: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 4 },
+  hrSectionTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
   safe: { flex: 1, backgroundColor: '#FFFFFF' },
   container: { flex: 1, backgroundColor: '#F8FAFC' },
 
@@ -2105,7 +1099,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
-  brandTitle: { fontSize: 11, fontWeight: '700', color: '#64748B', letterSpacing: 0.5, textTransform: 'uppercase' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerIconBtn: {
     width: 36,
@@ -2130,299 +1123,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   notifBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
-  sopPillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  sopPillText: { fontSize: 11, fontWeight: '700', color: '#002FA7' },
 
   /* 2. Hero Carousel */
-  carouselContainer: { marginTop: 12, marginBottom: 4 },
-  heroCard: {
-    width: width - 32,
-    marginHorizontal: 16,
-    borderRadius: 20,
-    padding: 18,
-    overflow: 'hidden',
-    position: 'relative',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  heroDecorativeCircle: {
-    position: 'absolute',
-    top: -40,
-    right: -40,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  heroTopTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginBottom: 8,
-  },
-  heroTopTagText: { color: '#E2E8F0', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  heroTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: '900', letterSpacing: -0.2 },
-  heroSubtitle: { color: '#93C5FD', fontSize: 12, fontWeight: '600', marginTop: 2 },
-  heroRewardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 14,
-  },
-  heroMiniBadge: {
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    padding: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  heroMiniTag: { color: '#CBD5E1', fontSize: 8, fontWeight: '700', textAlign: 'center' },
-  heroMiniValue: { color: '#FEF08A', fontSize: 11, fontWeight: '900', marginTop: 2, textAlign: 'center' },
-  heroWheelIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginHorizontal: 8,
-  },
-  heroActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  heroActionBtnText: { color: '#0F172A', fontSize: 13, fontWeight: '800' },
-  dotsContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 8,
-  },
-  dot: { height: 5, borderRadius: 2.5 },
-  dotActive: { width: 18, backgroundColor: '#002FA7' },
-  dotInactive: { width: 5, backgroundColor: '#CBD5E1' },
 
   /* 3. My Performance Section */
-  performanceOuterCard: {
-    marginHorizontal: 16,
-    marginTop: 12,
-    backgroundColor: '#EFF6FF',
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  performanceHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  sectionHeading: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
-  dropdownPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  dropdownPillText: { fontSize: 12, fontWeight: '700', color: '#002FA7' },
-  metricsRow: { flexDirection: 'row', gap: 8 },
-  metricCard: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  metricTopRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 },
-  metricLabel: { fontSize: 11, fontWeight: '600', color: '#64748B' },
-  metricValue: { fontSize: 17, fontWeight: '900', color: '#0F172A' },
-  subMetricsBar: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 8,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  subMetricItem: { flex: 1, alignItems: 'center' },
-  subMetricDivider: { width: 1, backgroundColor: '#E2E8F0', marginVertical: 2 },
-  subMetricLabel: { fontSize: 8, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.3 },
-  subMetricValue: { fontSize: 12, fontWeight: '800', color: '#1E293B', marginTop: 1 },
 
   /* 4. Recommended For You / Core SOP Modules */
-  sectionCard: {
-    marginHorizontal: 16,
-    marginTop: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  recommendedGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 14,
-  },
-  recommendedItem: { alignItems: 'center', width: (width - 64) / 4 },
-  recIconWrap: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  recItemTitle: { fontSize: 11, fontWeight: '700', color: '#1E293B', textAlign: 'center' },
-  secondaryRecRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  secRecPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#F8FAFC',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  secRecPillText: { fontSize: 11, fontWeight: '700', color: '#334155' },
 
   /* 5. Vehicle Categories Section */
-  categoryHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  viewQuotesBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  viewQuotesText: { fontSize: 12, fontWeight: '700', color: '#002FA7' },
-  categoriesGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  categoryCard: {
-    alignItems: 'center',
-    width: (width - 64) / 4,
-  },
-  categoryIconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: '#F0F7FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginBottom: 6,
-  },
-  categoryName: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1E293B',
-    textAlign: 'center',
-  },
 
   /* 6. Recent Activity */
-  activitySection: {
-    marginHorizontal: 16,
-    marginTop: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  activityHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  activitySectionTitle: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  seeAllText: { fontSize: 12, fontWeight: '700', color: '#002FA7' },
-  emptyActivity: { alignItems: 'center', paddingVertical: 20, gap: 6 },
-  emptyActivityText: { fontSize: 12, color: '#94A3B8' },
-  activityItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  activityIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EEF2FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  activityTitle: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
-  activitySub: { fontSize: 11, color: '#64748B', marginTop: 1 },
 
   /* 7. Floating Action Button */
-  fabButton: {
-    position: 'absolute',
-    bottom: 74,
-    right: 18,
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: '#002FA7',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#002FA7',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 8,
-    zIndex: 99,
-  },
 
   /* Modals */
   modalOverlay: {
@@ -2432,140 +1144,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
-  modalCard: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-    gap: 8,
-  },
-  modalTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A', marginBottom: 6 },
-  timeframeOption: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFC',
-  },
-  timeframeOptionActive: { backgroundColor: '#EFF6FF' },
-  timeframeOptionText: { fontSize: 14, fontWeight: '600', color: '#334155' },
-  timeframeOptionTextActive: { color: '#002FA7', fontWeight: '800' },
 
   /* SOP Modal */
-  sopModalContainer: {
-    flex: 1,
-    marginTop: 60,
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-  },
-  sopModalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  sopModalHeading: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  sopSectionCard: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 12,
-  },
-  sopTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  sopCardTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
-  sopCardDesc: { fontSize: 12, color: '#475569', lineHeight: 18 },
-  sopActionBtn: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#002FA7',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginTop: 10,
-  },
-  sopActionBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
 
   /* Rewards Modal */
-  rewardsModalCard: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 20,
-    alignItems: 'center',
-  },
-  rewardsHeader: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  rewardsTitle: { fontSize: 17, fontWeight: '900', color: '#0F172A' },
-  rewardsSub: { fontSize: 12, color: '#64748B', textAlign: 'center', marginVertical: 10 },
-  wheelContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#FEF3C7',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: '#F59E0B',
-    marginVertical: 16,
-  },
-  wheelGraphic: { justifyContent: 'center', alignItems: 'center' },
-  wonBanner: {
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    marginBottom: 16,
-    alignItems: 'center',
-  },
-  wonBannerTitle: { fontSize: 14, fontWeight: '800', color: '#047857' },
-  wonBannerText: { fontSize: 13, color: '#065F46', marginTop: 2 },
-  spinBtn: {
-    width: '100%',
-    backgroundColor: '#002FA7',
-    paddingVertical: 12,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
-  spinBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
 
   /* Brand Modal */
-  brandModalCard: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 20,
-  },
-  visitingCard: {
-    backgroundColor: '#0F172A',
-    borderRadius: 16,
-    padding: 16,
-    marginVertical: 16,
-  },
-  vcCompany: { color: '#93C5FD', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  vcName: { color: '#FFFFFF', fontSize: 18, fontWeight: '900', marginTop: 6 },
-  vcRole: { color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 2 },
-  vcDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.15)', marginVertical: 12 },
-  vcDetail: { color: '#E2E8F0', fontSize: 12, marginTop: 4 },
-  shareBrandBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#002FA7',
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  shareBrandBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 
   /* FAB Action Sheet */
   fabActionSheet: {
