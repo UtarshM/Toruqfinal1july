@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
+import { lockedMessage } from '@/lib/hr-payroll'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,6 +35,11 @@ export async function POST(req: NextRequest) {
 
     if (adjustments.length === 0) {
       return NextResponse.json({ error: 'No adjustments provided.' }, { status: 400 })
+    }
+
+    for (const adj of adjustments) {
+      const msg = adj?.date ? await lockedMessage(String(adj.date)) : null
+      if (msg) return NextResponse.json({ error: msg }, { status: 409 })
     }
 
     const results: any[] = []

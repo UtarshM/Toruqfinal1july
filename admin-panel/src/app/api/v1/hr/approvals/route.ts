@@ -5,6 +5,7 @@ import { notify } from '@/lib/notify'
 import { ensureAttendanceTables, isTwoLevel, nextApprovalStatus } from '@/lib/hr-attendance'
 import { ensureHrFeatureTables, roleOf } from '@/lib/hr-features'
 import { ensureHrSwipesTable } from '@/lib/hr-swipes'
+import { lockedMessage } from '@/lib/hr-payroll'
 
 export const dynamic = 'force-dynamic'
 
@@ -173,6 +174,13 @@ export async function PATCH(req: NextRequest) {
       if (!next) return NextResponse.json({ error: 'Already reviewed, or waiting for HR' }, { status: 409 })
       newStatus = next.status
       level = next.level
+    }
+
+    // A finalised (locked) payroll month can't be changed by a late approval
+    if (newStatus === 'approved') {
+      const day = kind === 'leave' ? new Date(row.startDate).toISOString().slice(0, 10) : String(row.request_date)
+      const msg = await lockedMessage(day)
+      if (msg) return NextResponse.json({ error: msg }, { status: 409 })
     }
 
     // Apply

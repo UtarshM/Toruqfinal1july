@@ -6,6 +6,7 @@ import { formatDateDMY } from '@/lib/date-format'
 import { apiSuccess, apiError } from '@/lib/api-response'
 import { logActivity } from '@/lib/activity-logger'
 import { isTwoLevel } from '@/lib/hr-attendance'
+import { lockedMessage } from '@/lib/hr-payroll'
 
 export async function PUT(
   req: NextRequest,
@@ -45,6 +46,11 @@ export async function PUT(
     const raw = String(body.status || 'Approved').toLowerCase()
     if (!['approved', 'rejected', 'pending'].includes(raw)) {
       return apiError('Invalid status', 'BAD_REQUEST', 400, null, req)
+    }
+    if (raw === 'approved') {
+      const existing = await prisma.leaveRequest.findUnique({ where: { id }, select: { startDate: true } })
+      const msg = existing ? await lockedMessage(existing.startDate.toISOString().slice(0, 10)) : null
+      if (msg) return apiError(msg, 'LOCKED', 409, null, req)
     }
     let newStatus = raw.charAt(0).toUpperCase() + raw.slice(1)
     if (managerOfApplicant && raw === 'approved' && (await isTwoLevel())) {
