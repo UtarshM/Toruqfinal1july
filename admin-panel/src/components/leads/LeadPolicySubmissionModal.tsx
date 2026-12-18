@@ -16,6 +16,20 @@ import {
   ConfirmationData,
   TemplateKey
 } from '@/lib/confirmationTemplates'
+import {
+  POLICY_TYPES,
+  DEFAULT_POLICY_TYPE,
+  FUEL_TYPES,
+  VEHICLE_CLASSES,
+  VEHICLE_SUBS,
+  GCV_TYPES,
+  GCV_HEAVY,
+  VEHICLE_TYPE_COMBINED,
+  normalizePolicyType,
+  gvwClassOf,
+  buildVehicleType,
+  deriveVehicleSteps,
+} from '@/lib/policy-form-options'
 
 interface DocumentEntry {
   id: string
@@ -49,19 +63,7 @@ export const REQUIRED_DOCUMENTS = [
   { key: 'CHEQUE_SS', label: '11. Customer Cheque Screenshot (If applicable)', desc: 'Screenshot of cheque confirmation terms' },
 ]
 
-export const VEHICLE_TYPE_OPTIONS = [
-  'Private Vehicle → 2 Wheeler',
-  'Private Vehicle → LMV / Private Car',
-  'Commercial (GCV) → 3W GCV',
-  'Commercial (GCV) → LGV / MGV / HGV (Above 3000 GVW Guj Permit Compulsory)',
-  'Commercial (GCV) → Commercial Tractor',
-  'Commercial (PCV) → 3W (Gujarat Permit Compulsory)',
-  'Commercial (PCV) → Taxi, Maxi (Gujarat Permit Compulsory)',
-  'Commercial (PCV) → Bus (Passenger, Staff, School Bus — Gujarat Permit Compulsory)',
-  'Other / MISC D → Agriculture Tractor',
-  'Other / MISC D → Trailer',
-  'Other / MISC D → Other Vehicle',
-] as const
+export const VEHICLE_TYPE_OPTIONS = VEHICLE_TYPE_COMBINED
 
 export const PAYMENT_MODE_OPTIONS = [
   { label: '1. Cash', value: 'cash' },
@@ -76,15 +78,7 @@ export const PAYMENT_MODE_OPTIONS = [
   { label: "10. NEFT / RTGS to Company's AC", value: 'neft_rtgs_company_ac' },
 ] as const
 
-export const POLICY_TYPE_OPTIONS = [
-  'zero IMT 23 100%',
-  'NIL Dep with IMT 23 50%',
-  'NIL Dep with Jack Cover',
-  'NIL dep Without Jack cover',
-  'Comprehensive',
-  'Third Party (TP)',
-  'Own Damage (OD)',
-] as const
+export const POLICY_TYPE_OPTIONS = POLICY_TYPES
 
 export function formatToDateMonthYear(dateVal: any): string {
   if (!dateVal) return ''
@@ -158,8 +152,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const [submission, setSubmission] = useState<any>(null)
   const [hpSelection, setHpSelection] = useState<string>('As per RC')
   const [formData, setFormData] = useState<any>({
-    policyType: 'zero IMT 23 100%',
-    vehicleType: 'LMV - Private Car (CC)',
+    policyType: DEFAULT_POLICY_TYPE,
+    vehicleType: 'Private Vehicle → LMV',
+    vehicleClass: 'Private Vehicle',
+    vehicleSub: 'LMV',
+    gcvType: '',
+    gvw: '',
+    gvwClass: '',
+    fuelType: '',
     customerType: 'Existing',
     customerCategory: 'OPC-Our Premium Customer',
     policyCount: 1.0,
@@ -190,8 +190,8 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     creditPaymentMsg: '',
     // 7 Customer Confirmation Template fields
     cfExpiryDate: lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : '',
-    gujaratPermitExpiryDate: '',
-    nationalPermitExpiryDate: '',
+    gujaratPermitExpiry: '',
+    nationalPermitExpiry: '',
     pucExpiryDate: '',
     pypCompany: lead?.previousPolicyCompany || '',
     bodyTypeRc: '',
@@ -217,11 +217,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     return {
       customerName: lead?.clientName || 'Customer Name',
       vehicleNo: formData.regNo || lead?.vehicleNo || '',
-      policyType: formData.policyType || 'nil dep',
+      policyType: formData.policyType || DEFAULT_POLICY_TYPE,
       insCompany: formData.insCompany || lead?.provider || 'Insurance Company',
       cfExpiryDate: formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
-      gujaratPermitExpiryDate: formData.gujaratPermitExpiryDate || '',
-      nationalPermitExpiryDate: formData.nationalPermitExpiryDate || '',
+      gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
+      nationalPermitExpiryDate: formData.nationalPermitExpiry || '',
       pucExpiryDate: formData.pucExpiryDate || '',
       pypCompany: formData.pypCompany || lead?.previousPolicyCompany || '',
       bodyTypeRc: formData.bodyTypeRc || '',
@@ -344,11 +344,22 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             ? 'As per RC'
             : (loadedHp.toUpperCase() === 'NO HP' || loadedHp.toLowerCase() === 'no hp' ? 'NO HP' : 'Other')
           setHpSelection(hpType)
+          const fd = res.submission.formData
+          const steps = fd.vehicleClass
+            ? { vehicleClass: fd.vehicleClass, vehicleSub: fd.vehicleSub || '', gcvType: fd.gcvType || '', gvw: fd.gvw ? String(fd.gvw) : '' }
+            : deriveVehicleSteps(fd.vehicleType, fd.gvw)
+          const loadedVehicleType = fd.vehicleType || buildVehicleType(steps) || 'Private Vehicle → LMV'
           setFormData((prev: any) => ({
             ...prev,
-            ...res.submission.formData,
-            policyType: res.submission.formData.policyType || 'zero IMT 23 100%',
-            vehicleType: res.submission.formData.vehicleType || 'LMV - Private Car (CC)',
+            ...fd,
+            policyType: normalizePolicyType(fd.policyType),
+            vehicleType: loadedVehicleType,
+            vehicleClass: steps.vehicleClass,
+            vehicleSub: steps.vehicleSub,
+            gcvType: steps.gcvType,
+            gvw: steps.gvw,
+            gvwClass: steps.gcvType === GCV_HEAVY ? (gvwClassOf(steps.gvw)?.cls || '') : '',
+            fuelType: fd.fuelType || '',
             policyCount: res.submission.formData.policyCount !== undefined ? Number(res.submission.formData.policyCount) : 1.0,
             hpDetails: loadedHp || 'As per RC',
             dueDate: formatToDateMonthYear(res.submission.formData.dueDate) || '',
@@ -357,8 +368,8 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             regNo: res.submission.formData.regNo || lead?.vehicleNo || '',
             mobileNo1: res.submission.formData.mobileNo1 || lead?.clientPhone || '',
             cfExpiryDate: res.submission.formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
-            gujaratPermitExpiryDate: res.submission.formData.gujaratPermitExpiryDate || '',
-            nationalPermitExpiryDate: res.submission.formData.nationalPermitExpiryDate || '',
+            gujaratPermitExpiry: fd.gujaratPermitExpiry || fd.gujaratPermitExpiryDate || '',
+            nationalPermitExpiry: fd.nationalPermitExpiry || fd.nationalPermitExpiryDate || '',
             pucExpiryDate: res.submission.formData.pucExpiryDate || '',
             pypCompany: res.submission.formData.pypCompany || lead?.previousPolicyCompany || '',
             bodyTypeRc: res.submission.formData.bodyTypeRc || '',
@@ -389,13 +400,21 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     loadSubmission()
   }, [leadId])
 
+  // Payload sent to the API — keeps legacy permit keys in sync for older readers/templates
+  const buildSavePayload = () => ({
+    ...formData,
+    gvwClass: formData.gcvType === GCV_HEAVY ? (gvwClassOf(formData.gvw)?.cls || '') : '',
+    gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
+    nationalPermitExpiryDate: formData.nationalPermitExpiry || '',
+  })
+
   // Save Form Draft
   const handleSaveDraft = async () => {
     setSaving(true)
     try {
       const res = await fetchApi(`/api/v1/leads/${leadId}/policy-submission`, {
         method: 'POST',
-        body: JSON.stringify({ formData })
+        body: JSON.stringify({ formData: buildSavePayload() })
       })
       if (res?.submission) {
         setSubmission(res.submission)
@@ -500,7 +519,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       // First save draft formData
       await fetchApi(`/api/v1/leads/${leadId}/policy-submission`, {
         method: 'POST',
-        body: JSON.stringify({ formData })
+        body: JSON.stringify({ formData: buildSavePayload() })
       })
 
       // Then trigger compile
@@ -524,6 +543,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const handleSubmitToManager = async () => {
     if (!submission?.compiledPdfUrl) {
       alert('Please click "Merge Documents into PDF" first to combine all uploaded files before sending to your Manager.')
+      return
+    }
+
+    if (formData.vehicleSub === 'GCV' && formData.gcvType === GCV_HEAVY && !gvwClassOf(formData.gvw)) {
+      alert('Please enter GVW (kg) for LGV / MGV / HGV before submitting.')
       return
     }
 
@@ -555,8 +579,13 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       formData.ncb?.toLowerCase() === 'no'
 
     if (isWithoutNcb) {
-      return `*Policy Type:* ${formData.policyType || 'zero IMT 23 100%'}
-*Vehicle Type:* ${formData.vehicleType || 'LMV - Private Car (CC)'}
+      return `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}
+*Vehicle Type:* ${formData.vehicleType || ''}
+*Fuel Type:* ${formData.fuelType || ''}
+${formData.vehicleClass === 'Commercial' ? `*CF Expiry Date:* ${formData.cfExpiryDate || ''}
+*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}
+*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}
+` : ''}*PUC Expiry Date:* ${formData.pucExpiryDate || ''}
 *Customer Type:* ${formData.customerType || 'Existing'}
 *Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}
 *Policy Count:* ${formData.policyCount ?? 1.0}
@@ -575,8 +604,13 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     }
 
 
-    return `*Policy Type:* ${formData.policyType || 'zero IMT 23 100%'}
-*Vehicle Type:* ${formData.vehicleType || 'LMV - Private Car (CC)'}
+    return `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}
+*Vehicle Type:* ${formData.vehicleType || ''}
+*Fuel Type:* ${formData.fuelType || ''}
+${formData.vehicleClass === 'Commercial' ? `*CF Expiry Date:* ${formData.cfExpiryDate || ''}
+*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}
+*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}
+` : ''}*PUC Expiry Date:* ${formData.pucExpiryDate || ''}
 *Customer Type:* ${formData.customerType || 'Existing'}
 *Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}
 *Policy Count:* ${formData.policyCount ?? 1.0}
@@ -620,6 +654,50 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
   const getCategoryDocs = (category: string) => {
     return (submission?.documents || []).filter((d: any) => d.category === category)
   }
+
+  // Vehicle category dependent selects — keeps combined vehicleType + gvwClass in sync
+  const updateVehicleSteps = (patch: Record<string, string>) => {
+    setFormData((prev: Record<string, string>) => {
+      const next = { ...prev, ...patch }
+      const info = next.gcvType === GCV_HEAVY ? gvwClassOf(next.gvw) : null
+      return {
+        ...next,
+        gvwClass: info?.cls || '',
+        vehicleType: buildVehicleType(next),
+      }
+    })
+  }
+  const gvwInfo = formData.gcvType === GCV_HEAVY ? gvwClassOf(formData.gvw) : null
+  const needsGujaratPermit =
+    formData.vehicleSub === 'PCV' ||
+    (formData.vehicleSub === 'GCV' && Number(formData.gvw) > 3000)
+
+  const renderDateField = (label: string, key: string) => (
+    <div>
+      <label className="text-[11px] font-bold text-slate-600 block mb-1">{label}</label>
+      <div className="relative flex items-center">
+        <input
+          type="text"
+          placeholder="DD/MM/YYYY"
+          value={formData[key] || ''}
+          onChange={e => setFormData((prev: Record<string, unknown>) => ({ ...prev, [key]: e.target.value }))}
+          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500 pr-10"
+        />
+        <input
+          type="date"
+          title="Pick Date"
+          className="absolute right-2 w-6 h-6 opacity-40 hover:opacity-100 cursor-pointer bg-transparent border-none text-transparent"
+          onChange={e => {
+            const val = e.target.value
+            if (val) {
+              const [y, m, d] = val.split('-')
+              setFormData((prev: Record<string, unknown>) => ({ ...prev, [key]: `${d}/${m}/${y}` }))
+            }
+          }}
+        />
+      </div>
+    </div>
+  )
 
   const uniqueUploadedCategories = new Set((submission?.documents || []).map((d: any) => d.category))
   const uploadedCount = uniqueUploadedCategories.size
@@ -770,10 +848,13 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                   <div>
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">Policy Type *</label>
                     <select
-                      value={formData.policyType || 'zero IMT 23 100%'}
+                      value={formData.policyType || DEFAULT_POLICY_TYPE}
                       onChange={e => setFormData({ ...formData, policyType: e.target.value })}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
+                      {!(POLICY_TYPE_OPTIONS as readonly string[]).includes(formData.policyType || DEFAULT_POLICY_TYPE) && (
+                        <option value={formData.policyType}>{formData.policyType}</option>
+                      )}
                       {POLICY_TYPE_OPTIONS.map((pt) => (
                         <option key={pt} value={pt}>{pt}</option>
                       ))}
@@ -783,25 +864,78 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                   <div>
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">Vehicle Category *</label>
                     <select
-                      value={formData.vehicleType || VEHICLE_TYPE_OPTIONS[1]}
-                      onChange={e => setFormData({ ...formData, vehicleType: e.target.value })}
+                      value={formData.vehicleClass || ''}
+                      onChange={e => updateVehicleSteps({ vehicleClass: e.target.value, vehicleSub: '', gcvType: '', gvw: '' })}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      {VEHICLE_TYPE_OPTIONS.map((vt, idx) => (
-                        <option key={vt} value={vt}>
-                          {idx + 1}. {vt}
-                        </option>
+                      <option value="">Select category...</option>
+                      {VEHICLE_CLASSES.map((vc) => (
+                        <option key={vc} value={vc}>{vc}</option>
                       ))}
                     </select>
-                    {String(formData.vehicleType || '').includes('LGV / MGV / HGV') && (
-                      <input
-                        type="text"
-                        placeholder="Enter GVW Manually (kg) — Above 3000 GVW Guj Permit Compulsory"
-                        value={formData.gvw || ''}
-                        onChange={e => setFormData({ ...formData, gvw: e.target.value })}
-                        className="mt-2 w-full bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-amber-500"
-                      />
+                    {formData.vehicleClass && (
+                      <select
+                        value={formData.vehicleSub || ''}
+                        onChange={e => updateVehicleSteps({ vehicleSub: e.target.value, gcvType: '', gvw: '' })}
+                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Select {formData.vehicleClass === 'Commercial' ? 'commercial type' : 'vehicle type'}...</option>
+                        {(VEHICLE_SUBS[formData.vehicleClass] || []).map((vs) => (
+                          <option key={vs} value={vs}>{vs}</option>
+                        ))}
+                      </select>
                     )}
+                    {formData.vehicleSub === 'GCV' && (
+                      <select
+                        value={formData.gcvType || ''}
+                        onChange={e => updateVehicleSteps({ gcvType: e.target.value, gvw: '' })}
+                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Select GCV type...</option>
+                        {GCV_TYPES.map((gt) => (
+                          <option key={gt} value={gt}>{gt}</option>
+                        ))}
+                      </select>
+                    )}
+                    {formData.vehicleSub === 'GCV' && formData.gcvType === GCV_HEAVY && (
+                      <div className="mt-2 space-y-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          required
+                          placeholder="Enter GVW (kg) *"
+                          value={formData.gvw || ''}
+                          onChange={e => updateVehicleSteps({ gvw: e.target.value })}
+                          className="w-full bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                        {gvwInfo ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-black">
+                            {gvwInfo.cls} <span className="font-bold text-blue-600">({gvwInfo.range})</span>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-rose-600">GVW is required (LGV 0–7500, MGV 7501–12000, HGV above 12000)</span>
+                        )}
+                      </div>
+                    )}
+                    {needsGujaratPermit && (
+                      <p className="mt-2 text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex items-center gap-1">
+                        <AlertCircle size={12} /> Gujarat Permit Compulsory
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Fuel Type *</label>
+                    <select
+                      value={formData.fuelType || ''}
+                      onChange={e => setFormData({ ...formData, fuelType: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Select fuel type...</option>
+                      {FUEL_TYPES.map((ft) => (
+                        <option key={ft} value={ft}>{ft}</option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
@@ -895,6 +1029,11 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                       />
                     </div>
                   </div>
+
+                  {formData.vehicleClass === 'Commercial' && renderDateField('CF Expiry Date', 'cfExpiryDate')}
+                  {formData.vehicleClass === 'Commercial' && renderDateField('Gujarat Permit Expiry Date', 'gujaratPermitExpiry')}
+                  {formData.vehicleClass === 'Commercial' && renderDateField('National Permit Expiry Date', 'nationalPermitExpiry')}
+                  {renderDateField('PUC Expiry Date', 'pucExpiryDate')}
 
                   <div>
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">NCB</label>
@@ -1311,8 +1450,8 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                           <input
                             type="text"
                             placeholder="DD/MM/YYYY (Optional)"
-                            value={formData.gujaratPermitExpiryDate}
-                            onChange={e => setFormData({ ...formData, gujaratPermitExpiryDate: e.target.value })}
+                            value={formData.gujaratPermitExpiry}
+                            onChange={e => setFormData({ ...formData, gujaratPermitExpiry: e.target.value })}
                             className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
                           />
                         </div>
@@ -1321,8 +1460,8 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                           <input
                             type="text"
                             placeholder="DD/MM/YYYY (Optional)"
-                            value={formData.nationalPermitExpiryDate}
-                            onChange={e => setFormData({ ...formData, nationalPermitExpiryDate: e.target.value })}
+                            value={formData.nationalPermitExpiry}
+                            onChange={e => setFormData({ ...formData, nationalPermitExpiry: e.target.value })}
                             className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
                           />
                         </div>
