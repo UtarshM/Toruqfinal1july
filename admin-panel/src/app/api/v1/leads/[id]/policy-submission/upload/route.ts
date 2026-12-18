@@ -12,7 +12,8 @@ export const DOCUMENT_CATEGORIES: Record<string, string> = {
   PREVIOUS_POLICY: 'Previous Policy (If applicable)',
   QUOTATION: 'Quotation',
   RC_BOOK: 'RC book',
-  VEHICLE_PHOTO: 'Vehicle Photo for body type'
+  VEHICLE_PHOTO: 'Vehicle Photo for body type',
+  CHEQUE_PHOTO: 'Cheque Photo'
 }
 
 export async function POST(
