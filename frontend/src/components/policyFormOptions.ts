@@ -40,16 +40,23 @@ export const FUEL_TYPE_OPTIONS: Option[] = opts([
   'Electric',
 ]);
 
-export const VEHICLE_CLASS_OPTIONS: Option[] = opts(['Private Vehicle', 'Commercial']);
+export const VC_PRIVATE = 'Private Vehicle';
+export const VC_COMMERCIAL = 'Commercial Vehicle';
+export const VC_GCV = 'GCV - Goods Carrying / Loading Vehicle';
+export const VC_OTHER = 'Other / MISC D';
 
-export const VEHICLE_SUB_OPTIONS: Record<string, Option[]> = {
-  'Private Vehicle': opts(['2W', 'LMV']),
-  Commercial: opts(['PCV', 'GCV', 'Other']),
-};
+export const VEHICLE_CLASS_OPTIONS: Option[] = opts([VC_PRIVATE, VC_COMMERCIAL, VC_GCV, VC_OTHER]);
 
 export const GCV_3W = '3W GCV - Loading Rixa';
 export const GCV_HEAVY = 'LGV / MGV / HGV';
-export const GCV_TYPE_OPTIONS: Option[] = opts([GCV_3W, GCV_HEAVY]);
+export const PCV_BUS = 'Bus (Passenger, Staff, School Bus)';
+
+export const VEHICLE_SUB_OPTIONS: Record<string, Option[]> = {
+  [VC_PRIVATE]: opts(['2W', 'LMV']),
+  [VC_COMMERCIAL]: opts(['3W', 'Taxi / Maxi', PCV_BUS]),
+  [VC_GCV]: opts([GCV_3W, GCV_HEAVY, 'Commercial Tractor']),
+  [VC_OTHER]: opts(['Agriculture Tractor', 'Trailer', 'Other Vehicle']),
+};
 
 /** LGV 0–7500, MGV 7501–12000, HGV above 12000 (kg). */
 export function computeGvwClass(gvw: any): '' | 'LGV' | 'MGV' | 'HGV' {
@@ -71,52 +78,119 @@ export const GVW_CLASS_RANGE: Record<string, string> = {
 export type VehicleSteps = {
   vehicleClass: string;
   vehicleSub: string;
-  gcvType: string;
   gvw: string;
   gvwClass: string;
 };
 
-/** Combined legacy string, e.g. 'Commercial → GCV → MGV (GVW 9000 kg)'. */
+/** True when a Gujarat Permit is compulsory / its expiry should be shown. */
+export function needsGujaratPermit(s: Partial<VehicleSteps>): boolean {
+  if (s.vehicleClass === VC_COMMERCIAL) return true;
+  return s.vehicleClass === VC_GCV && Number(String(s.gvw ?? '').replace(/,/g, '') || 0) > 3000;
+}
+
+/** CF + National Permit expiry apply to Commercial Vehicle and GCV. */
+export function needsCfAndNationalPermit(s: Partial<VehicleSteps>): boolean {
+  return s.vehicleClass === VC_COMMERCIAL || s.vehicleClass === VC_GCV;
+}
+
+/** Combined string, e.g. 'GCV - Goods Carrying / Loading Vehicle → LGV / MGV / HGV → MGV (GVW 9000 kg)'. */
 export function buildVehicleType(s: Partial<VehicleSteps>): string {
   const parts: string[] = [];
   if (s.vehicleClass) parts.push(s.vehicleClass);
-  if (s.vehicleClass && s.vehicleSub) parts.push(s.vehicleSub);
-  if (s.vehicleSub === 'GCV' && s.gcvType) {
-    if (s.gcvType === GCV_HEAVY) {
+  if (s.vehicleClass && s.vehicleSub) {
+    parts.push(s.vehicleSub);
+    if (s.vehicleSub === GCV_HEAVY) {
       const gvw = String(s.gvw ?? '').trim();
       const cls = s.gvwClass || computeGvwClass(gvw);
-      parts.push(gvw && cls ? `${cls} (GVW ${gvw} kg)` : GCV_HEAVY);
-    } else {
-      parts.push(s.gcvType);
+      if (gvw && cls) parts.push(`${cls} (GVW ${gvw} kg)`);
     }
   }
   return parts.join(' → ');
 }
 
-/** Derive the dependent steps from an old combined vehicleType string. */
-export function deriveVehicleSteps(vehicleType: any, gvw?: any): VehicleSteps {
-  const v = String(vehicleType ?? '');
-  const g = String(gvw ?? '').trim();
-  const empty: VehicleSteps = { vehicleClass: '', vehicleSub: '', gcvType: '', gvw: g, gvwClass: computeGvwClass(g) };
-  if (!v) return empty;
-
-  if (v.includes('Private')) {
-    if (v.includes('2 Wheeler') || /\b2W\b/.test(v)) return { ...empty, vehicleClass: 'Private Vehicle', vehicleSub: '2W' };
-    if (v.includes('LMV')) return { ...empty, vehicleClass: 'Private Vehicle', vehicleSub: 'LMV' };
-    return { ...empty, vehicleClass: 'Private Vehicle' };
-  }
-  if (v.includes('(PCV)') || v.includes('→ PCV')) return { ...empty, vehicleClass: 'Commercial', vehicleSub: 'PCV' };
-  if (v.includes('3W GCV')) return { ...empty, vehicleClass: 'Commercial', vehicleSub: 'GCV', gcvType: GCV_3W };
-  if (v.includes(GCV_HEAVY) || /\b(LGV|MGV|HGV)\b/.test(v)) {
-    let gv = g;
-    if (!gv) {
-      const m = v.match(/GVW\s*([\d,]+)/i);
-      if (m) gv = m[1].replace(/,/g, '');
-    }
-    return { ...empty, vehicleClass: 'Commercial', vehicleSub: 'GCV', gcvType: GCV_HEAVY, gvw: gv, gvwClass: computeGvwClass(gv) };
-  }
-  if (/MISC|Other|Tractor|Trailer/i.test(v)) return { ...empty, vehicleClass: 'Commercial', vehicleSub: 'Other' };
-  if (v.includes('→ GCV') || v.includes('(GCV)')) return { ...empty, vehicleClass: 'Commercial', vehicleSub: 'GCV' };
-  if (v.includes('Commercial')) return { ...empty, vehicleClass: 'Commercial' };
-  return empty;
+function subFromText(v: string): { vehicleClass: string; vehicleSub: string } | null {
+  if (v.includes('3W GCV') || /loading rixa/i.test(v)) return { vehicleClass: VC_GCV, vehicleSub: GCV_3W };
+  if (v.includes(GCV_HEAVY) || /\b(LGV|MGV|HGV)\b/.test(v)) return { vehicleClass: VC_GCV, vehicleSub: GCV_HEAVY };
+  if (/commercial tractor/i.test(v)) return { vehicleClass: VC_GCV, vehicleSub: 'Commercial Tractor' };
+  if (/agricultur/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Agriculture Tractor' };
+  if (/trailer/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Trailer' };
+  if (/other vehicle/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Other Vehicle' };
+  if (/\bbus\b/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: PCV_BUS };
+  if (/taxi|maxi/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: 'Taxi / Maxi' };
+  if (/\(PCV\)\s*→\s*3W|→\s*3W\b/.test(v) && !v.includes('GCV')) return { vehicleClass: VC_COMMERCIAL, vehicleSub: '3W' };
+  return null;
 }
+
+function gvwFrom(v: string, g: string): string {
+  if (g) return g;
+  const m = v.match(/GVW\s*([\d,]+)/i);
+  return m ? m[1].replace(/,/g, '') : '';
+}
+
+/**
+ * Derive the 2-step vehicle category from saved data: current keys, the previous 3-step keys
+ * (vehicleClass 'Commercial' + vehicleSub PCV/GCV/Other + gcvType), or an old combined vehicleType string.
+ */
+export function deriveVehicleSteps(fd: any): VehicleSteps {
+  const d = fd || {};
+  const v = String(d.vehicleType ?? '');
+  const g = String(d.gvw ?? '').trim();
+  const make = (vehicleClass: string, vehicleSub: string, gvw = ''): VehicleSteps => {
+    const gv = vehicleSub === GCV_HEAVY ? gvw : '';
+    return { vehicleClass, vehicleSub, gvw: gv, gvwClass: computeGvwClass(gv) };
+  };
+  const cls = String(d.vehicleClass ?? '');
+  const sub = String(d.vehicleSub ?? '');
+
+  // Current shape
+  if (VEHICLE_SUB_OPTIONS[cls]) {
+    const valid = VEHICLE_SUB_OPTIONS[cls].some((o) => o.value === sub) ? sub : '';
+    return make(cls, valid, g);
+  }
+
+  // Previous 3-step shape
+  if (cls === 'Commercial') {
+    if (sub === 'GCV') {
+      const t = String(d.gcvType ?? '');
+      if (t === GCV_3W) return make(VC_GCV, GCV_3W);
+      if (t === GCV_HEAVY) return make(VC_GCV, GCV_HEAVY, gvwFrom(v, g));
+      const fromText = subFromText(v);
+      return fromText && fromText.vehicleClass === VC_GCV ? make(VC_GCV, fromText.vehicleSub, gvwFrom(v, g)) : make(VC_GCV, '');
+    }
+    if (sub === 'PCV') {
+      const fromText = subFromText(v);
+      return fromText && fromText.vehicleClass === VC_COMMERCIAL ? make(VC_COMMERCIAL, fromText.vehicleSub) : make(VC_COMMERCIAL, '');
+    }
+    if (sub === 'Other') {
+      const fromText = subFromText(v);
+      if (fromText && (fromText.vehicleClass === VC_OTHER || fromText.vehicleSub === 'Commercial Tractor')) {
+        return make(fromText.vehicleClass, fromText.vehicleSub);
+      }
+      return make(VC_OTHER, '');
+    }
+  }
+
+  // Legacy combined strings
+  if (!v) return make('', '');
+  if (v.includes('Private')) {
+    if (v.includes('2 Wheeler') || /\b2W\b/.test(v)) return make(VC_PRIVATE, '2W');
+    if (v.includes('LMV')) return make(VC_PRIVATE, 'LMV');
+    return make(VC_PRIVATE, '');
+  }
+  const fromText = subFromText(v);
+  if (fromText) return make(fromText.vehicleClass, fromText.vehicleSub, gvwFrom(v, g));
+  if (v.includes('(PCV)') || v.includes('→ PCV')) return make(VC_COMMERCIAL, '');
+  if (v.includes('GCV')) return make(VC_GCV, '');
+  if (/MISC|Other/i.test(v)) return make(VC_OTHER, '');
+  if (v.includes('Commercial')) return make(VC_COMMERCIAL, '');
+  return make('', '');
+}
+
+// ---- Payments ----
+export const CREDIT_PAYMENT_MODES = ['credit', 'staff_salary', 'policy_api_ne_payment_levu', 'link_ready_rakhvi'];
+export const CHEQUE_PAYMENT_MODES = ['customer_cheque', 'cheque_torque_ac'];
+export const isCreditMode = (m: any) => CREDIT_PAYMENT_MODES.includes(String(m ?? '').toLowerCase());
+export const isChequeMode = (m: any) => CHEQUE_PAYMENT_MODES.includes(String(m ?? '').toLowerCase());
+
+/** Document category for the cheque photo (required for cheque payment modes). */
+export const CHEQUE_PHOTO_CATEGORY = 'CHEQUE_PHOTO';

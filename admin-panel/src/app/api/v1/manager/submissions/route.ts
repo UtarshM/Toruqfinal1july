@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
+import { notify } from '@/lib/notify'
+import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
 
 function formatToDateMonthYear(dateVal: any): string {
@@ -243,6 +245,16 @@ export async function GET(req: NextRequest) {
   }
 }
 
+// Payment modes where money is still due: need Due Date + Amount and manager approval
+const CREDIT_MODES = ['credit', 'staff_salary', 'policy_api_ne_payment_levu', 'link_ready_rakhvi']
+
+function parseDmy(v: any): Date | null {
+  const m = String(v || '').trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if (m) return new Date(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])))
+  const d = new Date(String(v || ''))
+  return isNaN(d.getTime()) ? null : d
+}
+
 export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req, 'leads.edit')
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -284,6 +296,43 @@ export async function POST(req: NextRequest) {
     // ACTION 1: APPROVE_DOCS (Documents Only)
     // ==========================================
     if (action === 'APPROVE' || action === 'APPROVE_DOCS') {
+      const fd = submission.formData || {}
+      const mode = String(fd.paymentMode || '')
+      if (CREDIT_MODES.includes(mode)) {
+        const amt = Number(fd.creditAmount)
+        const due = parseDmy(fd.creditDueDate)
+        if (!Number.isFinite(amt) || amt <= 0 || !due) {
+          return NextResponse.json({ error: 'Credit payment needs a Due Date and Amount before approval.' }, { status: 400 })
+        }
+        // Staff's Salary: create the employee's upaad (advance) once, deducted in the due-date month
+        if (mode === 'staff_salary' && !submission.upaadId) {
+          const staffId = String(fd.staffSalaryUserId || lead.assignedTo || '')
+          if (!staffId) return NextResponse.json({ error: "Staff's Salary needs the employee." }, { status: 400 })
+          await ensureHrFeatureTables()
+          const staff = await prisma.user.findUnique({ where: { id: staffId }, select: { fullName: true, email: true } })
+          const ym = due.toISOString().slice(0, 7)
+          const ins: any[] = await prisma.$queryRawUnsafe(
+            `INSERT INTO hr_advances (user_id, user_name, kind, amount, reason, status, months, emi_amount, start_month, approved_by, approved_at, remarks)
+             VALUES ($1, $2, 'advance', $3, $4, 'approved', 1, $3, $5, $6, NOW(), $7) RETURNING id::text`,
+            staffId,
+            staff?.fullName || staff?.email || 'Employee',
+            amt,
+            `Policy premium (Staff's Salary) – ${lead.clientName || ''} ${lead.vehicleNo || ''}`.trim(),
+            ym,
+            context.userId,
+            `Auto from policy submission; approved by ${managerName}`
+          )
+          submission.upaadId = ins[0]?.id
+          await notify({
+            userId: staffId,
+            title: '💸 Upaad added to your salary',
+            body: `₹${amt} for ${lead.clientName || 'policy'} will be deducted from your ${ym} salary.`,
+            type: 'info',
+            entityType: 'hr_advance',
+            entityId: ins[0]?.id,
+          }).catch(() => {})
+        }
+      }
       const isVisibleToSales = visibleToSalesPerson !== undefined ? (visibleToSalesPerson === true) : true
       const historyEntry = {
         action: 'DOCUMENTS_APPROVED',
@@ -344,6 +393,10 @@ export async function POST(req: NextRequest) {
     // ACTION 2: UPLOAD_ISSUED_POLICY
     // ==========================================
     if (action === 'UPLOAD_POLICY' || action === 'UPLOAD_ISSUED_POLICY' || action === 'ISSUE_POLICY') {
+      const fdMode = String(submission.formData?.paymentMode || '')
+      if (CREDIT_MODES.includes(fdMode) && !submission.documentsApprovedAt && submission.status !== 'Documents_Approved' && submission.status !== 'Policy_Issued') {
+        return NextResponse.json({ error: 'This policy has a credit payment. A manager must approve it before the policy is issued.' }, { status: 409 })
+      }
       // Mobile "Issue Policy" sends policy details without a PDF (uploaded later)
       if (action !== 'ISSUE_POLICY' && !issuedPolicyPdfUrl && !body.policyFileUrl) {
         return NextResponse.json({ error: 'Issued Policy PDF file URL is required' }, { status: 400 })

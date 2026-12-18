@@ -18,24 +18,41 @@ export const FUEL_TYPES = [
   'Electric',
 ] as const
 
-export const VEHICLE_CLASSES = ['Private Vehicle', 'Commercial'] as const
+export const VEHICLE_CLASSES = [
+  'Private Vehicle',
+  'Commercial Vehicle',
+  'GCV - Goods Carrying / Loading Vehicle',
+  'Other / MISC D',
+] as const
+
+export const VC_PRIVATE = 'Private Vehicle'
+export const VC_COMMERCIAL = 'Commercial Vehicle'
+export const VC_GCV = 'GCV - Goods Carrying / Loading Vehicle'
+export const VC_OTHER = 'Other / MISC D'
 
 export const VEHICLE_SUBS: Record<string, readonly string[]> = {
-  'Private Vehicle': ['2W', 'LMV'],
-  Commercial: ['PCV', 'GCV', 'Other'],
+  [VC_PRIVATE]: ['2W', 'LMV'],
+  [VC_COMMERCIAL]: ['3W', 'Taxi / Maxi', 'Bus (Passenger, Staff, School Bus)'],
+  [VC_GCV]: ['3W GCV - Loading Rixa', 'LGV / MGV / HGV', 'Commercial Tractor'],
+  [VC_OTHER]: ['Agriculture Tractor', 'Trailer', 'Other Vehicle'],
 }
 
-export const GCV_TYPES = ['3W GCV - Loading Rixa', 'LGV / MGV / HGV'] as const
 export const GCV_HEAVY = 'LGV / MGV / HGV'
 
-export const VEHICLE_TYPE_COMBINED = [
-  'Private Vehicle → 2W',
-  'Private Vehicle → LMV',
-  'Commercial → PCV',
-  'Commercial → GCV → 3W GCV - Loading Rixa',
-  'Commercial → GCV → LGV / MGV / HGV',
-  'Commercial → Other',
-] as const
+export const VEHICLE_TYPE_COMBINED: readonly string[] = VEHICLE_CLASSES.flatMap((c) =>
+  (VEHICLE_SUBS[c] || []).map((s) => `${c} → ${s}`),
+)
+
+/** Gujarat Permit is compulsory for Commercial Vehicle, or GCV with GVW above 3000 kg. */
+export function needsGujaratPermit(vehicleClass: unknown, gvw: unknown): boolean {
+  if (vehicleClass === VC_COMMERCIAL) return true
+  return vehicleClass === VC_GCV && Number(String(gvw ?? '').replace(/[^0-9.]/g, '')) > 3000
+}
+
+/** CF + National Permit expiry are shown for Commercial Vehicle or GCV. */
+export function needsCfAndNationalPermit(vehicleClass: unknown): boolean {
+  return vehicleClass === VC_COMMERCIAL || vehicleClass === VC_GCV
+}
 
 export function normalizePolicyType(value: unknown): string {
   const raw = String(value ?? '').trim()
@@ -65,59 +82,85 @@ export function gvwClassOf(gvw: unknown): GvwClassInfo | null {
 export interface VehicleSteps {
   vehicleClass: string
   vehicleSub: string
-  gcvType: string
   gvw: string
 }
 
 export function buildVehicleType(s: Partial<VehicleSteps>): string {
-  const parts: string[] = []
   if (!s.vehicleClass) return ''
-  parts.push(s.vehicleClass)
+  const parts: string[] = [s.vehicleClass]
   if (s.vehicleSub) {
     parts.push(s.vehicleSub)
-    if (s.vehicleSub === 'GCV' && s.gcvType) {
-      if (s.gcvType === GCV_HEAVY) {
-        const c = gvwClassOf(s.gvw)
-        parts.push(c ? `${c.cls} (GVW ${String(s.gvw).trim()} kg)` : GCV_HEAVY)
-      } else {
-        parts.push(s.gcvType)
-      }
+    if (s.vehicleSub === GCV_HEAVY) {
+      const c = gvwClassOf(s.gvw)
+      if (c) parts.push(`${c.cls} (GVW ${String(s.gvw).trim()} kg)`)
     }
   }
   return parts.join(' → ')
 }
 
-/** Derive dependent-select steps from a (possibly legacy) combined vehicleType string. */
-export function deriveVehicleSteps(vehicleType: unknown, gvw?: unknown): VehicleSteps {
+function gvwFrom(v: string, g: string): string {
+  if (g) return g
+  const m = v.match(/GVW\s*([0-9.]+)/i)
+  return m ? m[1] : ''
+}
+
+/**
+ * Derive the 2-step selects from stored form data. Accepts the current keys,
+ * the previous 3-step keys (vehicleClass 'Commercial' + vehicleSub PCV/GCV/Other + gcvType)
+ * and legacy combined vehicleType strings.
+ */
+export function deriveVehicleSteps(
+  vehicleType: unknown,
+  gvw?: unknown,
+  prev?: { vehicleClass?: unknown; vehicleSub?: unknown; gcvType?: unknown },
+): VehicleSteps {
   const v = String(vehicleType ?? '')
   const g = gvw !== undefined && gvw !== null ? String(gvw) : ''
-  const out: VehicleSteps = { vehicleClass: '', vehicleSub: '', gcvType: '', gvw: g }
-  if (!v.trim()) return out
+  const out: VehicleSteps = { vehicleClass: '', vehicleSub: '', gvw: g }
 
+  // Current keys
+  const pc = String(prev?.vehicleClass ?? '')
+  const ps = String(prev?.vehicleSub ?? '')
+  if ((VEHICLE_CLASSES as readonly string[]).includes(pc)) {
+    const sub = (VEHICLE_SUBS[pc] || []).includes(ps) ? ps : ''
+    return { vehicleClass: pc, vehicleSub: sub, gvw: sub === GCV_HEAVY ? gvwFrom(v, g) : '' }
+  }
+  // Previous 3-step keys
+  if (pc === 'Commercial') {
+    if (ps === 'PCV') return { ...deriveFromString(v, g, VC_COMMERCIAL), vehicleClass: VC_COMMERCIAL }
+    if (ps === 'GCV') {
+      const gt = String(prev?.gcvType ?? '')
+      if (gt === GCV_HEAVY) return { vehicleClass: VC_GCV, vehicleSub: GCV_HEAVY, gvw: gvwFrom(v, g) }
+      if (gt === '3W GCV - Loading Rixa') return { vehicleClass: VC_GCV, vehicleSub: gt, gvw: '' }
+      return { ...deriveFromString(v, g, VC_GCV), vehicleClass: VC_GCV }
+    }
+    if (ps === 'Other') return { ...deriveFromString(v, g, VC_OTHER), vehicleClass: VC_OTHER }
+  }
+  if (!v.trim()) return pc === 'Private Vehicle' ? { ...out, vehicleClass: VC_PRIVATE } : out
+  return deriveFromString(v, g)
+}
+
+function deriveFromString(v: string, g: string, hint?: string): VehicleSteps {
+  const out: VehicleSteps = { vehicleClass: '', vehicleSub: '', gvw: '' }
   if (/private/i.test(v)) {
-    out.vehicleClass = 'Private Vehicle'
+    out.vehicleClass = VC_PRIVATE
     if (/2\s*wheeler|\b2W\b/i.test(v)) out.vehicleSub = '2W'
     else if (/LMV/i.test(v)) out.vehicleSub = 'LMV'
     return out
   }
-  if (/\(PCV\)|→\s*PCV/i.test(v)) {
-    return { ...out, vehicleClass: 'Commercial', vehicleSub: 'PCV' }
-  }
-  if (/3W GCV/i.test(v)) {
-    return { ...out, vehicleClass: 'Commercial', vehicleSub: 'GCV', gcvType: '3W GCV - Loading Rixa' }
-  }
-  if (/LGV \/ MGV \/ HGV|\b(LGV|MGV|HGV)\b/i.test(v)) {
-    let gv = g
-    if (!gv) {
-      const m = v.match(/GVW\s*([0-9.]+)/i)
-      if (m) gv = m[1]
-    }
-    return { ...out, vehicleClass: 'Commercial', vehicleSub: 'GCV', gcvType: GCV_HEAVY, gvw: gv }
-  }
-  if (/MISC|Other|Tractor|Trailer/i.test(v)) {
-    return { ...out, vehicleClass: 'Commercial', vehicleSub: 'Other' }
-  }
-  if (/→\s*GCV/i.test(v)) return { ...out, vehicleClass: 'Commercial', vehicleSub: 'GCV' }
-  if (/commercial/i.test(v)) return { ...out, vehicleClass: 'Commercial' }
+  if (/3W GCV|Loading Rixa/i.test(v)) return { vehicleClass: VC_GCV, vehicleSub: '3W GCV - Loading Rixa', gvw: '' }
+  if (/LGV \/ MGV \/ HGV|\b(LGV|MGV|HGV)\b/i.test(v)) return { vehicleClass: VC_GCV, vehicleSub: GCV_HEAVY, gvw: gvwFrom(v, g) }
+  if (/Commercial Tractor/i.test(v)) return { vehicleClass: VC_GCV, vehicleSub: 'Commercial Tractor', gvw: '' }
+  if (/Agricultur/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Agriculture Tractor', gvw: '' }
+  if (/Trailer/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Trailer', gvw: '' }
+  if (/Other Vehicle/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Other Vehicle', gvw: '' }
+  if (/\bBus\b/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: 'Bus (Passenger, Staff, School Bus)', gvw: '' }
+  if (/Taxi|Maxi/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: 'Taxi / Maxi', gvw: '' }
+  if (/\(PCV\)\s*→?\s*3W|PCV.*\b3W\b|Commercial Vehicle\s*→\s*3W/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: '3W', gvw: '' }
+  if (/\(PCV\)|→\s*PCV|Commercial Vehicle/i.test(v)) return { ...out, vehicleClass: VC_COMMERCIAL }
+  if (/GCV/i.test(v)) return { ...out, vehicleClass: VC_GCV }
+  if (/MISC|Other|Tractor/i.test(v)) return { ...out, vehicleClass: VC_OTHER }
+  if (hint) return { ...out, vehicleClass: hint }
+  if (/commercial/i.test(v)) return { ...out, vehicleClass: VC_COMMERCIAL }
   return out
 }

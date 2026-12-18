@@ -5,30 +5,24 @@ import {
   FileText, UploadCloud, Upload, CheckCircle2, AlertCircle, Eye, Download,
   Send, Trash2, RefreshCw, X, Copy, Check, MessageSquare, Shield,
   Car, User, Phone, Calendar, ArrowRight, Sparkles, ExternalLink,
-  ShieldCheck, Wrench, Truck, CreditCard, Banknote, Layers, CheckSquare, Square
+  ShieldCheck, Wrench, Truck, CreditCard, Banknote
 } from 'lucide-react'
 import { fetchApi } from '@/lib/api'
 import { supabase } from '@/lib/supabase'
-import {
-  CONFIRMATION_TEMPLATES,
-  ALL_TEMPLATE_KEYS,
-  combineConfirmationMessages,
-  ConfirmationData,
-  TemplateKey
-} from '@/lib/confirmationTemplates'
 import {
   POLICY_TYPES,
   DEFAULT_POLICY_TYPE,
   FUEL_TYPES,
   VEHICLE_CLASSES,
   VEHICLE_SUBS,
-  GCV_TYPES,
   GCV_HEAVY,
   VEHICLE_TYPE_COMBINED,
   normalizePolicyType,
   gvwClassOf,
   buildVehicleType,
   deriveVehicleSteps,
+  needsGujaratPermit as needsGujaratPermitFor,
+  needsCfAndNationalPermit,
 } from '@/lib/policy-form-options'
 
 interface DocumentEntry {
@@ -61,7 +55,16 @@ export const REQUIRED_DOCUMENTS = [
   { key: 'NO_TOWING_SS', label: '9. No Towing Screenshot (If applicable)', desc: 'Screenshot of no towing cover notice' },
   { key: 'BODY_TYPE_SS', label: '10. Body Type Mismatch Screenshot (If applicable)', desc: 'Screenshot of body type notice' },
   { key: 'CHEQUE_SS', label: '11. Customer Cheque Screenshot (If applicable)', desc: 'Screenshot of cheque confirmation terms' },
+  { key: 'CHEQUE_PHOTO', label: 'Cheque Photo', desc: 'Photo of the cheque (required for Customer Cheque / Cheque to Torque)' },
 ]
+
+export const CHEQUE_PAYMENT_MODES = ['customer_cheque', 'cheque_torque_ac'] as const
+export const CREDIT_PAYMENT_MODES = ['credit', 'staff_salary', 'policy_api_ne_payment_levu', 'link_ready_rakhvi'] as const
+
+export const isCreditPaymentMode = (mode: unknown): boolean =>
+  (CREDIT_PAYMENT_MODES as readonly string[]).includes(String(mode ?? '').toLowerCase())
+export const isChequePaymentMode = (mode: unknown): boolean =>
+  (CHEQUE_PAYMENT_MODES as readonly string[]).includes(String(mode ?? '').toLowerCase())
 
 export const VEHICLE_TYPE_OPTIONS = VEHICLE_TYPE_COMBINED
 
@@ -69,9 +72,9 @@ export const PAYMENT_MODE_OPTIONS = [
   { label: '1. Cash', value: 'cash' },
   { label: '2. Online', value: 'online' },
   { label: '3. Customer Cheque (Deposit Amount & Cheque Deposit date)', value: 'customer_cheque' },
-  { label: '4. Credit (Due Date)', value: 'credit' },
+  { label: '4. Credit / Payment Baki', value: 'credit' },
   { label: '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)', value: 'other' },
-  { label: '6. Customer Cheque to be Deposited to Torque AC', value: 'cheque_torque_ac' },
+  { label: '6. Cheque to Torque', value: 'cheque_torque_ac' },
   { label: "7. Staff's Salary", value: 'staff_salary' },
   { label: '8. Policy api ne payment levu', value: 'policy_api_ne_payment_levu' },
   { label: '9. Link ready rakhvi', value: 'link_ready_rakhvi' },
@@ -79,6 +82,22 @@ export const PAYMENT_MODE_OPTIONS = [
 ] as const
 
 export const POLICY_TYPE_OPTIONS = POLICY_TYPES
+
+/** Payment mode label without the leading "N. " number. */
+export function paymentModeLabel(mode: unknown): string {
+  const opt = PAYMENT_MODE_OPTIONS.find(o => o.value === String(mode ?? '').toLowerCase())
+  return opt ? opt.label.replace(/^\d+\.\s*/, '') : String(mode ?? '')
+}
+
+function splitClientName(name: unknown): { first: string; rest: string } {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean)
+  return { first: parts[0] || '', rest: parts.slice(1).join(' ') }
+}
+
+function leadCityOf(l: any): string {
+  const cf = l?.customFields && typeof l.customFields === 'object' ? l.customFields : {}
+  return String(l?.city || cf.city || cf.City || cf.customerCity || '').trim()
+}
 
 export function formatToDateMonthYear(dateVal: any): string {
   if (!dateVal) return ''
@@ -156,7 +175,6 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     vehicleType: 'Private Vehicle → LMV',
     vehicleClass: 'Private Vehicle',
     vehicleSub: 'LMV',
-    gcvType: '',
     gvw: '',
     gvwClass: '',
     fuelType: '',
@@ -174,6 +192,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     expDate: lead?.expiryDate ? formatToDateMonthYear(lead.expiryDate) : '',
     mobileNo1: lead?.clientPhone || '',
     mobileNo2: '',
+    customerFirstName: splitClientName(lead?.clientName).first,
+    customerSurname: splitClientName(lead?.clientName).rest,
+    customerCity: leadCityOf(lead),
+    creditDueDate: '',
+    creditAmount: '',
+    staffSalaryUserId: '',
+    staffSalaryUserName: '',
+    otherPaymentDescription: '',
     ncbConfirmation: 'Yes',
     impDateMsgSS: 'Yes',
     hpDetails: 'As per RC',
@@ -197,136 +223,53 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     bodyTypeRc: '',
     bodyTypeActual: '',
     bankName: '',
-    chequeNo: '',
     chequeDepositDate: '',
     depositAmount: '10,000',
     discountRs: '',
     totalReturnAmount: '',
     dueAmount: '',
     insCompany: lead?.provider || '',
-    confirmationMsgs: {},
-    selectedCombinedKeys: ['imp_date', 'ncb'] as TemplateKey[]
   })
 
-  const [selectedMsgTemplate, setSelectedMsgTemplate] = useState<'combined' | TemplateKey>('combined')
+  // Full lead record (detail API includes assignee + expiryDate even if the list row didn't)
+  const [fullLead, setFullLead] = useState<any>(lead)
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
-  // Confirmation helpers
-  const getConfirmationData = (): ConfirmationData => {
-    return {
-      customerName: lead?.clientName || 'Customer Name',
-      vehicleNo: formData.regNo || lead?.vehicleNo || '',
-      policyType: formData.policyType || DEFAULT_POLICY_TYPE,
-      insCompany: formData.insCompany || lead?.provider || 'Insurance Company',
-      cfExpiryDate: formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
-      gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
-      nationalPermitExpiryDate: formData.nationalPermitExpiry || '',
-      pucExpiryDate: formData.pucExpiryDate || '',
-      pypCompany: formData.pypCompany || lead?.previousPolicyCompany || '',
-      bodyTypeRc: formData.bodyTypeRc || '',
-      bodyTypeActual: formData.bodyTypeActual || '',
-      bankName: formData.bankName || '',
-      chequeNo: formData.chequeNo || '',
-      chequeDepositDate: formData.chequeDepositDate || '',
-      depositAmount: formData.depositAmount || '10,000',
-      discountRs: formData.discountRs || '',
-      totalReturnAmount: formData.totalReturnAmount || '',
-      rsFromCustomer: formData.rsFromCustomer || formData.rate || '',
-      dueAmount: formData.dueAmount || formData.rsFromCustomer || formData.rate || '',
-      dueDate: formData.dueDate || ''
+  // Single combined customer message — each field once, customer full name
+  const buildCombinedMessage = (): string => {
+    const L = fullLead || lead
+    const fullName = [formData.customerFirstName, formData.customerSurname].map((x: string) => (x || '').trim()).filter(Boolean).join(' ')
+      || L?.clientName || ''
+    const lines: string[] = []
+    const add = (label: string, value: unknown) => {
+      const v = String(value ?? '').trim()
+      if (v) lines.push(`*${label}:* ${v}`)
     }
+    add('Customer Name', fullName)
+    add('City', formData.customerCity)
+    add('Vehicle No', formData.regNo || L?.vehicleNo)
+    add('Vehicle Category', formData.vehicleType)
+    add('Fuel Type', formData.fuelType)
+    add('Policy Type', formData.policyType || DEFAULT_POLICY_TYPE)
+    add('Insurance Company', formData.insCompany)
+    add('Policy Expiry Date', formatToDateMonthYear(formData.expDate))
+    if (needsCfAndNationalPermit(formData.vehicleClass)) add('CF Expiry Date', formData.cfExpiryDate)
+    if (needsGujaratPermitFor(formData.vehicleClass, formData.gvw)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry)
+    if (needsCfAndNationalPermit(formData.vehicleClass)) add('National Permit Expiry Date', formData.nationalPermitExpiry)
+    add('PUC Expiry Date', formData.pucExpiryDate)
+    if (formData.rate) add('Premium', `₹${formData.rate}`)
+    if (formData.rsFromCustomer) add('Payment Received', `₹${formData.rsFromCustomer}`)
+    add('Payment Mode', paymentModeLabel(formData.paymentMode))
+    if (isCreditPaymentMode(formData.paymentMode)) {
+      add('Credit Due Date', formData.creditDueDate)
+      if (formData.creditAmount) add('Credit Amount', `₹${formData.creditAmount}`)
+    }
+    return lines.join('\n')
   }
 
-  const getSelectedCombinedKeys = (): TemplateKey[] => {
-    return Array.isArray(formData.selectedCombinedKeys) ? formData.selectedCombinedKeys : ['imp_date', 'ncb']
-  }
-
-  const toggleCombinedKey = (key: TemplateKey) => {
-    const current = getSelectedCombinedKeys()
-    const next = current.includes(key)
-      ? current.filter((k) => k !== key)
-      : [...current, key]
-    const updatedMsgs = { ...(formData.confirmationMsgs || {}) }
-    delete updatedMsgs.combined
-    setFormData((prev: any) => ({
-      ...prev,
-      selectedCombinedKeys: next,
-      confirmationMsgs: updatedMsgs,
-    }))
-  }
-
-  const setAllCombinedKeys = (keys: TemplateKey[]) => {
-    const updatedMsgs = { ...(formData.confirmationMsgs || {}) }
-    delete updatedMsgs.combined
-    setFormData((prev: any) => ({
-      ...prev,
-      selectedCombinedKeys: keys,
-      confirmationMsgs: updatedMsgs,
-    }))
-  }
-
-  const getActiveMessageText = (templateKey: 'combined' | TemplateKey): string => {
-    if (templateKey === 'combined') {
-      const customCombined = formData.confirmationMsgs?.combined
-      if (customCombined !== undefined && customCombined !== '') {
-        return customCombined
-      }
-      return combineConfirmationMessages(
-        getSelectedCombinedKeys(),
-        getConfirmationData(),
-        formData.confirmationMsgs
-      )
-    }
-    const custom = formData.confirmationMsgs?.[templateKey]
-    if (custom !== undefined && custom !== '') {
-      return custom
-    }
-    if (templateKey === 'payment_baki' && formData.creditPaymentMsg) {
-      return formData.creditPaymentMsg
-    }
-    const def = CONFIRMATION_TEMPLATES.find(t => t.key === templateKey)
-    return def ? def.generate(getConfirmationData()) : ''
-  }
-
-  const handleMessageChange = (templateKey: 'combined' | TemplateKey, text: string) => {
-    const updatedMsgs = {
-      ...(formData.confirmationMsgs || {}),
-      [templateKey]: text
-    }
-    setFormData((prev: any) => ({
-      ...prev,
-      confirmationMsgs: updatedMsgs,
-      ...(templateKey === 'payment_baki' ? { creditPaymentMsg: text } : {})
-    }))
-  }
-
-  const handleResetMessage = (templateKey: 'combined' | TemplateKey) => {
-    if (templateKey === 'combined') {
-      const updatedMsgs = { ...(formData.confirmationMsgs || {}) }
-      delete updatedMsgs.combined
-      setFormData((prev: any) => ({
-        ...prev,
-        confirmationMsgs: updatedMsgs,
-      }))
-      return
-    }
-    const def = CONFIRMATION_TEMPLATES.find(t => t.key === templateKey)
-    const defaultText = def ? def.generate(getConfirmationData()) : ''
-    const updatedMsgs = {
-      ...(formData.confirmationMsgs || {}),
-      [templateKey]: defaultText
-    }
-    setFormData((prev: any) => ({
-      ...prev,
-      confirmationMsgs: updatedMsgs,
-      ...(templateKey === 'payment_baki' ? { creditPaymentMsg: defaultText } : {})
-    }))
-  }
-
-  const handleCopyMessage = (templateKey: 'combined' | TemplateKey) => {
-    const msg = getActiveMessageText(templateKey)
-    navigator.clipboard.writeText(msg)
+  const handleCopyMessage = () => {
+    navigator.clipboard.writeText(buildCombinedMessage())
     setMsgCopied(true)
     setTimeout(() => setMsgCopied(false), 2000)
   }
@@ -335,7 +278,25 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const loadSubmission = async () => {
     setLoading(true)
     try {
-      const res = await fetchApi(`/api/v1/leads/${leadId}/policy-submission`)
+      const [res, leadRes] = await Promise.all([
+        fetchApi(`/api/v1/leads/${leadId}/policy-submission`),
+        fetchApi(`/api/v1/leads/${leadId}`).catch(() => null),
+      ])
+      const L = { ...(lead || {}), ...(leadRes?.data || {}) }
+      setFullLead(L)
+      const nameParts = splitClientName(L?.clientName)
+      const leadExp = L?.expiryDate ? formatToDateMonthYear(L.expiryDate) : ''
+      const assigneeName = L?.assignee?.fullName || ''
+      // Prefill blanks from the lead (new submission or draft without these values)
+      setFormData((prev: any) => ({
+        ...prev,
+        expDate: prev.expDate || leadExp,
+        customerFirstName: prev.customerFirstName || nameParts.first,
+        customerSurname: prev.customerSurname || nameParts.rest,
+        customerCity: prev.customerCity || leadCityOf(L),
+        staffSalaryUserId: L?.assignedTo || prev.staffSalaryUserId || '',
+        staffSalaryUserName: assigneeName || prev.staffSalaryUserName || '',
+      }))
       if (res?.submission) {
         setSubmission(res.submission)
         if (res.submission.formData) {
@@ -345,10 +306,9 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             : (loadedHp.toUpperCase() === 'NO HP' || loadedHp.toLowerCase() === 'no hp' ? 'NO HP' : 'Other')
           setHpSelection(hpType)
           const fd = res.submission.formData
-          const steps = fd.vehicleClass
-            ? { vehicleClass: fd.vehicleClass, vehicleSub: fd.vehicleSub || '', gcvType: fd.gcvType || '', gvw: fd.gvw ? String(fd.gvw) : '' }
-            : deriveVehicleSteps(fd.vehicleType, fd.gvw)
-          const loadedVehicleType = fd.vehicleType || buildVehicleType(steps) || 'Private Vehicle → LMV'
+          const steps = deriveVehicleSteps(fd.vehicleType, fd.gvw, fd)
+          const loadedVehicleType = buildVehicleType(steps) || fd.vehicleType || 'Private Vehicle → LMV'
+          const isCredit = isCreditPaymentMode(fd.paymentMode)
           setFormData((prev: any) => ({
             ...prev,
             ...fd,
@@ -356,15 +316,23 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             vehicleType: loadedVehicleType,
             vehicleClass: steps.vehicleClass,
             vehicleSub: steps.vehicleSub,
-            gcvType: steps.gcvType,
             gvw: steps.gvw,
-            gvwClass: steps.gcvType === GCV_HEAVY ? (gvwClassOf(steps.gvw)?.cls || '') : '',
+            gvwClass: steps.vehicleSub === GCV_HEAVY ? (gvwClassOf(steps.gvw)?.cls || '') : '',
+            customerFirstName: fd.customerFirstName || nameParts.first,
+            customerSurname: fd.customerSurname || nameParts.rest,
+            customerCity: fd.customerCity || leadCityOf(L),
+            // Migrate older credit keys (dueDate / dueAmount) into creditDueDate / creditAmount
+            creditDueDate: formatToDateMonthYear(fd.creditDueDate || (isCredit ? fd.dueDate : '')) || '',
+            creditAmount: fd.creditAmount || (isCredit ? (fd.dueAmount || '') : ''),
+            otherPaymentDescription: fd.otherPaymentDescription || fd.paymentNote || '',
+            staffSalaryUserId: L?.assignedTo || fd.staffSalaryUserId || '',
+            staffSalaryUserName: assigneeName || fd.staffSalaryUserName || '',
             fuelType: fd.fuelType || '',
             policyCount: res.submission.formData.policyCount !== undefined ? Number(res.submission.formData.policyCount) : 1.0,
             hpDetails: loadedHp || 'As per RC',
             dueDate: formatToDateMonthYear(res.submission.formData.dueDate) || '',
             inspectionStatus: res.submission.formData.inspectionStatus === 'Not Required' ? 'Not Applicable' : (res.submission.formData.inspectionStatus || 'Not Applicable'),
-            expDate: formatToDateMonthYear(res.submission.formData.expDate || lead?.expiryDate),
+            expDate: formatToDateMonthYear(fd.expDate) || leadExp,
             regNo: res.submission.formData.regNo || lead?.vehicleNo || '',
             mobileNo1: res.submission.formData.mobileNo1 || lead?.clientPhone || '',
             cfExpiryDate: res.submission.formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
@@ -375,17 +343,12 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             bodyTypeRc: res.submission.formData.bodyTypeRc || '',
             bodyTypeActual: res.submission.formData.bodyTypeActual || '',
             bankName: res.submission.formData.bankName || '',
-            chequeNo: res.submission.formData.chequeNo || '',
             chequeDepositDate: res.submission.formData.chequeDepositDate || '',
             depositAmount: res.submission.formData.depositAmount || '10,000',
             discountRs: res.submission.formData.discountRs || '',
             totalReturnAmount: res.submission.formData.totalReturnAmount || '',
             dueAmount: res.submission.formData.dueAmount || '',
             insCompany: res.submission.formData.insCompany || lead?.provider || '',
-            confirmationMsgs: res.submission.formData.confirmationMsgs || {},
-            selectedCombinedKeys: Array.isArray(res.submission.formData.selectedCombinedKeys)
-              ? res.submission.formData.selectedCombinedKeys
-              : ['imp_date', 'ncb']
           }))
         }
       }
@@ -401,12 +364,43 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   }, [leadId])
 
   // Payload sent to the API — keeps legacy permit keys in sync for older readers/templates
-  const buildSavePayload = () => ({
-    ...formData,
-    gvwClass: formData.gcvType === GCV_HEAVY ? (gvwClassOf(formData.gvw)?.cls || '') : '',
-    gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
-    nationalPermitExpiryDate: formData.nationalPermitExpiry || '',
-  })
+  const buildSavePayload = () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { gcvType: _legacyGcvType, chequeNo: _legacyChequeNo, ...rest } = formData
+    const isCredit = isCreditPaymentMode(formData.paymentMode)
+    const isStaff = formData.paymentMode === 'staff_salary'
+    return {
+      ...rest,
+      vehicleType: buildVehicleType(formData) || formData.vehicleType,
+      gvw: formData.vehicleSub === GCV_HEAVY ? formData.gvw : '',
+      gvwClass: formData.vehicleSub === GCV_HEAVY ? (gvwClassOf(formData.gvw)?.cls || '') : '',
+      gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
+      nationalPermitExpiryDate: formData.nationalPermitExpiry || '',
+      creditDueDate: isCredit ? (formData.creditDueDate || '') : '',
+      creditAmount: isCredit ? (formData.creditAmount || '') : '',
+      // keep legacy readers (manager view / older apps) in sync
+      dueDate: isCredit ? (formData.creditDueDate || '') : (formData.dueDate || ''),
+      staffSalaryUserId: isStaff ? (formData.staffSalaryUserId || '') : '',
+      staffSalaryUserName: isStaff ? (formData.staffSalaryUserName || '') : '',
+      otherPaymentDescription: formData.paymentMode === 'other' ? (formData.otherPaymentDescription || '') : '',
+      combinedMessage: buildCombinedMessage(),
+    }
+  }
+
+  // Items that must be filled before sending to the manager (drafts are never blocked)
+  const getMissingForSubmit = (): string[] => {
+    const missing: string[] = []
+    if (formData.vehicleSub === GCV_HEAVY && !gvwClassOf(formData.gvw)) missing.push('GVW (kg) for LGV / MGV / HGV')
+    if (isCreditPaymentMode(formData.paymentMode)) {
+      if (!String(formData.creditDueDate || '').trim()) missing.push('Credit Due Date')
+      if (!String(formData.creditAmount || '').trim()) missing.push('Credit Amount (₹)')
+      if (formData.paymentMode === 'staff_salary' && !formData.staffSalaryUserId) missing.push('Employee (lead has no assigned salesperson)')
+    }
+    if (isChequePaymentMode(formData.paymentMode) && getCategoryDocs('CHEQUE_PHOTO').length === 0) {
+      missing.push('Cheque Photo (upload in Documents tab)')
+    }
+    return missing
+  }
 
   // Save Form Draft
   const handleSaveDraft = async () => {
@@ -546,8 +540,9 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       return
     }
 
-    if (formData.vehicleSub === 'GCV' && formData.gcvType === GCV_HEAVY && !gvwClassOf(formData.gvw)) {
-      alert('Please enter GVW (kg) for LGV / MGV / HGV before submitting.')
+    const missing = getMissingForSubmit()
+    if (missing.length > 0) {
+      alert(`Please complete these before sending to the Manager:\n\n• ${missing.join('\n• ')}`)
       return
     }
 
@@ -555,6 +550,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
     setSubmitting(true)
     try {
+      // Persist the latest form values before submitting
+      await fetchApi(`/api/v1/leads/${leadId}/policy-submission`, {
+        method: 'POST',
+        body: JSON.stringify({ formData: buildSavePayload() })
+      })
       const res = await fetchApi(`/api/v1/leads/${leadId}/policy-submission/submit`, {
         method: 'POST'
       })
@@ -577,67 +577,64 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       formData.ncbConfirmation?.toLowerCase() === 'without ncb' ||
       formData.ncb?.toLowerCase() === 'without ncb' ||
       formData.ncb?.toLowerCase() === 'no'
+    const L = fullLead || lead
+    const isCredit = isCreditPaymentMode(formData.paymentMode)
+    const customerName = [formData.customerFirstName, formData.customerSurname].map((x: string) => (x || '').trim()).filter(Boolean).join(' ') || L?.clientName || ''
 
-    if (isWithoutNcb) {
-      return `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}
-*Vehicle Type:* ${formData.vehicleType || ''}
-*Fuel Type:* ${formData.fuelType || ''}
-${formData.vehicleClass === 'Commercial' ? `*CF Expiry Date:* ${formData.cfExpiryDate || ''}
-*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}
-*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}
-` : ''}*PUC Expiry Date:* ${formData.pucExpiryDate || ''}
-*Customer Type:* ${formData.customerType || 'Existing'}
-*Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}
-*Policy Count:* ${formData.policyCount ?? 1.0}
-*Reg No:* ${formData.regNo || lead?.vehicleNo || ''}
-*Rate:* ${formData.rate || ''}
-*Rate Confirmation SS:* ${formData.rateConfirmationSS || 'YES'}
-*Rs From Customer:* ${formData.rsFromCustomer || ''}
-*Description:* ${formData.description || ''}
-*Other Works:* ${formData.otherWorks || ''}
-*Payment mode*:- ${formData.paymentMode || 'cash'}
-*NCB:* ${formData.ncb || 'without ncb'}
-*Exp Date:* ${formatToDateMonthYear(formData.expDate)}
-*Mobile No. 1:* ${formData.mobileNo1 || lead?.clientPhone || ''}
-*Mobile No. 2:* ${formData.mobileNo2 || ''}
-*NCB Confirmation:* ${formData.ncbConfirmation || 'No'}`
+    const lines: string[] = [
+      `*Customer Name:* ${customerName}`,
+      `*City:* ${formData.customerCity || ''}`,
+      `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}`,
+      `*Vehicle Category:* ${formData.vehicleType || ''}`,
+      `*Fuel Type:* ${formData.fuelType || ''}`,
+    ]
+    if (needsCfAndNationalPermit(formData.vehicleClass)) lines.push(`*CF Expiry Date:* ${formData.cfExpiryDate || ''}`)
+    if (needsGujaratPermitFor(formData.vehicleClass, formData.gvw)) lines.push(`*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}`)
+    if (needsCfAndNationalPermit(formData.vehicleClass)) lines.push(`*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}`)
+    lines.push(
+      `*PUC Expiry Date:* ${formData.pucExpiryDate || ''}`,
+      `*Customer Type:* ${formData.customerType || 'Existing'}`,
+      `*Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}`,
+      `*Policy Count:* ${formData.policyCount ?? 1.0}`,
+      `*Reg No:* ${formData.regNo || L?.vehicleNo || ''}`,
+      `*Rate:* ${formData.rate || ''}`,
+      `*Rate Confirmation SS:* ${formData.rateConfirmationSS || 'YES'}`,
+      `*Payment Received (₹):* ${formData.rsFromCustomer || ''}`,
+      `*Description:* ${formData.description || ''}`,
+      `*Other Works:* ${formData.otherWorks || ''}`,
+      `*Payment mode*:- ${paymentModeLabel(formData.paymentMode || 'cash')}`,
+    )
+    if (isCredit) {
+      lines.push(`*Credit Due Date:* ${formData.creditDueDate || ''}`, `*Credit Amount (₹):* ${formData.creditAmount || ''}`)
     }
-
-
-    return `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}
-*Vehicle Type:* ${formData.vehicleType || ''}
-*Fuel Type:* ${formData.fuelType || ''}
-${formData.vehicleClass === 'Commercial' ? `*CF Expiry Date:* ${formData.cfExpiryDate || ''}
-*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}
-*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}
-` : ''}*PUC Expiry Date:* ${formData.pucExpiryDate || ''}
-*Customer Type:* ${formData.customerType || 'Existing'}
-*Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}
-*Policy Count:* ${formData.policyCount ?? 1.0}
-*Reg No:* ${formData.regNo || lead?.vehicleNo || ''}
-*Rate:* ${formData.rate || ''}
-*Rate Confirmation SS:* ${formData.rateConfirmationSS || 'YES'}
-*Rs From Customer:* ${formData.rsFromCustomer || ''}
-*Description:* ${formData.description || ''}
-*Other Works:* ${formData.otherWorks || ''}
-*Payment mode*:- ${formData.paymentMode || 'cash'}
-*NCB:* ${formData.ncb || 'with ncb'}
-*Exp Date:* ${formatToDateMonthYear(formData.expDate)}
-*Mobile No. 1:* ${formData.mobileNo1 || lead?.clientPhone || ''}
-*Mobile No. 2:* ${formData.mobileNo2 || ''}
-*NCB Confirmation:* ${formData.ncbConfirmation || 'Yes'}
-*Imp Date msg SS:* ${formData.impDateMsgSS || 'Yes'}
-*HP Details*:- ${formData.hpDetails || 'As per RC'}
-*Vehicle Photo:* ${formData.vehiclePhoto || 'n.a.'}
-*Body Type Matched:* ${formData.bodyTypeMatched || 'n.a.'}
-*Google Form Submitted:* ${formData.googleFormSubmitted || 'YES'}
-
-*No-Jack Cover Confirmation SS:* ${formData.noJackCoverConfirmationSS || 'N.A.'}
-*IDV Break up:* ${formData.idvBreakup || ''}
-*New name:* ${formData.newName || ''}
-*Inspection status:* ${formData.inspectionStatus || 'Not Applicable'}
-${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due Date:* ${formData.dueDate}\n` : ''}*Mparivahan RC / RC Status:* ${formData.mparivahanRcStatus || ''}
-*Amount and Due Date confirmation msg SS:* ${formData.amountDueDateMsgSS || (formData.paymentMode?.toLowerCase() === 'credit' ? 'Uploaded' : 'N.A.')}`
+    if (formData.paymentMode === 'staff_salary') lines.push(`*Upaad Employee:* ${formData.staffSalaryUserName || ''}`)
+    if (formData.paymentMode === 'other') lines.push(`*Payment Description:* ${formData.otherPaymentDescription || ''}`)
+    lines.push(
+      `*NCB:* ${formData.ncb || (isWithoutNcb ? 'without ncb' : 'with ncb')}`,
+      `*Policy Expiry Date:* ${formatToDateMonthYear(formData.expDate)}`,
+      `*Mobile No. 1:* ${formData.mobileNo1 || L?.clientPhone || ''}`,
+      `*Mobile No. 2:* ${formData.mobileNo2 || ''}`,
+    )
+    if (isWithoutNcb) {
+      lines.push(`*NCB Confirmation:* ${formData.ncbConfirmation || 'No'}`)
+      return lines.join('\n')
+    }
+    lines.push(
+      `*NCB Confirmation:* ${formData.ncbConfirmation || 'Yes'}`,
+      `*Imp Date msg SS:* ${formData.impDateMsgSS || 'Yes'}`,
+      `*HP Details*:- ${formData.hpDetails || 'As per RC'}`,
+      `*Vehicle Photo:* ${formData.vehiclePhoto || 'n.a.'}`,
+      `*Body Type Matched:* ${formData.bodyTypeMatched || 'n.a.'}`,
+      `*Google Form Submitted:* ${formData.googleFormSubmitted || 'YES'}`,
+      '',
+      `*No-Jack Cover Confirmation SS:* ${formData.noJackCoverConfirmationSS || 'N.A.'}`,
+      `*IDV Break up:* ${formData.idvBreakup || ''}`,
+      `*New name:* ${formData.newName || ''}`,
+      `*Inspection status:* ${formData.inspectionStatus || 'Not Applicable'}`,
+      `*Mparivahan RC / RC Status:* ${formData.mparivahanRcStatus || ''}`,
+      `*Amount and Due Date confirmation msg SS:* ${formData.amountDueDateMsgSS || (isCredit ? 'Uploaded' : 'N.A.')}`,
+    )
+    return lines.join('\n')
   }
 
   const handleCopyText = () => {
@@ -659,7 +656,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
   const updateVehicleSteps = (patch: Record<string, string>) => {
     setFormData((prev: Record<string, string>) => {
       const next = { ...prev, ...patch }
-      const info = next.gcvType === GCV_HEAVY ? gvwClassOf(next.gvw) : null
+      const info = next.vehicleSub === GCV_HEAVY ? gvwClassOf(next.gvw) : null
       return {
         ...next,
         gvwClass: info?.cls || '',
@@ -667,10 +664,12 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
       }
     })
   }
-  const gvwInfo = formData.gcvType === GCV_HEAVY ? gvwClassOf(formData.gvw) : null
-  const needsGujaratPermit =
-    formData.vehicleSub === 'PCV' ||
-    (formData.vehicleSub === 'GCV' && Number(formData.gvw) > 3000)
+  const gvwInfo = formData.vehicleSub === GCV_HEAVY ? gvwClassOf(formData.gvw) : null
+  const needsGujaratPermit = needsGujaratPermitFor(formData.vehicleClass, formData.gvw)
+  const showCfAndNationalPermit = needsCfAndNationalPermit(formData.vehicleClass)
+  const isCreditMode = isCreditPaymentMode(formData.paymentMode)
+  const isChequeMode = isChequePaymentMode(formData.paymentMode)
+  const inputCls = 'w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500'
 
   const renderDateField = (label: string, key: string) => (
     <div>
@@ -865,7 +864,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">Vehicle Category *</label>
                     <select
                       value={formData.vehicleClass || ''}
-                      onChange={e => updateVehicleSteps({ vehicleClass: e.target.value, vehicleSub: '', gcvType: '', gvw: '' })}
+                      onChange={e => updateVehicleSteps({ vehicleClass: e.target.value, vehicleSub: '', gvw: '' })}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       <option value="">Select category...</option>
@@ -876,28 +875,16 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                     {formData.vehicleClass && (
                       <select
                         value={formData.vehicleSub || ''}
-                        onChange={e => updateVehicleSteps({ vehicleSub: e.target.value, gcvType: '', gvw: '' })}
+                        onChange={e => updateVehicleSteps({ vehicleSub: e.target.value, gvw: '' })}
                         className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                       >
-                        <option value="">Select {formData.vehicleClass === 'Commercial' ? 'commercial type' : 'vehicle type'}...</option>
+                        <option value="">Select vehicle type...</option>
                         {(VEHICLE_SUBS[formData.vehicleClass] || []).map((vs) => (
                           <option key={vs} value={vs}>{vs}</option>
                         ))}
                       </select>
                     )}
-                    {formData.vehicleSub === 'GCV' && (
-                      <select
-                        value={formData.gcvType || ''}
-                        onChange={e => updateVehicleSteps({ gcvType: e.target.value, gvw: '' })}
-                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="">Select GCV type...</option>
-                        {GCV_TYPES.map((gt) => (
-                          <option key={gt} value={gt}>{gt}</option>
-                        ))}
-                      </select>
-                    )}
-                    {formData.vehicleSub === 'GCV' && formData.gcvType === GCV_HEAVY && (
+                    {formData.vehicleSub === GCV_HEAVY && (
                       <div className="mt-2 space-y-1.5">
                         <input
                           type="number"
@@ -1006,7 +993,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Expiry Date (Date Month Year - DD/MM/YYYY) *</label>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Policy Expiry Date (DD/MM/YYYY) *</label>
                     <div className="relative flex items-center">
                       <input
                         type="text"
@@ -1030,9 +1017,9 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                     </div>
                   </div>
 
-                  {formData.vehicleClass === 'Commercial' && renderDateField('CF Expiry Date', 'cfExpiryDate')}
-                  {formData.vehicleClass === 'Commercial' && renderDateField('Gujarat Permit Expiry Date', 'gujaratPermitExpiry')}
-                  {formData.vehicleClass === 'Commercial' && renderDateField('National Permit Expiry Date', 'nationalPermitExpiry')}
+                  {showCfAndNationalPermit && renderDateField('CF Expiry Date', 'cfExpiryDate')}
+                  {needsGujaratPermit && renderDateField('Gujarat Permit Expiry Date', 'gujaratPermitExpiry')}
+                  {showCfAndNationalPermit && renderDateField('National Permit Expiry Date', 'nationalPermitExpiry')}
                   {renderDateField('PUC Expiry Date', 'pucExpiryDate')}
 
                   <div>
@@ -1054,26 +1041,61 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                     </select>
                   </div>
 
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Mobile No. 1 *</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 98792 77112"
-                      value={formData.mobileNo1}
-                      onChange={e => setFormData({ ...formData, mobileNo1: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Mobile No. 2</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 97222 06434"
-                      value={formData.mobileNo2}
-                      onChange={e => setFormData({ ...formData, mobileNo2: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                  <div className="sm:col-span-2 md:col-span-3 space-y-3">
+                    <div className="grid grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Mobile No. 1 *</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 98792 77112"
+                          value={formData.mobileNo1}
+                          onChange={e => setFormData({ ...formData, mobileNo1: e.target.value })}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Mobile No. 2</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 97222 06434"
+                          value={formData.mobileNo2}
+                          onChange={e => setFormData({ ...formData, mobileNo2: e.target.value })}
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-3.5">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Name</label>
+                        <input
+                          type="text"
+                          placeholder="First name"
+                          value={formData.customerFirstName || ''}
+                          onChange={e => setFormData({ ...formData, customerFirstName: e.target.value })}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Surname</label>
+                        <input
+                          type="text"
+                          placeholder="Surname"
+                          value={formData.customerSurname || ''}
+                          onChange={e => setFormData({ ...formData, customerSurname: e.target.value })}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">City</label>
+                        <input
+                          type="text"
+                          placeholder="City"
+                          value={formData.customerCity || ''}
+                          onChange={e => setFormData({ ...formData, customerCity: e.target.value })}
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <div>
@@ -1149,7 +1171,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Rs From Customer *</label>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Payment Received (₹) *</label>
                     <input
                       type="text"
                       placeholder="e.g. 7000"
@@ -1170,69 +1192,88 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                         <option key={pm.value} value={pm.value}>{pm.label}</option>
                       ))}
                     </select>
-                    {(formData.paymentMode === 'customer_cheque' || formData.paymentMode === 'cheque_torque_ac') && (
-                      <div className="mt-2 grid grid-cols-2 gap-2 bg-blue-50 p-2.5 rounded-xl border border-blue-200">
-                        <input
-                          type="number"
-                          placeholder="Deposit Amount (₹) *"
-                          value={formData.chequeDepositAmount || ''}
-                          onChange={e => setFormData({ ...formData, chequeDepositAmount: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
-                        />
-                        <input
-                          type="date"
-                          value={formData.chequeDepositDate || ''}
-                          onChange={e => setFormData({ ...formData, chequeDepositDate: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
-                        />
+                    {isChequeMode && (
+                      <div className="mt-2 space-y-2 bg-blue-50 p-2.5 rounded-xl border border-blue-200">
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="number"
+                            placeholder="Deposit Amount (₹) *"
+                            value={formData.chequeDepositAmount || ''}
+                            onChange={e => setFormData({ ...formData, chequeDepositAmount: e.target.value })}
+                            className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                          />
+                          <input
+                            type="date"
+                            value={formData.chequeDepositDate || ''}
+                            onChange={e => setFormData({ ...formData, chequeDepositDate: e.target.value })}
+                            className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                          />
+                        </div>
+                        <p className={`text-[10px] font-bold ${getCategoryDocs('CHEQUE_PHOTO').length > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {getCategoryDocs('CHEQUE_PHOTO').length > 0
+                            ? 'Cheque Photo uploaded'
+                            : 'Cheque Photo required — upload it in the Documents tab'}
+                        </p>
                       </div>
                     )}
                     {formData.paymentMode === 'other' && (
-                      <input
-                        type="text"
-                        placeholder="Other / Cashback Jama hoy / hisab details..."
-                        value={formData.paymentNote || ''}
-                        onChange={e => setFormData({ ...formData, paymentNote: e.target.value })}
-                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
+                      <div className="mt-2">
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Description</label>
+                        <textarea
+                          rows={3}
+                          placeholder="Cashback jama hoy / bijo koi hisab hoy etc..."
+                          value={formData.otherPaymentDescription || ''}
+                          onChange={e => setFormData({ ...formData, otherPaymentDescription: e.target.value })}
+                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
                     )}
                   </div>
                 </div>
 
-                {/* Credit Payment Fields (Due Date & Confirmation SS Upload) */}
-                {formData.paymentMode?.toLowerCase() === 'credit' && (
+                {/* Credit-type Payment Fields (Due Date + Amount, manager approval) */}
+                {isCreditMode && (
                   <div className="bg-purple-50/80 border border-purple-200 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-black text-purple-900 uppercase tracking-wide">
-                      <Calendar size={15} className="text-purple-600" />
-                      Credit Payment Details
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-black text-purple-900 uppercase tracking-wide">
+                        <Calendar size={15} className="text-purple-600" />
+                        Credit Payment Details
+                      </div>
+                      <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5 flex items-center gap-1">
+                        <AlertCircle size={11} /> Needs manager approval before the policy is issued
+                      </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Due Date Calendar Picker */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+                      {renderDateField('Due Date *', 'creditDueDate')}
                       <div>
-                        <label className="text-[11px] font-bold text-slate-700 block mb-1">Due date (Date Month Year - DD/MM/YYYY) *</label>
-                        <div className="relative flex items-center">
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Credit Amount (₹) *</label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 48000"
+                          value={formData.creditAmount || ''}
+                          onChange={e => setFormData({ ...formData, creditAmount: e.target.value })}
+                          className={inputCls}
+                        />
+                      </div>
+                      {formData.paymentMode === 'staff_salary' && (
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Employee</label>
                           <input
                             type="text"
-                            placeholder="DD/MM/YYYY"
-                            value={formData.dueDate || ''}
-                            onChange={e => setFormData({ ...formData, dueDate: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500 pr-10"
-                          />
-                          <input
-                            type="date"
-                            title="Pick Due Date"
-                            className="absolute right-2 w-6 h-6 opacity-40 hover:opacity-100 cursor-pointer bg-transparent border-none text-transparent"
-                            onChange={e => {
-                              const val = e.target.value
-                              if (val) {
-                                const [y, m, d] = val.split('-')
-                                setFormData({ ...formData, dueDate: `${d}/${m}/${y}` })
-                              }
-                            }}
+                            readOnly
+                            value={formData.staffSalaryUserName || (fullLead?.assignee?.fullName ?? '') || 'No salesperson assigned'}
+                            className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 cursor-not-allowed"
                           />
                         </div>
-                      </div>
-
+                      )}
+                    </div>
+                    {formData.paymentMode === 'staff_salary' && (
+                      <p className="text-[11px] font-bold text-purple-800">
+                        Added as the employee&apos;s upaad after manager approval and deducted from salary in the due-date month.
+                      </p>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       {/* Upload Amount & Due Date Confirmation Screenshot */}
                       <div>
                         <label className="text-[11px] font-bold text-slate-700 block mb-1">
@@ -1281,7 +1322,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                   </div>
                 )}
 
-                {/* Customer Approval WhatsApp Messages (7 Templates with dynamic variables, editable preview, Copy & WhatsApp) */}
+                {/* Customer Confirmation WhatsApp Message (single combined message) */}
                 <div className="bg-white border border-purple-200 rounded-xl p-4 space-y-3 mt-3 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 pb-2.5">
                     <div className="flex items-center gap-2">
@@ -1289,363 +1330,33 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                         <MessageSquare size={16} />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-purple-950">Customer Approval WhatsApp Messages</h4>
-                        <p className="text-[11px] text-purple-600 font-medium">ગ્રાહક કન્ફર્મેશન મેસેજ ટેમ્પલેટ્સ</p>
+                        <h4 className="text-xs font-bold text-purple-950">Customer Confirmation Message</h4>
+                        <p className="text-[11px] text-purple-600 font-medium">All details in one WhatsApp message</p>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Horizontal Template Selector Tabs */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMsgTemplate('combined')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
-                        selectedMsgTemplate === 'combined'
-                          ? 'bg-purple-600 text-white shadow-sm'
-                          : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-100'
-                      }`}
-                    >
-                      <Layers size={13} />
-                      <span>All Combined ({getSelectedCombinedKeys().length})</span>
-                    </button>
-                    {CONFIRMATION_TEMPLATES.map((tmpl) => {
-                      const isActive = selectedMsgTemplate === tmpl.key
-                      return (
-                        <button
-                          key={tmpl.key}
-                          type="button"
-                          onClick={() => setSelectedMsgTemplate(tmpl.key)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
-                            isActive
-                              ? 'bg-purple-600 text-white shadow-sm'
-                              : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-100'
-                          }`}
-                        >
-                          <span>{tmpl.title}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  {/* Active Template Meta & Action Buttons */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-purple-50/60 border border-purple-100 rounded-lg p-2.5">
-                    <div>
-                      <div className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
-                        <span>
-                          {selectedMsgTemplate === 'combined'
-                            ? 'Combined Approval Message (1 WhatsApp)'
-                            : CONFIRMATION_TEMPLATES.find(t => t.key === selectedMsgTemplate)?.title}
-                        </span>
-                        <span className="text-[11px] font-medium text-purple-600">
-                          {selectedMsgTemplate === 'combined'
-                            ? `(${getSelectedCombinedKeys().length} selected • બધી મંજૂરી એક જ મેસેજમાં)`
-                            : `(${CONFIRMATION_TEMPLATES.find(t => t.key === selectedMsgTemplate)?.gujaratiTitle})`}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        {selectedMsgTemplate === 'combined'
-                          ? 'Select all applicable approvals below and send them together in one WhatsApp message.'
-                          : CONFIRMATION_TEMPLATES.find(t => t.key === selectedMsgTemplate)?.desc}
-                      </p>
-                    </div>
-
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => handleCopyMessage(selectedMsgTemplate)}
+                        onClick={handleCopyMessage}
                         className="px-2.5 py-1.5 bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                       >
                         {msgCopied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                        {msgCopied ? 'Copied!' : 'Copy Message'}
+                        {msgCopied ? 'Copied!' : 'Copy'}
                       </button>
                       <a
-                        href={`https://wa.me/${(formData.mobileNo1 || lead?.clientPhone || '').replace(/\D/g, '')}?text=${encodeURIComponent(getActiveMessageText(selectedMsgTemplate))}`}
+                        href={`https://wa.me/${(formData.mobileNo1 || lead?.clientPhone || '').replace(/\D/g, '')}?text=${encodeURIComponent(buildCombinedMessage())}`}
                         target="_blank"
                         rel="noreferrer"
                         className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                       >
                         <MessageSquare size={13} />
-                        Send on WhatsApp
+                        Share on WhatsApp
                       </a>
                     </div>
                   </div>
-
-                  {/* Multi-select Approval Checklist when Combined is active */}
-                  {selectedMsgTemplate === 'combined' && (
-                    <div className="bg-purple-50/50 border border-purple-200 rounded-lg p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-purple-900 uppercase tracking-wider">
-                          Select Approvals to Combine:
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setAllCombinedKeys(ALL_TEMPLATE_KEYS)}
-                            className="px-2 py-0.5 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded text-[11px] font-bold cursor-pointer"
-                          >
-                            Select All (7)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAllCombinedKeys([])}
-                            className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-[11px] font-bold cursor-pointer"
-                          >
-                            Clear
-                          </button>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {CONFIRMATION_TEMPLATES.map((tmpl) => {
-                          const checked = getSelectedCombinedKeys().includes(tmpl.key)
-                          return (
-                            <button
-                              key={tmpl.key}
-                              type="button"
-                              onClick={() => toggleCombinedKey(tmpl.key)}
-                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-                                checked
-                                  ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                                  : 'bg-white text-purple-800 border-purple-200 hover:bg-purple-50'
-                              }`}
-                            >
-                              {checked ? <CheckSquare size={13} /> : <Square size={13} />}
-                              <span>{tmpl.title}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Quick Variable Inputs for Active Template */}
-                  {selectedMsgTemplate === 'imp_date' && (
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-3 space-y-2.5">
-                      <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                        Variables for IMP Date Confirmation:
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Passing (CF) Expiry</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/YYYY"
-                            value={formData.cfExpiryDate}
-                            onChange={e => setFormData({ ...formData, cfExpiryDate: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">PUC Expiry</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/YYYY"
-                            value={formData.pucExpiryDate}
-                            onChange={e => setFormData({ ...formData, pucExpiryDate: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Gujarat Permit Expiry</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/YYYY (Optional)"
-                            value={formData.gujaratPermitExpiry}
-                            onChange={e => setFormData({ ...formData, gujaratPermitExpiry: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">National Permit Expiry</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/YYYY (Optional)"
-                            value={formData.nationalPermitExpiry}
-                            onChange={e => setFormData({ ...formData, nationalPermitExpiry: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="text-[11px] font-medium text-slate-600 block mb-1">Insurance Company</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Universal Sompo / Chola / Digit"
-                          value={formData.insCompany}
-                          onChange={e => setFormData({ ...formData, insCompany: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedMsgTemplate === 'ncb' && (
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-3 space-y-2">
-                      <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                        Variables for NCB Confirmation:
-                      </div>
-                      <div>
-                        <label className="text-[11px] font-medium text-slate-600 block mb-1">Previous Year Insurer (PYP Company)</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. HDFC ERGO / ICICI Lombard / Digit"
-                          value={formData.pypCompany}
-                          onChange={e => setFormData({ ...formData, pypCompany: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedMsgTemplate === 'body_type' && (
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-3 space-y-2">
-                      <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                        Variables for Body Type Mismatch:
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Body Type as per RC</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Open Tipper"
-                            value={formData.bodyTypeRc}
-                            onChange={e => setFormData({ ...formData, bodyTypeRc: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Actual Vehicle Body Type</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Closed Box / Container"
-                            value={formData.bodyTypeActual}
-                            onChange={e => setFormData({ ...formData, bodyTypeActual: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedMsgTemplate === 'cheque' && (
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-3 space-y-2">
-                      <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                        Variables for Customer Cheque:
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Bank Name</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. HDFC / SBI / ICICI Bank"
-                            value={formData.bankName}
-                            onChange={e => setFormData({ ...formData, bankName: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Cheque Number</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. 123456"
-                            value={formData.chequeNo}
-                            onChange={e => setFormData({ ...formData, chequeNo: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Deposit Date</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/YYYY"
-                            value={formData.chequeDepositDate}
-                            onChange={e => setFormData({ ...formData, chequeDepositDate: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Deposit Amount (₹)</label>
-                          <input
-                            type="text"
-                            placeholder="10,000"
-                            value={formData.depositAmount}
-                            onChange={e => setFormData({ ...formData, depositAmount: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Cashback / Discount (₹)</label>
-                          <input
-                            type="text"
-                            placeholder="0"
-                            value={formData.discountRs}
-                            onChange={e => setFormData({ ...formData, discountRs: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedMsgTemplate === 'payment_baki' && (
-                    <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-3 space-y-2">
-                      <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                        Variables for Payment Baki:
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Total Rs From Customer</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. 48000"
-                            value={formData.rsFromCustomer}
-                            onChange={e => setFormData({ ...formData, rsFromCustomer: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Due Amount (₹)</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. 48000"
-                            value={formData.dueAmount}
-                            onChange={e => setFormData({ ...formData, dueAmount: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-medium text-slate-600 block mb-1">Due Date</label>
-                          <input
-                            type="text"
-                            placeholder="DD/MM/YYYY"
-                            value={formData.dueDate}
-                            onChange={e => setFormData({ ...formData, dueDate: e.target.value })}
-                            className="w-full bg-white border border-slate-200 rounded-md px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Editable Text Area for Live Message Preview & Customization */}
-                  <textarea
-                    rows={7}
-                    value={getActiveMessageText(selectedMsgTemplate)}
-                    onChange={e => handleMessageChange(selectedMsgTemplate, e.target.value)}
-                    className="w-full bg-slate-50/70 border border-purple-100 rounded-lg p-3 text-xs text-slate-800 font-medium outline-none focus:ring-2 focus:ring-purple-500 leading-relaxed font-sans"
-                    placeholder="Live editable confirmation message..."
-                  />
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-500">
-                    <span>* You can edit any details directly above. Changes are auto-saved.</span>
-                    <button
-                      type="button"
-                      onClick={() => handleResetMessage(selectedMsgTemplate)}
-                      className="text-purple-600 hover:text-purple-800 font-bold hover:underline cursor-pointer"
-                    >
-                      Reset to Template
-                    </button>
-                  </div>
+                  <pre className="w-full bg-slate-50/70 border border-purple-100 rounded-lg p-3 text-xs text-slate-800 font-medium leading-relaxed font-sans whitespace-pre-wrap">
+                    {buildCombinedMessage()}
+                  </pre>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
@@ -1878,7 +1589,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {REQUIRED_DOCUMENTS.map((reqDoc, idx) => {
+                {REQUIRED_DOCUMENTS.filter(d => d.key !== 'CHEQUE_PHOTO' || isChequeMode || getCategoryDocs('CHEQUE_PHOTO').length > 0).map((reqDoc) => {
                   const attachedFiles = getCategoryDocs(reqDoc.key)
                   const isUploading = uploadingCategory === reqDoc.key
 
@@ -1895,6 +1606,7 @@ ${formData.paymentMode?.toLowerCase() === 'credit' && formData.dueDate ? `*Due D
                         <div className="flex items-center justify-between gap-2">
                           <h5 className="text-xs font-black text-slate-900 truncate">
                             {reqDoc.label}
+                            {reqDoc.key === 'CHEQUE_PHOTO' && isChequeMode && <span className="text-rose-600"> *</span>}
                           </h5>
                           {attachedFiles.length > 0 ? (
                             <span className="px-2 py-0.5 bg-emerald-500 text-white rounded text-[10px] font-black flex items-center gap-1">

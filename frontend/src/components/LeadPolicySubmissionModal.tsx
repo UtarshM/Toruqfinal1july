@@ -13,7 +13,6 @@ import {
   Linking,
   StatusBar,
   Switch,
-  Clipboard
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
@@ -37,20 +36,18 @@ import {
   FUEL_TYPE_OPTIONS,
   VEHICLE_CLASS_OPTIONS,
   VEHICLE_SUB_OPTIONS,
-  GCV_TYPE_OPTIONS,
+  VC_PRIVATE,
   GCV_HEAVY,
   GVW_CLASS_RANGE,
   computeGvwClass,
   buildVehicleType,
   deriveVehicleSteps,
+  needsGujaratPermit,
+  needsCfAndNationalPermit,
+  isCreditMode,
+  isChequeMode,
+  CHEQUE_PHOTO_CATEGORY,
 } from './policyFormOptions';
-import {
-  CONFIRMATION_TEMPLATES,
-  ALL_TEMPLATE_KEYS,
-  combineConfirmationMessages,
-  ConfirmationData,
-  TemplateKey
-} from '../utils/confirmationTemplates';
 
 export function formatToDateMonthYear(dateVal: any): string {
   if (!dateVal) return '';
@@ -112,7 +109,8 @@ export const DOCUMENT_CATEGORIES: Record<string, string> = {
   NO_JACK_COVER_SS: 'No Jack Cover Confirmation Screenshot',
   NO_TOWING_SS: 'No Towing Confirmation Screenshot',
   BODY_TYPE_SS: 'Body Type Mismatch Confirmation Screenshot',
-  CHEQUE_SS: 'Customer Cheque Confirmation Screenshot'
+  CHEQUE_SS: 'Customer Cheque Confirmation Screenshot',
+  [CHEQUE_PHOTO_CATEGORY]: 'Cheque Photo'
 };
 
 export const REQUIRED_DOCUMENTS = [
@@ -124,6 +122,22 @@ export const REQUIRED_DOCUMENTS = [
   { key: 'RC_BOOK', label: '6. RC Book', desc: 'Vehicle Registration Certificate (Front & Back)' },
   { key: 'VEHICLE_PHOTO', label: '7. Vehicle Photo for Body Type', desc: 'Live vehicle photo confirming body type match' },
 ];
+
+/** Shown (and required on submit) only when the payment mode is a cheque mode. */
+export const CHEQUE_PHOTO_DOCUMENT = {
+  key: CHEQUE_PHOTO_CATEGORY,
+  label: '8. Cheque Photo',
+  desc: 'Photo of the customer cheque (required for cheque payments)',
+};
+
+/** Lead-derived customer defaults: name = first word of client name, surname = rest. */
+function leadCustomerDefaults(lead: any) {
+  const full = String(lead?.clientName || lead?.name || '').trim().replace(/\s+/g, ' ');
+  const [first = '', ...rest] = full ? full.split(' ') : [];
+  const cf = lead?.customFields || {};
+  const city = lead?.city || lead?.customerCity || lead?.clientCity || cf.city || cf.customerCity || cf.City || lead?.address?.city || '';
+  return { customerFirstName: first, customerSurname: rest.join(' '), customerCity: String(city || '') };
+}
 
 interface Props {
   visible: boolean;
@@ -152,10 +166,9 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const [hpSelection, setHpSelection] = useState<string>('As per RC');
   const [formData, setFormData] = useState<any>({
     policyType: DEFAULT_POLICY_TYPE,
-    vehicleType: 'Private Vehicle → LMV',
-    vehicleClass: 'Private Vehicle',
+    vehicleType: `${VC_PRIVATE} → LMV`,
+    vehicleClass: VC_PRIVATE,
     vehicleSub: 'LMV',
-    gcvType: '',
     gvw: '',
     gvwClass: '',
     fuelType: '',
@@ -174,6 +187,12 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     expDate: lead?.expiryDate ? formatToDateMonthYear(lead.expiryDate) : '',
     mobileNo1: lead?.clientPhone || lead?.phone || '',
     mobileNo2: '',
+    ...leadCustomerDefaults(lead),
+    creditDueDate: '',
+    creditAmount: '',
+    staffSalaryUserId: '',
+    staffSalaryUserName: '',
+    otherPaymentDescription: '',
     ncbConfirmation: 'Yes',
     impDateMsgSS: 'Yes',
     hpDetails: 'As per RC',
@@ -199,18 +218,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     bodyTypeRc: '',
     bodyTypeActual: '',
     bankName: '',
-    chequeNo: '',
     chequeDepositDate: '',
     depositAmount: '10,000',
     discountRs: '',
     totalReturnAmount: '',
     dueAmount: '',
     insCompany: lead?.provider || '',
-    confirmationMsgs: {},
-    selectedCombinedKeys: ['imp_date', 'ncb'] as TemplateKey[]
   });
-
-  const [selectedMsgTemplate, setSelectedMsgTemplate] = useState<'combined' | TemplateKey>('combined');
 
   // Manager action states
   const [revertReason, setRevertReason] = useState('');
@@ -219,7 +233,6 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const [providerInput, setProviderInput] = useState('Go Digit General Insurance');
   const [premiumInput, setPremiumInput] = useState('');
   const [issuingPolicy, setIssuingPolicy] = useState(false);
-  const [msgCopied, setMsgCopied] = useState(false);
 
   useEffect(() => {
     if (visible && leadId) {
@@ -237,15 +250,10 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         : (loadedHp.toUpperCase() === 'NO HP' || loadedHp.toLowerCase() === 'no hp' ? 'NO HP' : 'Other');
       setHpSelection(hpType);
       const fd = submissionData.formData;
-      const steps = fd.vehicleClass
-        ? {
-            vehicleClass: fd.vehicleClass || '',
-            vehicleSub: fd.vehicleSub || '',
-            gcvType: fd.gcvType || '',
-            gvw: fd.gvw || '',
-            gvwClass: fd.gvwClass || computeGvwClass(fd.gvw),
-          }
-        : deriveVehicleSteps(fd.vehicleType, fd.gvw);
+      const steps = deriveVehicleSteps(fd);
+      const leadCust = leadCustomerDefaults(lead);
+      const creditDueDate = formatToDateMonthYear(fd.creditDueDate || fd.dueDate) || '';
+      const creditAmount = String(fd.creditAmount || fd.dueAmount || '');
       const gujPermit = fd.gujaratPermitExpiry || fd.gujaratPermitExpiryDate || '';
       const natPermit = fd.nationalPermitExpiry || fd.nationalPermitExpiryDate || '';
       setFormData((prev: any) => ({
@@ -254,11 +262,18 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         ...steps,
         policyType: normalizePolicyType(fd.policyType) || DEFAULT_POLICY_TYPE,
         fuelType: fd.fuelType || '',
-        vehicleType: fd.vehicleType || buildVehicleType(steps),
+        vehicleType: buildVehicleType(steps),
+        customerFirstName: fd.customerFirstName || leadCust.customerFirstName,
+        customerSurname: fd.customerSurname || leadCust.customerSurname,
+        customerCity: fd.customerCity || leadCust.customerCity,
+        creditDueDate,
+        creditAmount,
+        dueDate: creditDueDate,
+        dueAmount: creditAmount,
+        otherPaymentDescription: fd.otherPaymentDescription || fd.paymentNote || '',
         gujaratPermitExpiry: gujPermit,
         nationalPermitExpiry: natPermit,
         hpDetails: loadedHp || 'As per RC',
-        dueDate: formatToDateMonthYear(submissionData.formData.dueDate) || '',
         inspectionStatus: submissionData.formData.inspectionStatus === 'Not Required' ? 'Not Applicable' : (submissionData.formData.inspectionStatus || 'Not Applicable'),
         regNo: submissionData.formData.regNo || lead?.vehicleNo || lead?.vehicle_number || '',
         mobileNo1: submissionData.formData.mobileNo1 || lead?.clientPhone || lead?.phone || '',
@@ -272,17 +287,12 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         bodyTypeRc: submissionData.formData.bodyTypeRc || '',
         bodyTypeActual: submissionData.formData.bodyTypeActual || '',
         bankName: submissionData.formData.bankName || '',
-        chequeNo: submissionData.formData.chequeNo || '',
+        gcvType: undefined,
         chequeDepositDate: submissionData.formData.chequeDepositDate || '',
         depositAmount: submissionData.formData.depositAmount || '10,000',
         discountRs: submissionData.formData.discountRs || '',
         totalReturnAmount: submissionData.formData.totalReturnAmount || '',
-        dueAmount: submissionData.formData.dueAmount || '',
         insCompany: submissionData.formData.insCompany || lead?.provider || '',
-        confirmationMsgs: submissionData.formData.confirmationMsgs || {},
-        selectedCombinedKeys: Array.isArray(submissionData.formData.selectedCombinedKeys)
-          ? submissionData.formData.selectedCombinedKeys
-          : ['imp_date', 'ncb']
       }));
     }
   };
@@ -339,12 +349,15 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     }
   };
 
-  // Permit expiry dates are stored under both the new keys and the legacy keys used by the confirmation templates.
+  // Keys mirrored to legacy keys so older readers (admin, PDFs, reports) keep working.
   const PERMIT_KEY_MIRROR: Record<string, string> = {
     gujaratPermitExpiry: 'gujaratPermitExpiryDate',
     gujaratPermitExpiryDate: 'gujaratPermitExpiry',
     nationalPermitExpiry: 'nationalPermitExpiryDate',
     nationalPermitExpiryDate: 'nationalPermitExpiry',
+    creditDueDate: 'dueDate',
+    creditAmount: 'dueAmount',
+    otherPaymentDescription: 'paymentNote',
   };
 
   const handleFieldChange = (key: string, val: string) => {
@@ -352,23 +365,24 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     setFormData((prev: any) => ({ ...prev, [key]: val, ...(mirror ? { [mirror]: val } : {}) }));
   };
 
-  // Dependent vehicle category selects: changing a parent clears its children; vehicleType string kept in sync.
-  const handleVehicleStepChange = (key: 'vehicleClass' | 'vehicleSub' | 'gcvType' | 'gvw', val: string) => {
+  const staffName = user?.full_name || user?.name || (user as any)?.fullName || '';
+
+  // Staff's Salary: the employee is always the logged-in salesperson.
+  useEffect(() => {
+    if (formData.paymentMode !== 'staff_salary' || !user?.id) return;
+    if (formData.staffSalaryUserId === user.id && formData.staffSalaryUserName === staffName) return;
+    setFormData((prev: any) => ({ ...prev, staffSalaryUserId: user.id, staffSalaryUserName: staffName }));
+  }, [formData.paymentMode, formData.staffSalaryUserId, formData.staffSalaryUserName, user?.id, staffName]);
+
+  // Dependent vehicle category: changing the class clears sub + GVW; vehicleType string kept in sync.
+  const handleVehicleStepChange = (key: 'vehicleClass' | 'vehicleSub' | 'gvw', val: string) => {
     setFormData((prev: any) => {
       const next: any = { ...prev, [key]: val };
-      if (key === 'vehicleClass') {
-        next.vehicleSub = '';
-        next.gcvType = '';
+      if (key === 'vehicleClass' || key === 'vehicleSub') {
+        if (key === 'vehicleClass') next.vehicleSub = '';
         next.gvw = '';
         next.gvwClass = '';
-      } else if (key === 'vehicleSub') {
-        next.gcvType = '';
-        next.gvw = '';
-        next.gvwClass = '';
-      } else if (key === 'gcvType') {
-        next.gvw = '';
-        next.gvwClass = '';
-      } else if (key === 'gvw') {
+      } else {
         next.gvwClass = computeGvwClass(val);
       }
       next.vehicleType = buildVehicleType(next);
@@ -376,130 +390,66 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     });
   };
 
-  const getConfirmationData = (): ConfirmationData => {
-    return {
-      customerName: lead?.clientName || 'Customer Name',
-      vehicleNo: formData.regNo || lead?.vehicleNo || lead?.vehicle_number || '',
-      policyType: formData.policyType || DEFAULT_POLICY_TYPE,
-      insCompany: formData.insCompany || formData.provider || lead?.provider || 'Insurance Company',
-      cfExpiryDate: formData.cfExpiryDate || (lead?.fitnessExpiry ? formatToDateMonthYear(lead.fitnessExpiry) : ''),
-      gujaratPermitExpiryDate: formData.gujaratPermitExpiryDate || formData.gujaratPermitExpiry || '',
-      nationalPermitExpiryDate: formData.nationalPermitExpiryDate || formData.nationalPermitExpiry || '',
-      pucExpiryDate: formData.pucExpiryDate || '',
-      pypCompany: formData.pypCompany || lead?.previousPolicyCompany || '',
-      bodyTypeRc: formData.bodyTypeRc || '',
-      bodyTypeActual: formData.bodyTypeActual || '',
-      bankName: formData.bankName || '',
-      chequeNo: formData.chequeNo || '',
-      chequeDepositDate: formData.chequeDepositDate || '',
-      depositAmount: formData.depositAmount || '10,000',
-      discountRs: formData.discountRs || '',
-      totalReturnAmount: formData.totalReturnAmount || '',
-      rsFromCustomer: formData.rsFromCustomer || formData.rate || '',
-      dueAmount: formData.dueAmount || formData.rsFromCustomer || formData.rate || '',
-      dueDate: formData.dueDate || ''
+  const paymentModeLabel = (mode: string) =>
+    (PAYMENT_MODE_OPTIONS.find((o) => o.value === mode)?.label || mode || '').replace(/^\d+\.\s*/, '');
+
+  // One combined customer confirmation message; every field appears once.
+  const buildCombinedMessage = (): string => {
+    const fullName =
+      [formData.customerFirstName, formData.customerSurname].map((x: any) => String(x || '').trim()).filter(Boolean).join(' ') ||
+      lead?.clientName || lead?.name || 'Customer';
+    const lines: string[] = [];
+    const add = (label: string, val: any) => {
+      const v = String(val ?? '').trim();
+      if (v) lines.push(`${label}: ${v}`);
     };
-  };
-
-  const getSelectedCombinedKeys = (): TemplateKey[] => {
-    return Array.isArray(formData.selectedCombinedKeys) ? formData.selectedCombinedKeys : ['imp_date', 'ncb'];
-  };
-
-  const toggleCombinedKey = (key: TemplateKey) => {
-    const current = getSelectedCombinedKeys();
-    const next = current.includes(key)
-      ? current.filter((k) => k !== key)
-      : [...current, key];
-    const updatedMsgs = { ...(formData.confirmationMsgs || {}) };
-    delete updatedMsgs.combined;
-    setFormData((prev: any) => ({
-      ...prev,
-      selectedCombinedKeys: next,
-      confirmationMsgs: updatedMsgs,
-    }));
-  };
-
-  const setAllCombinedKeys = (keys: TemplateKey[]) => {
-    const updatedMsgs = { ...(formData.confirmationMsgs || {}) };
-    delete updatedMsgs.combined;
-    setFormData((prev: any) => ({
-      ...prev,
-      selectedCombinedKeys: keys,
-      confirmationMsgs: updatedMsgs,
-    }));
-  };
-
-  const getActiveMessageText = (templateKey: 'combined' | TemplateKey): string => {
-    if (templateKey === 'combined') {
-      const customCombined = formData.confirmationMsgs?.combined;
-      if (customCombined !== undefined && customCombined !== '') {
-        return customCombined;
-      }
-      return combineConfirmationMessages(
-        getSelectedCombinedKeys(),
-        getConfirmationData(),
-        formData.confirmationMsgs
-      );
+    lines.push(`Dear ${fullName},`);
+    lines.push('Please confirm the details of your vehicle insurance policy:');
+    lines.push('');
+    add('Customer Name', fullName);
+    add('City', formData.customerCity);
+    add('Vehicle No', formData.regNo || lead?.vehicleNo || lead?.vehicle_number);
+    add('Vehicle Category', formData.vehicleType || buildVehicleType(formData));
+    add('Fuel Type', formData.fuelType);
+    add('Policy Type', formData.policyType);
+    add('Insurance Company', formData.insCompany || lead?.provider);
+    add('Policy Expiry Date', formatToDateMonthYear(formData.expDate));
+    if (needsCfAndNationalPermit(formData)) add('CF Expiry Date', formData.cfExpiryDate);
+    if (needsGujaratPermit(formData)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry || formData.gujaratPermitExpiryDate);
+    if (needsCfAndNationalPermit(formData)) add('National Permit Expiry Date', formData.nationalPermitExpiry || formData.nationalPermitExpiryDate);
+    add('PUC Expiry Date', formData.pucExpiryDate);
+    add('Premium', formData.rate ? `₹${formData.rate}` : '');
+    add('Payment Received', formData.rsFromCustomer ? `₹${formData.rsFromCustomer}` : '');
+    add('Payment Mode', paymentModeLabel(formData.paymentMode));
+    if (isCreditMode(formData.paymentMode)) {
+      add('Credit Amount', formData.creditAmount ? `₹${formData.creditAmount}` : '');
+      add('Credit Due Date', formData.creditDueDate);
     }
-    const custom = formData.confirmationMsgs?.[templateKey];
-    if (custom !== undefined && custom !== '') {
-      return custom;
-    }
-    if (templateKey === 'payment_baki' && formData.creditPaymentMsg) {
-      return formData.creditPaymentMsg;
-    }
-    const def = CONFIRMATION_TEMPLATES.find(t => t.key === templateKey);
-    return def ? def.generate(getConfirmationData()) : '';
+    if (formData.paymentMode === 'other') add('Payment Description', formData.otherPaymentDescription);
+    lines.push('');
+    lines.push('Kindly reply "Yes" to confirm. Thank you.');
+    return lines.join('\n');
   };
 
-  const handleMessageChange = (templateKey: 'combined' | TemplateKey, text: string) => {
-    const updatedMsgs = {
-      ...(formData.confirmationMsgs || {}),
-      [templateKey]: text
-    };
-    setFormData((prev: any) => ({
-      ...prev,
-      confirmationMsgs: updatedMsgs,
-      ...(templateKey === 'payment_baki' ? { creditPaymentMsg: text } : {})
-    }));
-  };
-
-  const handleResetMessage = (templateKey: 'combined' | TemplateKey) => {
-    if (templateKey === 'combined') {
-      const updatedMsgs = { ...(formData.confirmationMsgs || {}) };
-      delete updatedMsgs.combined;
-      setFormData((prev: any) => ({
-        ...prev,
-        confirmationMsgs: updatedMsgs,
-      }));
-      return;
-    }
-    const def = CONFIRMATION_TEMPLATES.find(t => t.key === templateKey);
-    const defaultText = def ? def.generate(getConfirmationData()) : '';
-    const updatedMsgs = {
-      ...(formData.confirmationMsgs || {}),
-      [templateKey]: defaultText
-    };
-    setFormData((prev: any) => ({
-      ...prev,
-      confirmationMsgs: updatedMsgs,
-      ...(templateKey === 'payment_baki' ? { creditPaymentMsg: defaultText } : {})
-    }));
-  };
-
-  const handleCopyMessage = (templateKey: 'combined' | TemplateKey) => {
-    const msg = getActiveMessageText(templateKey);
-    Clipboard.setString(msg);
-    setMsgCopied(true);
-    setTimeout(() => setMsgCopied(false), 2000);
-    Alert.alert('Copied', 'Customer confirmation message copied to clipboard!');
-  };
-
-  const handleSendWhatsApp = (templateKey: 'combined' | TemplateKey) => {
-    const msg = getActiveMessageText(templateKey);
+  const handleSendWhatsApp = () => {
+    const msg = buildCombinedMessage();
     const phone = (formData.mobileNo1 || lead?.clientPhone || lead?.phone || '').replace(/\D/g, '');
     const url = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
     Linking.openURL(url);
+  };
+
+  const getSubmitValidationErrors = (): string[] => {
+    const errs: string[] = [];
+    if (formData.vehicleSub === GCV_HEAVY && !String(formData.gvw || '').trim()) errs.push('GVW (kg) for LGV / MGV / HGV');
+    if (isCreditMode(formData.paymentMode)) {
+      if (!String(formData.creditDueDate || '').trim()) errs.push('Due Date for credit payment');
+      if (!(Number(String(formData.creditAmount || '').replace(/,/g, '')) > 0)) errs.push('Credit Amount (₹) greater than 0');
+    }
+    if (isChequeMode(formData.paymentMode)) {
+      const hasCheque = (submission?.documents || []).some((d: any) => d.category === CHEQUE_PHOTO_CATEGORY);
+      if (!hasCheque) errs.push('Cheque Photo (upload in Documents)');
+    }
+    return errs;
   };
 
   const handleSaveDraft = async () => {
@@ -949,9 +899,11 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                 <div class="col"><div class="box"><div class="lbl">Net Premium</div><div class="val">₹${formData?.netPremium || '0'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Final Gross Premium</div><div class="val">₹${formData?.finalGrossPremium || '0'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Policy Expiry Date</div><div class="val">${formatToDateMonthYear(formData?.expDate) || 'N/A'}</div></div></div>
-                ${formData?.vehicleClass === 'Commercial' ? `
-                <div class="col"><div class="box"><div class="lbl">CF Expiry Date</div><div class="val">${formData?.cfExpiryDate || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Gujarat Permit Expiry Date</div><div class="val">${formData?.gujaratPermitExpiry || formData?.gujaratPermitExpiryDate || 'N/A'}</div></div></div>
+                ${needsCfAndNationalPermit(formData || {}) ? `
+                <div class="col"><div class="box"><div class="lbl">CF Expiry Date</div><div class="val">${formData?.cfExpiryDate || 'N/A'}</div></div></div>` : ''}
+                ${needsGujaratPermit(formData || {}) ? `
+                <div class="col"><div class="box"><div class="lbl">Gujarat Permit Expiry Date</div><div class="val">${formData?.gujaratPermitExpiry || formData?.gujaratPermitExpiryDate || 'N/A'}</div></div></div>` : ''}
+                ${needsCfAndNationalPermit(formData || {}) ? `
                 <div class="col"><div class="box"><div class="lbl">National Permit Expiry Date</div><div class="val">${formData?.nationalPermitExpiry || formData?.nationalPermitExpiryDate || 'N/A'}</div></div></div>` : ''}
                 <div class="col"><div class="box"><div class="lbl">PUC Expiry Date</div><div class="val">${formData?.pucExpiryDate || 'N/A'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Hypothecation Bank</div><div class="val">${formData?.hypothecation || 'None'}</div></div></div>
@@ -1057,6 +1009,11 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   };
 
   const handleSubmitToManager = async () => {
+    const missing = getSubmitValidationErrors();
+    if (missing.length > 0) {
+      Alert.alert('Missing Details', `Please complete the following before submitting:\n\n• ${missing.join('\n• ')}`);
+      return;
+    }
     const docs = submission?.documents || [];
     if (docs.length === 0) {
       Alert.alert('Documents Required', 'A sales person cannot submit to manager without uploading the required documents. Please upload the documents first.');
@@ -1626,7 +1583,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             onPress={() => setActiveTab('docs')}
           >
             <Ionicons name="cloud-upload-outline" size={16} color={activeTab === 'docs' ? Colors.primary : Colors.textMuted} />
-            <Text style={[styles.tabText, activeTab === 'docs' && styles.tabTextActive]}>Docs ({docsCount}/7)</Text>
+            <Text style={[styles.tabText, activeTab === 'docs' && styles.tabTextActive]}>Docs ({docsCount}/{isChequeMode(formData.paymentMode) ? 8 : 7})</Text>
           </Pressable>
 
           {isManagerOrAdmin && (
@@ -1660,34 +1617,25 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     value={formData.vehicleClass || ''}
                     options={VEHICLE_CLASS_OPTIONS}
                     onSelect={(v: string) => handleVehicleStepChange('vehicleClass', v)}
-                    placeholder="Select Private / Commercial"
+                    placeholder="Select Vehicle Category"
                   />
                   {!!formData.vehicleClass && (
                     <DropdownSelect
-                      label={formData.vehicleClass === 'Commercial' ? 'Commercial Type *' : 'Private Vehicle Type *'}
+                      label="Vehicle Type *"
                       value={formData.vehicleSub || ''}
                       options={VEHICLE_SUB_OPTIONS[formData.vehicleClass] || []}
                       onSelect={(v: string) => handleVehicleStepChange('vehicleSub', v)}
-                      placeholder="Select Type"
+                      placeholder="Select Vehicle Type"
                     />
                   )}
-                  {formData.vehicleSub === 'GCV' && (
-                    <DropdownSelect
-                      label="GCV Type *"
-                      value={formData.gcvType || ''}
-                      options={GCV_TYPE_OPTIONS}
-                      onSelect={(v: string) => handleVehicleStepChange('gcvType', v)}
-                      placeholder="Select GCV Type"
-                    />
-                  )}
-                  {formData.vehicleSub === 'GCV' && formData.gcvType === GCV_HEAVY && (
+                  {formData.vehicleSub === GCV_HEAVY && (
                     <>
                       <FormField
                         label="Enter GVW (kg) *"
                         value={formData.gvw || ''}
                         onChange={(v: string) => handleVehicleStepChange('gvw', v.replace(/[^0-9]/g, ''))}
                         placeholder="e.g. 9000"
-                        keyboardType="numeric"
+                        keyboardType="number-pad"
                       />
                       {!!formData.gvwClass && (
                         <View style={{ alignSelf: 'flex-start', backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
@@ -1698,11 +1646,10 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       )}
                     </>
                   )}
-                  {(formData.vehicleSub === 'PCV' ||
-                    (formData.vehicleSub === 'GCV' && Number(formData.gvw || 0) > 3000)) && (
+                  {needsGujaratPermit(formData) && (
                     <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 8, padding: 8, marginBottom: 8 }}>
                       <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309' }}>
-                        ⚠️ Gujarat Permit Compulsory for this Commercial Vehicle category.
+                        ⚠️ Gujarat Permit Compulsory for this vehicle category.
                       </Text>
                     </View>
                   )}
@@ -1735,36 +1682,38 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     placeholder="Select Customer Category"
                   />
                   <DatePickerSelector
-                    label="Expiry Date (Date Month Year)"
+                    label="Policy Expiry Date"
                     value={formData.expDate}
                     onChange={(v: string) => handleFieldChange('expDate', v)}
-                    placeholder="Select Expiry Date (DD/MM/YYYY)"
+                    placeholder="Select Policy Expiry Date (DD/MM/YYYY)"
                     format="DD/MM/YYYY"
                   />
-                  {formData.vehicleClass === 'Commercial' && (
-                    <>
-                      <DatePickerSelector
-                        label="CF Expiry Date"
-                        value={formData.cfExpiryDate || ''}
-                        onChange={(v: string) => handleFieldChange('cfExpiryDate', v)}
-                        placeholder="Select CF Expiry Date (DD/MM/YYYY)"
-                        format="DD/MM/YYYY"
-                      />
-                      <DatePickerSelector
-                        label="Gujarat Permit Expiry Date"
-                        value={formData.gujaratPermitExpiry || ''}
-                        onChange={(v: string) => handleFieldChange('gujaratPermitExpiry', v)}
-                        placeholder="Select Gujarat Permit Expiry (DD/MM/YYYY)"
-                        format="DD/MM/YYYY"
-                      />
-                      <DatePickerSelector
-                        label="National Permit Expiry Date"
-                        value={formData.nationalPermitExpiry || ''}
-                        onChange={(v: string) => handleFieldChange('nationalPermitExpiry', v)}
-                        placeholder="Select National Permit Expiry (DD/MM/YYYY)"
-                        format="DD/MM/YYYY"
-                      />
-                    </>
+                  {needsCfAndNationalPermit(formData) && (
+                    <DatePickerSelector
+                      label="CF Expiry Date"
+                      value={formData.cfExpiryDate || ''}
+                      onChange={(v: string) => handleFieldChange('cfExpiryDate', v)}
+                      placeholder="Select CF Expiry Date (DD/MM/YYYY)"
+                      format="DD/MM/YYYY"
+                    />
+                  )}
+                  {needsGujaratPermit(formData) && (
+                    <DatePickerSelector
+                      label="Gujarat Permit Expiry Date"
+                      value={formData.gujaratPermitExpiry || ''}
+                      onChange={(v: string) => handleFieldChange('gujaratPermitExpiry', v)}
+                      placeholder="Select Gujarat Permit Expiry (DD/MM/YYYY)"
+                      format="DD/MM/YYYY"
+                    />
+                  )}
+                  {needsCfAndNationalPermit(formData) && (
+                    <DatePickerSelector
+                      label="National Permit Expiry Date"
+                      value={formData.nationalPermitExpiry || ''}
+                      onChange={(v: string) => handleFieldChange('nationalPermitExpiry', v)}
+                      placeholder="Select National Permit Expiry (DD/MM/YYYY)"
+                      format="DD/MM/YYYY"
+                    />
                   )}
                   <DatePickerSelector
                     label="PUC Expiry Date"
@@ -1780,8 +1729,19 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   
                   <FormField label="Mobile No 1" value={formData.mobileNo1} onChange={(v: string) => handleFieldChange('mobileNo1', v)} placeholder="Primary Mobile" />
                   <FormField label="Mobile No 2" value={formData.mobileNo2} onChange={(v: string) => handleFieldChange('mobileNo2', v)} placeholder="Secondary Mobile" />
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <FormField label="Name" value={formData.customerFirstName} onChange={(v: string) => handleFieldChange('customerFirstName', v)} placeholder="Name" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <FormField label="Surname" value={formData.customerSurname} onChange={(v: string) => handleFieldChange('customerSurname', v)} placeholder="Surname" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <FormField label="City" value={formData.customerCity} onChange={(v: string) => handleFieldChange('customerCity', v)} placeholder="City" />
+                    </View>
+                  </View>
                   <FormField label="Approved Rate / Quotation" value={formData.rate} onChange={(v: string) => handleFieldChange('rate', v)} placeholder="e.g. 18500" editable={false} />
-                  <FormField label="Rs From Customer (Amount Paid)" value={formData.rsFromCustomer} onChange={(v: string) => handleFieldChange('rsFromCustomer', v)} placeholder="e.g. 18500" />
+                  <FormField label="Payment Received (₹)" value={formData.rsFromCustomer} onChange={(v: string) => handleFieldChange('rsFromCustomer', v)} placeholder="e.g. 18500" keyboardType="number-pad" />
                   <DropdownSelect
                     label="Payment Mode"
                     value={formData.paymentMode}
@@ -1790,7 +1750,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     placeholder="Select Payment Mode"
                   />
 
-                  {(formData.paymentMode === 'customer_cheque' || formData.paymentMode === 'cheque_torque_ac') && (
+                  {isChequeMode(formData.paymentMode) && (
                     <View style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 10, padding: 10, gap: 8, marginBottom: 8 }}>
                       <Text style={{ fontSize: 12, fontWeight: '800', color: '#1E3A8A' }}>Cheque Deposit Details</Text>
                       <FormField
@@ -1798,6 +1758,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                         value={formData.chequeDepositAmount || ''}
                         onChange={(v: string) => handleFieldChange('chequeDepositAmount', v)}
                         placeholder="e.g. 25000"
+                        keyboardType="number-pad"
                       />
                       <DatePickerSelector
                         label="Cheque Deposit Date *"
@@ -1806,418 +1767,114 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                         placeholder="Select Deposit Date (DD/MM/YYYY)"
                         format="DD/MM/YYYY"
                       />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#1E40AF' }}>
+                        📷 Cheque Photo is required — upload it in the Documents tab.
+                      </Text>
                     </View>
                   )}
 
                   {formData.paymentMode === 'other' && (
                     <FormField
-                      label="Other Payment / Cashback / Hisab Details"
-                      value={formData.paymentNote || ''}
-                      onChange={(v: string) => handleFieldChange('paymentNote', v)}
+                      label="Description"
+                      value={formData.otherPaymentDescription || ''}
+                      onChange={(v: string) => handleFieldChange('otherPaymentDescription', v)}
                       placeholder="Cashback Jama hoy, bijo koi hisab hoy etc."
+                      multiline
                     />
                   )}
 
-                  {formData.paymentMode?.toLowerCase() === 'credit' && (
+                  {isCreditMode(formData.paymentMode) && (
                     <View style={styles.conditionalCreditCard}>
                       <View style={styles.conditionalCreditHeader}>
                         <Ionicons name="calendar" size={16} color="#7C3AED" />
                         <Text style={styles.conditionalCreditTitle}>Credit Payment Details</Text>
                       </View>
 
+                      {formData.paymentMode === 'staff_salary' && (
+                        <FormField label="Employee" value={formData.staffSalaryUserName || staffName} editable={false} />
+                      )}
+
                       <DatePickerSelector
-                        label="Due date (Date Month Year) *"
-                        value={formData.dueDate}
-                        onChange={(v: string) => handleFieldChange('dueDate', v)}
+                        label="Due Date *"
+                        value={formData.creditDueDate || ''}
+                        onChange={(v: string) => handleFieldChange('creditDueDate', v)}
                         placeholder="Select Due Date (DD/MM/YYYY)"
                         format="DD/MM/YYYY"
                       />
+                      <FormField
+                        label="Credit Amount (₹) *"
+                        value={formData.creditAmount || ''}
+                        onChange={(v: string) => handleFieldChange('creditAmount', v.replace(/[^0-9.]/g, ''))}
+                        placeholder="e.g. 18500"
+                        keyboardType="number-pad"
+                      />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#6D28D9', marginBottom: 8 }}>
+                        ⓘ Needs manager approval before the policy is issued
+                      </Text>
+                      {formData.paymentMode === 'staff_salary' && (
+                        <Text style={{ fontSize: 11, color: '#6D28D9', marginBottom: 8 }}>
+                          This amount will be added as your upaad and deducted from your salary in the due-date month after manager approval.
+                        </Text>
+                      )}
 
-                      <View style={styles.conditionalUploadCard}>
-                        <View style={styles.conditionalUploadHeader}>
-                          <Ionicons name="image-outline" size={16} color="#7C3AED" />
-                          <Text style={styles.conditionalUploadTitle}>Amount & Due Date Confirmation SS *</Text>
-                          {(submission?.documents || []).filter((d: any) => d.category === 'AMOUNT_DUE_DATE_SS').length > 0 && (
-                            <View style={styles.badgeSuccess}>
-                              <Ionicons name="checkmark-circle" size={12} color="#059669" />
-                              <Text style={styles.badgeSuccessText}>Uploaded</Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <Pressable
-                          style={styles.uploadDocBtn}
-                          onPress={() => {
-                            handlePickDocument('AMOUNT_DUE_DATE_SS');
-                            handleFieldChange('amountDueDateMsgSS', 'Yes (Uploaded)');
-                          }}
-                          disabled={uploadingCategory === 'AMOUNT_DUE_DATE_SS'}
-                        >
-                          <Ionicons name="cloud-upload-outline" size={16} color="#7C3AED" />
-                          <Text style={[styles.uploadDocBtnText, { color: '#7C3AED' }]}>
-                            {uploadingCategory === 'AMOUNT_DUE_DATE_SS' ? 'Uploading...' : 'Upload Confirmation Screenshot'}
-                          </Text>
-                        </Pressable>
-
-                        {(submission?.documents || []).filter((d: any) => d.category === 'AMOUNT_DUE_DATE_SS').map((doc: any) => (
-                          <View key={doc.id || doc.filePath} style={styles.uploadedDocRow}>
-                            <Ionicons name="image" size={16} color="#7C3AED" />
-                            <Text style={styles.uploadedDocName} numberOfLines={1}>
-                              {doc.fileName || 'Confirmation_SS.jpg'}
-                            </Text>
-                            <Pressable onPress={() => handleDeleteDoc(doc.id, 'AMOUNT_DUE_DATE_SS')}>
-                              <Ionicons name="trash-outline" size={16} color="#E11D48" />
-                            </Pressable>
+                      {formData.paymentMode === 'credit' && (
+                        <View style={styles.conditionalUploadCard}>
+                          <View style={styles.conditionalUploadHeader}>
+                            <Ionicons name="image-outline" size={16} color="#7C3AED" />
+                            <Text style={styles.conditionalUploadTitle}>Amount & Due Date Confirmation SS *</Text>
+                            {(submission?.documents || []).filter((d: any) => d.category === 'AMOUNT_DUE_DATE_SS').length > 0 && (
+                              <View style={styles.badgeSuccess}>
+                                <Ionicons name="checkmark-circle" size={12} color="#059669" />
+                                <Text style={styles.badgeSuccessText}>Uploaded</Text>
+                              </View>
+                            )}
                           </View>
-                        ))}
-                      </View>
+
+                          <Pressable
+                            style={styles.uploadDocBtn}
+                            onPress={() => {
+                              handlePickDocument('AMOUNT_DUE_DATE_SS');
+                              handleFieldChange('amountDueDateMsgSS', 'Yes (Uploaded)');
+                            }}
+                            disabled={uploadingCategory === 'AMOUNT_DUE_DATE_SS'}
+                          >
+                            <Ionicons name="cloud-upload-outline" size={16} color="#7C3AED" />
+                            <Text style={[styles.uploadDocBtnText, { color: '#7C3AED' }]}>
+                              {uploadingCategory === 'AMOUNT_DUE_DATE_SS' ? 'Uploading...' : 'Upload Confirmation Screenshot'}
+                            </Text>
+                          </Pressable>
+
+                          {(submission?.documents || []).filter((d: any) => d.category === 'AMOUNT_DUE_DATE_SS').map((doc: any) => (
+                            <View key={doc.id || doc.filePath} style={styles.uploadedDocRow}>
+                              <Ionicons name="image" size={16} color="#7C3AED" />
+                              <Text style={styles.uploadedDocName} numberOfLines={1}>
+                                {doc.fileName || 'Confirmation_SS.jpg'}
+                              </Text>
+                              <Pressable onPress={() => handleDeleteDoc(doc.id, 'AMOUNT_DUE_DATE_SS')}>
+                                <Ionicons name="trash-outline" size={16} color="#E11D48" />
+                              </Pressable>
+                            </View>
+                          ))}
+                        </View>
+                      )}
                     </View>
                   )}
 
-                  {/* Customer Approval WhatsApp Messages (7 Templates with dynamic variables, editable preview, Copy & WhatsApp) */}
+                  {/* Customer confirmation: one combined WhatsApp message */}
                   <View style={styles.editableMsgCard}>
-                    <View style={styles.editableMsgHeader}>
-                      <View style={styles.editableMsgTitleRow}>
-                        <Ionicons name="chatbubbles" size={17} color="#7C3AED" />
-                        <View>
-                          <Text style={styles.editableMsgTitle}>Customer Approval WhatsApp Messages</Text>
-                          <Text style={styles.editableMsgSubtitle}>ગ્રાહક કન્ફર્મેશન મેસેજ ટેમ્પલેટ્સ</Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    {/* Horizontal Template Selector Tabs */}
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.templateTabsScroll}>
-                      <Pressable
-                        style={[styles.templateTabChip, selectedMsgTemplate === 'combined' && styles.templateTabChipActive]}
-                        onPress={() => setSelectedMsgTemplate('combined')}
-                      >
-                        <Ionicons
-                          name="layers"
-                          size={14}
-                          color={selectedMsgTemplate === 'combined' ? '#FFFFFF' : '#7C3AED'}
-                        />
-                        <Text style={[styles.templateTabChipText, selectedMsgTemplate === 'combined' && styles.templateTabChipTextActive]}>
-                          All Combined ({getSelectedCombinedKeys().length})
-                        </Text>
-                      </Pressable>
-                      {CONFIRMATION_TEMPLATES.map((tmpl) => {
-                        const isActive = selectedMsgTemplate === tmpl.key;
-                        return (
-                          <Pressable
-                            key={tmpl.key}
-                            style={[styles.templateTabChip, isActive && styles.templateTabChipActive]}
-                            onPress={() => setSelectedMsgTemplate(tmpl.key)}
-                          >
-                            <Ionicons
-                              name={tmpl.icon as any}
-                              size={14}
-                              color={isActive ? '#FFFFFF' : '#7C3AED'}
-                            />
-                            <Text style={[styles.templateTabChipText, isActive && styles.templateTabChipTextActive]}>
-                              {tmpl.title}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-
-                    {/* Active Template Meta */}
                     <View style={styles.activeTemplateBanner}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.activeTemplateTitle}>
-                          {selectedMsgTemplate === 'combined'
-                            ? 'Combined Approval Message (1 WhatsApp)'
-                            : CONFIRMATION_TEMPLATES.find(t => t.key === selectedMsgTemplate)?.title}
-                        </Text>
-                        <Text style={styles.activeTemplateDesc}>
-                          {selectedMsgTemplate === 'combined'
-                            ? `${getSelectedCombinedKeys().length} approvals selected • બધી મંજૂરી એક જ મેસેજમાં`
-                            : CONFIRMATION_TEMPLATES.find(t => t.key === selectedMsgTemplate)?.gujaratiTitle}
-                        </Text>
+                        <Text style={styles.editableMsgTitle}>Customer Confirmation Message</Text>
+                        <Text style={styles.activeTemplateDesc}>All details in one WhatsApp message</Text>
                       </View>
-                      <View style={styles.editableMsgActions}>
-                        <Pressable
-                          style={styles.copyMsgBtn}
-                          onPress={() => handleCopyMessage(selectedMsgTemplate)}
-                        >
-                          <Ionicons name={msgCopied ? 'checkmark-circle' : 'copy-outline'} size={14} color="#7C3AED" />
-                          <Text style={styles.copyMsgBtnText}>{msgCopied ? 'Copied' : 'Copy'}</Text>
-                        </Pressable>
-
-                        <Pressable
-                          style={styles.sendWhatsAppBtn}
-                          onPress={() => handleSendWhatsApp(selectedMsgTemplate)}
-                        >
-                          <Ionicons name="logo-whatsapp" size={14} color="#FFFFFF" />
-                          <Text style={styles.sendWhatsAppBtnText}>WhatsApp</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-
-                    {/* Multi-select Approval Checklist when Combined is active */}
-                    {selectedMsgTemplate === 'combined' && (
-                      <View style={styles.quickInputsGrid}>
-                        <View style={styles.combinedHeaderRow}>
-                          <Text style={styles.quickInputsHeading}>Select Approvals to Combine:</Text>
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
-                            <Pressable
-                              style={styles.combinedMiniBtn}
-                              onPress={() => setAllCombinedKeys(ALL_TEMPLATE_KEYS)}
-                            >
-                              <Text style={styles.combinedMiniBtnText}>Select All</Text>
-                            </Pressable>
-                            <Pressable
-                              style={styles.combinedMiniBtn}
-                              onPress={() => setAllCombinedKeys([])}
-                            >
-                              <Text style={styles.combinedMiniBtnText}>Clear</Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                        <View style={styles.combinedChipsWrap}>
-                          {CONFIRMATION_TEMPLATES.map((tmpl) => {
-                            const checked = getSelectedCombinedKeys().includes(tmpl.key);
-                            return (
-                              <Pressable
-                                key={tmpl.key}
-                                style={[styles.combinedCheckChip, checked && styles.combinedCheckChipActive]}
-                                onPress={() => toggleCombinedKey(tmpl.key)}
-                              >
-                                <Ionicons
-                                  name={checked ? 'checkbox' : 'square-outline'}
-                                  size={15}
-                                  color={checked ? '#FFFFFF' : '#7C3AED'}
-                                />
-                                <Text style={[styles.combinedCheckChipText, checked && styles.combinedCheckChipTextActive]}>
-                                  {tmpl.title}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    )}
-
-                    {/* Quick Variable Inputs for Active Template */}
-                    {selectedMsgTemplate === 'imp_date' && (
-                      <View style={styles.quickInputsGrid}>
-                        <Text style={styles.quickInputsHeading}>Variables for IMP Date Confirmation:</Text>
-                        <View style={styles.quickInputRow}>
-                          <View style={styles.quickInputField}>
-                            <DatePickerSelector
-                              label="Passing (CF) Expiry"
-                              value={formData.cfExpiryDate}
-                              onChange={(v: string) => handleFieldChange('cfExpiryDate', v)}
-                              placeholder="DD/MM/YYYY"
-                              format="DD/MM/YYYY"
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <DatePickerSelector
-                              label="PUC Expiry"
-                              value={formData.pucExpiryDate}
-                              onChange={(v: string) => handleFieldChange('pucExpiryDate', v)}
-                              placeholder="DD/MM/YYYY"
-                              format="DD/MM/YYYY"
-                            />
-                          </View>
-                        </View>
-                        <View style={styles.quickInputRow}>
-                          <View style={styles.quickInputField}>
-                            <DatePickerSelector
-                              label="Gujarat Permit Expiry"
-                              value={formData.gujaratPermitExpiryDate}
-                              onChange={(v: string) => handleFieldChange('gujaratPermitExpiryDate', v)}
-                              placeholder="DD/MM/YYYY (Optional)"
-                              format="DD/MM/YYYY"
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <DatePickerSelector
-                              label="National Permit Expiry"
-                              value={formData.nationalPermitExpiryDate}
-                              onChange={(v: string) => handleFieldChange('nationalPermitExpiryDate', v)}
-                              placeholder="DD/MM/YYYY (Optional)"
-                              format="DD/MM/YYYY"
-                            />
-                          </View>
-                        </View>
-                        <View style={styles.quickInputField}>
-                          <Text style={styles.quickInputLabel}>Insurance Company</Text>
-                          <TextInput
-                            style={styles.quickInputText}
-                            placeholder="e.g. Universal Sompo / Chola / Digit"
-                            placeholderTextColor="#94A3B8"
-                            value={formData.insCompany}
-                            onChangeText={(v: string) => handleFieldChange('insCompany', v)}
-                          />
-                        </View>
-                      </View>
-                    )}
-
-                    {selectedMsgTemplate === 'ncb' && (
-                      <View style={styles.quickInputsGrid}>
-                        <Text style={styles.quickInputsHeading}>Variables for NCB Confirmation:</Text>
-                        <View style={styles.quickInputField}>
-                          <Text style={styles.quickInputLabel}>Previous Year Insurer (PYP Company)</Text>
-                          <TextInput
-                            style={styles.quickInputText}
-                            placeholder="e.g. HDFC ERGO / ICICI Lombard / Digit"
-                            placeholderTextColor="#94A3B8"
-                            value={formData.pypCompany}
-                            onChangeText={(v: string) => handleFieldChange('pypCompany', v)}
-                          />
-                        </View>
-                      </View>
-                    )}
-
-                    {selectedMsgTemplate === 'body_type' && (
-                      <View style={styles.quickInputsGrid}>
-                        <Text style={styles.quickInputsHeading}>Variables for Body Type Mismatch:</Text>
-                        <View style={styles.quickInputRow}>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Body Type as per RC</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="e.g. Open Tipper"
-                              placeholderTextColor="#94A3B8"
-                              value={formData.bodyTypeRc}
-                              onChangeText={(v: string) => handleFieldChange('bodyTypeRc', v)}
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Actual Vehicle Body Type</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="e.g. Closed Box / Container"
-                              placeholderTextColor="#94A3B8"
-                              value={formData.bodyTypeActual}
-                              onChangeText={(v: string) => handleFieldChange('bodyTypeActual', v)}
-                            />
-                          </View>
-                        </View>
-                      </View>
-                    )}
-
-                    {selectedMsgTemplate === 'cheque' && (
-                      <View style={styles.quickInputsGrid}>
-                        <Text style={styles.quickInputsHeading}>Variables for Customer Cheque:</Text>
-                        <View style={styles.quickInputRow}>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Bank Name</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="e.g. HDFC / SBI / ICICI Bank"
-                              placeholderTextColor="#94A3B8"
-                              value={formData.bankName}
-                              onChangeText={(v: string) => handleFieldChange('bankName', v)}
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Cheque Number</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="e.g. 123456"
-                              placeholderTextColor="#94A3B8"
-                              value={formData.chequeNo}
-                              onChangeText={(v: string) => handleFieldChange('chequeNo', v)}
-                            />
-                          </View>
-                        </View>
-                        <View style={styles.quickInputRow}>
-                          <View style={styles.quickInputField}>
-                            <DatePickerSelector
-                              label="Cheque Deposit Date"
-                              value={formData.chequeDepositDate}
-                              onChange={(v: string) => handleFieldChange('chequeDepositDate', v)}
-                              placeholder="DD/MM/YYYY"
-                              format="DD/MM/YYYY"
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Deposit Amount (₹)</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="10,000"
-                              placeholderTextColor="#94A3B8"
-                              keyboardType="numeric"
-                              value={formData.depositAmount}
-                              onChangeText={(v: string) => handleFieldChange('depositAmount', v)}
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Cashback / Discount (₹)</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="0"
-                              placeholderTextColor="#94A3B8"
-                              keyboardType="numeric"
-                              value={formData.discountRs}
-                              onChangeText={(v: string) => handleFieldChange('discountRs', v)}
-                            />
-                          </View>
-                        </View>
-                      </View>
-                    )}
-
-                    {selectedMsgTemplate === 'payment_baki' && (
-                      <View style={styles.quickInputsGrid}>
-                        <Text style={styles.quickInputsHeading}>Variables for Payment Baki:</Text>
-                        <View style={styles.quickInputRow}>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Total Rs From Customer</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="e.g. 48000"
-                              placeholderTextColor="#94A3B8"
-                              keyboardType="numeric"
-                              value={formData.rsFromCustomer}
-                              onChangeText={(v: string) => handleFieldChange('rsFromCustomer', v)}
-                            />
-                          </View>
-                          <View style={styles.quickInputField}>
-                            <Text style={styles.quickInputLabel}>Due Amount (₹)</Text>
-                            <TextInput
-                              style={styles.quickInputText}
-                              placeholder="e.g. 48000"
-                              placeholderTextColor="#94A3B8"
-                              keyboardType="numeric"
-                              value={formData.dueAmount}
-                              onChangeText={(v: string) => handleFieldChange('dueAmount', v)}
-                            />
-                          </View>
-                        </View>
-                        <DatePickerSelector
-                          label="Due Date (DD/MM/YYYY)"
-                          value={formData.dueDate}
-                          onChange={(v: string) => handleFieldChange('dueDate', v)}
-                          placeholder="DD/MM/YYYY"
-                          format="DD/MM/YYYY"
-                        />
-                      </View>
-                    )}
-
-                    {/* Editable Text Area for Live Message Preview & Customization */}
-                    <TextInput
-                      style={styles.editableMsgInput}
-                      multiline
-                      numberOfLines={7}
-                      textAlignVertical="top"
-                      value={getActiveMessageText(selectedMsgTemplate)}
-                      onChangeText={(v: string) => handleMessageChange(selectedMsgTemplate, v)}
-                      placeholder="Live editable message for customer..."
-                      placeholderTextColor="#94A3B8"
-                    />
-
-                    <View style={styles.msgFooterRow}>
-                      <Text style={styles.editableMsgHelp}>
-                        * You can edit any details directly above. Changes are auto-saved.
-                      </Text>
-                      <Pressable onPress={() => handleResetMessage(selectedMsgTemplate)}>
-                        <Text style={styles.resetMsgText}>Reset Template</Text>
+                      <Pressable style={styles.sendWhatsAppBtn} onPress={handleSendWhatsApp}>
+                        <Ionicons name="logo-whatsapp" size={14} color="#FFFFFF" />
+                        <Text style={styles.sendWhatsAppBtnText}>Share on WhatsApp</Text>
                       </Pressable>
                     </View>
+                    <Text style={[styles.editableMsgInput, { minHeight: 0 }]} selectable>
+                      {buildCombinedMessage()}
+                    </Text>
                   </View>
                 </View>
 
@@ -2401,9 +2058,11 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                 </View>
 
                 {/* 7 Required Documents Slots */}
-                <Text style={styles.sectionHeaderTitle}>Upload 7 Required Documents</Text>
+                <Text style={styles.sectionHeaderTitle}>
+                  Upload {isChequeMode(formData.paymentMode) ? 8 : 7} Required Documents
+                </Text>
 
-                {REQUIRED_DOCUMENTS.map((reqDoc, idx) => {
+                {[...REQUIRED_DOCUMENTS, ...(isChequeMode(formData.paymentMode) ? [CHEQUE_PHOTO_DOCUMENT] : [])].map((reqDoc) => {
                   const attachedFiles = (submission?.documents || []).filter((d: any) => d.category === reqDoc.key);
                   const isUploadingThis = uploadingCategory === reqDoc.key;
 
@@ -2651,9 +2310,9 @@ export const PAYMENT_MODE_OPTIONS = [
   { label: '1. Cash', value: 'cash' },
   { label: '2. Online', value: 'online' },
   { label: '3. Customer Cheque (Deposit Amount & Cheque Deposit date)', value: 'customer_cheque' },
-  { label: '4. Credit (Due Date)', value: 'credit' },
+  { label: '4. Credit / Payment Baki', value: 'credit' },
   { label: '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)', value: 'other' },
-  { label: '6. Customer Cheque to be Deposited to Torque AC', value: 'cheque_torque_ac' },
+  { label: '6. Cheque to Torque', value: 'cheque_torque_ac' },
   { label: "7. Staff's Salary", value: 'staff_salary' },
   { label: '8. Policy api ne payment levu', value: 'policy_api_ne_payment_levu' },
   { label: '9. Link ready rakhvi', value: 'link_ready_rakhvi' },

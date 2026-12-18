@@ -10,8 +10,40 @@ import {
 } from 'lucide-react'
 import { fetchApi } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { formatToDateMonthYear } from '@/components/leads/LeadPolicySubmissionModal'
+import { formatToDateMonthYear, isCreditPaymentMode, paymentModeLabel } from '@/components/leads/LeadPolicySubmissionModal'
 import { formatDateDMY, formatDateTimeDMY } from '@/lib/date-format'
+
+/** Credit-type payment details + manager approval badge (staff salary shows the upaad line). */
+function PaymentApprovalInfo({ sub }: { sub: { status: string; formData: Record<string, string | undefined> | null } }) {
+  const fd = sub.formData || {}
+  if (fd.paymentMode === 'other' && fd.otherPaymentDescription) {
+    return (
+      <div className="flex flex-col"><span className="text-slate-500">Payment Description:</span> <span className="font-bold text-slate-900 whitespace-pre-wrap">{fd.otherPaymentDescription}</span></div>
+    )
+  }
+  if (!isCreditPaymentMode(fd.paymentMode)) return null
+  const pendingApproval = !['Documents_Approved', 'Policy_Issued', 'Approved'].includes(sub.status)
+  return (
+    <div className="space-y-1 bg-rose-50/60 p-2 rounded-lg border border-rose-200">
+      {pendingApproval && (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
+          <AlertCircle size={11} /> Credit – manager approval required
+        </span>
+      )}
+      <div className="flex justify-between">
+        <span className="text-purple-700 font-bold">Due Date:</span>
+        <span className="font-bold text-purple-900">{formatToDateMonthYear(fd.creditDueDate || fd.dueDate) || 'N/A'}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-purple-700 font-bold">Credit Amount:</span>
+        <span className="font-bold text-purple-900">{fd.creditAmount ? `₹${fd.creditAmount}` : 'N/A'}</span>
+      </div>
+      {fd.paymentMode === 'staff_salary' && (
+        <div className="font-bold text-purple-900">Upaad: {fd.staffSalaryUserName || 'N/A'} ₹{fd.creditAmount || '0'}</div>
+      )}
+    </div>
+  )
+}
 
 interface PolicySubmissionItem {
   leadId: string
@@ -291,7 +323,7 @@ export default function ManagerDocumentsPage() {
             <div className="flex justify-between"><span className="text-slate-500">Policy Type:</span> <span className="font-bold text-slate-900">{sub.formData?.policyType || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Vehicle Type:</span> <span className="font-bold text-slate-900 text-indigo-700">{sub.formData?.vehicleType || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Category:</span> <span className="font-bold text-slate-900">{sub.formData?.customerCategory || 'N/A'}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">Expiry Date:</span> <span className="font-bold text-slate-900">{formatToDateMonthYear(sub.formData?.expDate) || 'N/A'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Policy Expiry Date:</span> <span className="font-bold text-slate-900">{formatToDateMonthYear(sub.formData?.expDate) || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">NCB Status:</span> <span className="font-bold text-slate-900">{sub.formData?.ncb || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">HP Details:</span> <span className="font-bold text-slate-900">{sub.formData?.hpDetails || 'N/A'}</span></div>
           </div>
@@ -301,14 +333,9 @@ export default function ManagerDocumentsPage() {
             <h6 className="text-[9px] font-black text-slate-400 uppercase">Rates & Premium</h6>
             <div className="flex justify-between"><span className="text-slate-500">Quoted Rate:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Rate Confirm Screenshot:</span> <span className="font-bold text-slate-900">{sub.formData?.rateConfirmationSS || 'N/A'}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">Premium From Customer:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900 capitalize">{sub.formData?.paymentMode || 'N/A'}</span></div>
-            {sub.formData?.paymentMode?.toLowerCase() === 'credit' && (
-              <div className="flex justify-between bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                <span className="text-purple-700 font-bold">Due Date:</span>
-                <span className="font-bold text-purple-900">{formatToDateMonthYear(sub.formData?.dueDate) || 'N/A'}</span>
-              </div>
-            )}
+            <div className="flex justify-between"><span className="text-slate-500">Payment Received:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900">{sub.formData?.paymentMode ? paymentModeLabel(sub.formData.paymentMode) : 'N/A'}</span></div>
+            <PaymentApprovalInfo sub={sub} />
             <div className="flex justify-between"><span className="text-slate-500">IDV Breakup:</span> <span className="font-bold text-slate-900">{sub.formData?.idvBreakup || 'N/A'}</span></div>
           </div>
 
@@ -816,7 +843,7 @@ export default function ManagerDocumentsPage() {
                                 <div className="flex justify-between"><span className="text-slate-500">Policy Type:</span> <span className="font-bold text-slate-900">{sub.formData?.policyType || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Vehicle Type:</span> <span className="font-bold text-slate-900 text-indigo-700">{sub.formData?.vehicleType || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Category:</span> <span className="font-bold text-slate-900">{sub.formData?.customerCategory || 'N/A'}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">Expiry Date:</span> <span className="font-bold text-slate-900">{formatToDateMonthYear(sub.formData?.expDate) || 'N/A'}</span></div>
+                                <div className="flex justify-between"><span className="text-slate-500">Policy Expiry Date:</span> <span className="font-bold text-slate-900">{formatToDateMonthYear(sub.formData?.expDate) || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">NCB Status:</span> <span className="font-bold text-slate-900">{sub.formData?.ncb || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">HP Details:</span> <span className="font-bold text-slate-900">{sub.formData?.hpDetails || 'N/A'}</span></div>
                               </div>
@@ -828,14 +855,9 @@ export default function ManagerDocumentsPage() {
                               <div className="space-y-2 text-xs">
                                 <div className="flex justify-between"><span className="text-slate-500">Quoted Rate:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Rate Confirm Screenshot:</span> <span className="font-bold text-slate-900">{sub.formData?.rateConfirmationSS || 'N/A'}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">Premium From Customer:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900 capitalize">{sub.formData?.paymentMode || 'N/A'}</span></div>
-                                {sub.formData?.paymentMode?.toLowerCase() === 'credit' && (
-                                  <div className="flex justify-between bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                                    <span className="text-purple-700 font-bold">Due Date:</span>
-                                    <span className="font-bold text-purple-900">{formatToDateMonthYear(sub.formData?.dueDate) || 'N/A'}</span>
-                                  </div>
-                                )}
+                                <div className="flex justify-between"><span className="text-slate-500">Payment Received:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
+                                <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900">{sub.formData?.paymentMode ? paymentModeLabel(sub.formData.paymentMode) : 'N/A'}</span></div>
+                                <PaymentApprovalInfo sub={sub} />
                                 <div className="flex justify-between"><span className="text-slate-500">IDV Breakup:</span> <span className="font-bold text-slate-900">{sub.formData?.idvBreakup || 'N/A'}</span></div>
                               </div>
                             </div>
