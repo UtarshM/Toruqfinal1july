@@ -1,5 +1,6 @@
 "use client"
 import AdminLayout from '@/components/layout/AdminLayout'
+import Link from 'next/link'
 import { useState, useEffect } from 'react'
 import { fetchApi } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
@@ -14,7 +15,8 @@ import {
   Mail,
   Smartphone,
   Loader2,
-  CheckCircle2
+  CheckCircle2,
+  Image as ImageIcon
 } from 'lucide-react'
 
 export default function SettingsPage() {
@@ -143,6 +145,15 @@ export default function SettingsPage() {
                 {tab.name}
               </button>
             ))}
+            {isAdmin && (
+              <Link
+                href="/settings/home-banners"
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all text-gray-600 hover:bg-white hover:shadow-sm"
+              >
+                <ImageIcon size={18} />
+                Home Banners
+              </Link>
+            )}
           </div>
 
           {/* Content Area */}

@@ -94,10 +94,8 @@ export async function GET(req: NextRequest) {
       const b: any = shape(r)
       if (b.kind === 'rates' && rates) {
         b.rates = rates
-        // Auto text when the admin left it empty / default
-        if (!r.body) {
-          b.body = rates.changes.map((c: any) => `${c.company} · ${c.category}: ${c.percentage}%`).join('\n')
-        }
+        // Automatic text, shown by the app when the admin left the body empty (body itself is never overwritten)
+        b.autoBody = rates.changes.map((c: any) => `${c.company} · ${c.category}: ${c.percentage}%`).join('\n')
         b.updatedAt = rates.updatedAt > r.updated_at ? rates.updatedAt : r.updated_at
       }
       return b
