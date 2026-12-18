@@ -15,11 +15,14 @@ import OutdoorTab from '@/components/hr/OutdoorTab'
 import TodayTab from '@/components/hr/TodayTab'
 import ApprovalsTab from '@/components/hr/ApprovalsTab'
 import AttendancePermissionTab from '@/components/hr/AttendancePermissionTab'
+import RosterTab from '@/components/hr/RosterTab'
+import SalarySetupTab from '@/components/hr/SalarySetupTab'
+import ArrearsTab from '@/components/hr/ArrearsTab'
 
 export default function HRPage() {
   const { user, permissions } = useAuth()
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<'today' | 'approvals' | 'attendance-permission' | 'attendance' | 'employees' | 'leaves' | 'leave-balance' | 'holidays' | 'advances' | 'outdoor'>('today')
+  const [activeTab, setActiveTab] = useState<'today' | 'approvals' | 'attendance-permission' | 'attendance' | 'employees' | 'leaves' | 'leave-balance' | 'holidays' | 'advances' | 'outdoor' | 'roster' | 'salary-setup' | 'arrears'>('today')
 
   // Employee state
   const [employees, setEmployees] = useState<any[]>([])
@@ -321,6 +324,9 @@ export default function HRPage() {
             ['advances', '💰 Advances & Loans'],
             ['outdoor', '🚗 Outdoor Requests'],
             ['attendance-permission', '📍 Attendance Permission'],
+            ['roster', '🗓️ Shifts & Roster'],
+            ['salary-setup', '🧾 Salary Setup'],
+            ['arrears', '⏳ Arrears'],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -346,6 +352,9 @@ export default function HRPage() {
         {activeTab === 'holidays' && <HolidaysTab />}
         {activeTab === 'advances' && <AdvancesTab />}
         {activeTab === 'outdoor' && <OutdoorTab />}
+        {activeTab === 'roster' && <RosterTab />}
+        {activeTab === 'salary-setup' && <SalarySetupTab />}
+        {activeTab === 'arrears' && <ArrearsTab />}
 
         {/* TAB 1: LEAVE APPLICATIONS DASHBOARD */}
         {activeTab === 'leaves' && (

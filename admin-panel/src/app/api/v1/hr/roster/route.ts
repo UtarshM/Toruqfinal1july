@@ -130,6 +130,11 @@ export async function PUT(req: NextRequest) {
       for (const e of weekly) {
         const dow = Number(e.dow)
         if (!(dow >= 0 && dow <= 6)) continue
+        // "Default" (no shift, not off) removes the weekly override
+        if (!e.isOff && !e.shiftId) {
+          await tx.$executeRawUnsafe(`DELETE FROM hr_shift_weekly WHERE user_id = $1 AND dow = $2`, String(e.userId), dow)
+          continue
+        }
         await tx.$executeRawUnsafe(
           `INSERT INTO hr_shift_weekly (user_id, dow, shift_id, is_off) VALUES ($1, $2, $3::uuid, $4)
            ON CONFLICT (user_id, dow) DO UPDATE SET shift_id = $3::uuid, is_off = $4, updated_at = NOW()`,

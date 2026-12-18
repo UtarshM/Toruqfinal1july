@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import * as XLSX from 'xlsx'
 import { fetchApi } from '@/lib/api'
+import PayrollRunTab from './PayrollRunTab'
 import { getISTDateString } from '@/lib/date-format'
-import { MapPin, BatteryCharging, Navigation, Clock, IndianRupee, Save, Plus, Download, FileText } from 'lucide-react'
+import { MapPin, BatteryCharging, Navigation, Clock, Save, Plus } from 'lucide-react'
 
 export function exportToXlsx(filename: string, sheetName: string, headers: string[], rows: any[][]) {
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows])
@@ -194,191 +195,12 @@ export function GeoTrackingTab() {
   )
 }
 
+// Payroll moved to PayrollRunTab (server-calculated from salary structure; lock/unlock,
+// bank file and payslips). Kept under this name for AttendoAttendancePanel's import.
 export function PayrollTab() {
-  const [month, setMonth] = useState(getISTDateString(0).slice(0, 7))
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [rows, setRows] = useState<any[]>([])
-  const [canManage, setCanManage] = useState(false)
-  const [daysInMonth, setDaysInMonth] = useState(30)
-
-  const loadPayroll = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetchApi(`/api/v1/hr/payroll?month=${month}`)
-      if (res?.success) {
-        setRows(res.rows || [])
-        setCanManage(Boolean(res.canManage))
-        setDaysInMonth(Number(res.daysInMonth || 30))
-      }
-    } catch (e) {
-      console.error('Payroll load error:', e)
-    } finally {
-      setLoading(false)
-    }
-  }, [month])
-
-  useEffect(() => {
-    loadPayroll()
-  }, [loadPayroll])
-
-  const updateRowSalary = (userId: string, baseSalaryStr: string) => {
-    const baseSalary = Math.max(0, Number(baseSalaryStr) || 0)
-    setRows((prev) =>
-      prev.map((r) => {
-        if (r.userId !== userId) return r
-        const perDay = daysInMonth > 0 ? baseSalary / daysInMonth : 0
-        const deductions = Math.round(r.absentDays * perDay)
-        const netAmount = Math.max(0, Math.round(baseSalary - deductions))
-        return { ...r, baseSalary, deductions, netAmount }
-      })
-    )
-  }
-
-  const handleFinalize = async () => {
-    setSaving(true)
-    try {
-      const res = await fetchApi('/api/v1/hr/payroll', {
-        method: 'POST',
-        body: JSON.stringify({
-          month,
-          items: rows.map((r) => ({
-            userId: r.userId,
-            baseSalary: r.baseSalary,
-            deductions: r.deductions,
-            netAmount: r.netAmount,
-            status: 'Finalized',
-          })),
-        }),
-      })
-      if (res?.success) {
-        alert(`Payroll finalized for ${res.count} employees!`)
-        loadPayroll()
-      }
-    } catch (e: any) {
-      alert(e.message || 'Failed to finalize payroll')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const headers = ['Emp ID', 'Employee', 'Role', 'Payable Days', 'Absent', 'OT', 'Base Salary (INR)', 'Deductions (INR)', 'Net Payable (INR)', 'Status']
-  const exportRows = rows.map((r) => [
-    r.empCode,
-    r.fullName,
-    r.role,
-    r.payableDays,
-    r.absentDays,
-    r.overtimeHours,
-    r.baseSalary,
-    r.deductions,
-    r.netAmount,
-    r.status,
-  ])
-
   return (
-    <div className="p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-600">Payroll Month:</span>
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => exportToXlsx(`payroll-${month}.xlsx`, 'Payroll', headers, exportRows)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
-          >
-            <Download size={13} /> Export Excel
-          </button>
-          <button
-            onClick={() => exportToPdf(`Payroll Summary (${month})`, headers, exportRows)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
-          >
-            <FileText size={13} /> Export PDF
-          </button>
-          {canManage && (
-            <button
-              onClick={handleFinalize}
-              disabled={saving || rows.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg disabled:opacity-50"
-            >
-              <IndianRupee size={13} /> {saving ? 'Finalizing...' : 'Finalize Payroll'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="overflow-x-auto border border-slate-200 rounded-lg">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-              <th className="py-2.5 px-3">Employee</th>
-              <th className="py-2.5 px-3">Role</th>
-              <th className="py-2.5 px-2.5 text-center">Payable Days</th>
-              <th className="py-2.5 px-2.5 text-center">Absent</th>
-              <th className="py-2.5 px-2.5 text-center">OT</th>
-              <th className="py-2.5 px-3">Base Salary (₹)</th>
-              <th className="py-2.5 px-3">Deductions (₹)</th>
-              <th className="py-2.5 px-3">Net Payable (₹)</th>
-              <th className="py-2.5 px-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
-              <tr>
-                <td colSpan={9} className="py-8 text-center text-slate-400">
-                  Calculating payroll from muster attendance...
-                </td>
-              </tr>
-            ) : (
-              rows.map((r) => (
-                <tr key={r.userId} className="hover:bg-slate-50">
-                  <td className="py-2 px-3">
-                    <div className="font-bold text-slate-900 uppercase">{r.fullName}</div>
-                    <div className="text-[11px] text-slate-400">{r.empCode}</div>
-                  </td>
-                  <td className="py-2 px-3 uppercase text-slate-700">{r.role}</td>
-                  <td className="py-2 px-2.5 text-center font-bold text-emerald-700">
-                    {r.payableDays} / {daysInMonth}
-                  </td>
-                  <td className="py-2 px-2.5 text-center font-semibold text-rose-600">{r.absentDays}</td>
-                  <td className="py-2 px-2.5 text-center text-slate-700">{r.overtimeHours}</td>
-                  <td className="py-2 px-3">
-                    {canManage ? (
-                      <input
-                        type="number"
-                        value={r.baseSalary}
-                        onChange={(e) => updateRowSalary(r.userId, e.target.value)}
-                        className="w-24 px-2 py-1 text-xs border border-slate-200 rounded bg-white font-semibold"
-                      />
-                    ) : (
-                      `₹${r.baseSalary.toLocaleString('en-IN')}`
-                    )}
-                  </td>
-                  <td className="py-2 px-3 text-rose-600 font-semibold">₹{r.deductions.toLocaleString('en-IN')}</td>
-                  <td className="py-2 px-3 font-extrabold text-slate-900">₹{r.netAmount.toLocaleString('en-IN')}</td>
-                  <td className="py-2 px-3">
-                    <span
-                      className={`px-2 py-0.5 text-[10px] font-bold rounded ${
-                        r.status === 'Finalized'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {r.status}
-                    </span>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+    <div className="p-4">
+      <PayrollRunTab />
     </div>
   )
 }

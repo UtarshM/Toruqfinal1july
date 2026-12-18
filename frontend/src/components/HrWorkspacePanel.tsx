@@ -21,6 +21,8 @@ import OutdoorPanel from './hr/OutdoorPanel';
 import ApprovalsPanel from './hr/ApprovalsPanel';
 import CorrectionsPanel from './hr/CorrectionsPanel';
 import HrTodayCard from './hr/HrTodayCard';
+import PayslipPanel from './hr/PayslipPanel';
+import MyShiftPanel from './hr/MyShiftPanel';
 import { AttendancePermission, getCachedPermission, loadAttendancePermission, MOBILE_PUNCH_OFF, smartPunch } from './hr/punch';
 
 const MAINTENANCE_CATEGORIES = [
@@ -48,7 +50,7 @@ export default function HrWorkspacePanel() {
   const canManageRequests = isSuperAdmin || isManager || isHr;
 
   const [tab, setTab] = useState<
-    'swipes' | 'attendance' | 'leave' | 'advance' | 'outdoor' | 'corrections' | 'approvals' | 'maintenance' | 'stationery' | 'referral' | 'queue'
+    'swipes' | 'attendance' | 'myshift' | 'payslips' | 'leave' | 'advance' | 'outdoor' | 'corrections' | 'approvals' | 'maintenance' | 'stationery' | 'referral' | 'queue'
   >('swipes');
   const [swipes, setSwipes] = useState<any[]>([]);
   const [allSwipes, setAllSwipes] = useState<any[]>([]);
@@ -185,6 +187,8 @@ export default function HrWorkspacePanel() {
         {[
           { id: 'swipes', label: 'Swipes & Duty' },
           { id: 'attendance', label: 'Attendance' },
+          { id: 'myshift', label: 'My Shift' },
+          { id: 'payslips', label: 'Payslips' },
           { id: 'leave', label: 'Leave' },
           { id: 'advance', label: 'Advance / Loan' },
           { id: 'outdoor', label: 'Outdoor' },
@@ -206,6 +210,10 @@ export default function HrWorkspacePanel() {
       </ScrollView>
 
       {tab === 'attendance' && <AttendoAttendanceMobile />}
+
+      {tab === 'myshift' && <MyShiftPanel canPlan={canManageRequests} />}
+
+      {tab === 'payslips' && <PayslipPanel />}
 
       {tab === 'leave' && <LeavePanel />}
 
