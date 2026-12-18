@@ -25,6 +25,7 @@ import { useCacheStore } from '../../src/store/cacheStore';
 import AppFooter from '../../src/components/AppFooter';
 import Sidebar from '../../src/components/Sidebar';
 import LeadPolicySubmissionModal from '../../src/components/LeadPolicySubmissionModal';
+import HomePunchCard from '../../src/components/hr/HomePunchCard';
 
 const { width } = Dimensions.get('window');
 
@@ -634,6 +635,9 @@ export default function DashboardScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#002FA7" />}
         showsVerticalScrollIndicator={false}
       >
+        {/* 1b. ATTENDANCE: punch in / punch out from Home */}
+        <HomePunchCard />
+
         {/* 2. HERO PROMOTIONAL CAROUSEL (Role-Tailored Banners) */}
         <View style={styles.carouselContainer}>
           <ScrollView
