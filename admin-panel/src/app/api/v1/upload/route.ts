@@ -6,7 +6,7 @@ import path from 'path'
 
 export const dynamic = 'force-dynamic'
 
-const ALLOWED_FOLDERS = new Set(['claims', 'policies', 'leads', 'documents', 'rto', 'fitness', 'loans', 'misc'])
+const ALLOWED_FOLDERS = new Set(['claims', 'policies', 'leads', 'documents', 'rto', 'fitness', 'loans', 'banners', 'misc'])
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.csv'])
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
