@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 /**
  * Home screen banners (up to 4 slides), edited by admins only.
  *  slot 1: General announcement   slot 2: Rate calculator update (auto-filled from latest rate changes)
- *  slot 3: Social media post (shareable image)   slot 4: optional custom slide
+ *  slot 3: Social media post (shareable image)   slot 4: Birthday post (today's birthdays, automatic)
  */
 let ensured = false
 async function ensureTable() {
@@ -33,14 +33,38 @@ async function ensureTable() {
       (1, 'announcement', 'Welcome to Torque', 'Company announcements appear here', '#002FA7', TRUE, '', ''),
       (2, 'rates', 'Rate calculator updated', 'Latest commission rates', '#059669', TRUE, 'Open calculator', '/(protected)/rate-calculator'),
       (3, 'social', 'Share with your customers', 'Tap Share to post on WhatsApp', '#7C3AED', TRUE, 'Share', ''),
-      (4, 'custom', '', '', '#D97706', FALSE, '', '')
+      (4, 'birthday', 'Happy Birthday!', 'Wishing you a wonderful year ahead', '#D97706', TRUE, '', '')
     ON CONFLICT (slot) DO NOTHING`)
+  // Slot 4 is the Birthday slide (older installs seeded an empty, inactive custom slide)
+  await prisma.$executeRawUnsafe(
+    `UPDATE app_home_banners SET kind = 'birthday', title = 'Happy Birthday!', subtitle = 'Wishing you a wonderful year ahead', is_active = TRUE
+      WHERE slot = 4 AND kind = 'custom' AND title = ''`
+  )
   ensured = true
 }
 
 function isBannerAdmin(ctx: { role?: string | null; permissions?: string[]; email?: string | null }) {
   const r = (ctx.role || '').toUpperCase()
   return r === 'SUPER ADMIN' || r === 'SUPER_ADMIN' || r === 'ADMIN' || (ctx.permissions || []).includes('*')
+}
+
+/** Employees whose birthday is today (IST). */
+async function todaysBirthdays() {
+  try {
+    const ist = new Date(Date.now() + 5.5 * 3600 * 1000)
+    const rows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT u.id::text AS id, u."fullName" AS name, r.name AS role
+         FROM users u LEFT JOIN roles r ON r.id = u."roleId"
+        WHERE u."isActive" = TRUE AND u."deletedAt" IS NULL AND u."dateOfBirth" IS NOT NULL
+          AND EXTRACT(MONTH FROM u."dateOfBirth") = $1 AND EXTRACT(DAY FROM u."dateOfBirth") = $2
+        ORDER BY u."fullName"`,
+      ist.getUTCMonth() + 1,
+      ist.getUTCDate()
+    )
+    return rows.map((r) => ({ id: r.id, name: r.name || 'Team member', role: r.role || '' }))
+  } catch {
+    return []
+  }
 }
 
 /** Latest rate changes, used to fill the "Rate calculator update" slide automatically. */
@@ -89,7 +113,7 @@ export async function GET(req: NextRequest) {
     const rows: any[] = await prisma.$queryRawUnsafe(
       `SELECT * FROM app_home_banners ${all ? '' : 'WHERE is_active = TRUE'} ORDER BY slot`
     )
-    const rates = await rateSummary()
+    const [rates, birthdays] = await Promise.all([rateSummary(), todaysBirthdays()])
     const items = rows.map((r) => {
       const b: any = shape(r)
       if (b.kind === 'rates' && rates) {
@@ -97,6 +121,13 @@ export async function GET(req: NextRequest) {
         // Automatic text, shown by the app when the admin left the body empty (body itself is never overwritten)
         b.autoBody = rates.changes.map((c: any) => `${c.company} · ${c.category}: ${c.percentage}%`).join('\n')
         b.updatedAt = rates.updatedAt > r.updated_at ? rates.updatedAt : r.updated_at
+      }
+      if (b.kind === 'birthday') {
+        b.birthdays = birthdays
+        // Automatic wish text when the admin left the body empty
+        b.autoBody = birthdays.length
+          ? `🎂 Happy birthday ${birthdays.map((x) => x.name).join(', ')}!`
+          : 'No birthdays today'
       }
       return b
     })

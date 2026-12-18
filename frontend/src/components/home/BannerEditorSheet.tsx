@@ -28,7 +28,7 @@ const SLOT_LABEL: Record<number, string> = {
   1: 'Announcement',
   2: 'Rate update',
   3: 'Social post',
-  4: 'Custom',
+  4: 'Birthday',
 };
 
 type Form = Pick<
@@ -260,7 +260,7 @@ export default function BannerEditorSheet({ visible, initialSlot, onClose, onSav
                 onChange={(v) => set('body', v)}
                 max={1000}
                 multiline
-                help={kind === 'rates' ? 'Leave body empty to show the latest rate changes automatically.' : undefined}
+                help={kind === 'rates' ? 'Leave body empty to show the latest rate changes automatically.' : kind === 'birthday' ? 'Leave body empty to wish today\'s birthdays automatically (from employees\' date of birth).' : undefined}
               />
 
               <Text style={styles.label}>Image</Text>

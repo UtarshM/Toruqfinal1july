@@ -1,4 +1,4 @@
-export type BannerKind = 'announcement' | 'rates' | 'social' | 'custom'
+export type BannerKind = 'announcement' | 'rates' | 'social' | 'birthday' | 'custom'
 
 export interface RateChange {
   company: string
@@ -31,7 +31,7 @@ export const SLOT_LABELS: Record<number, string> = {
   1: 'Slide 1 · General announcement',
   2: 'Slide 2 · Rate calculator update',
   3: 'Slide 3 · Social media post',
-  4: 'Slide 4 · Custom',
+  4: 'Slide 4 · Birthday post',
 }
 
 export const SWATCHES = ['#002FA7', '#059669', '#7C3AED', '#D97706', '#E11D48', '#0F172A']

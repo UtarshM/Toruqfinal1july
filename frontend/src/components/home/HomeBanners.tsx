@@ -23,7 +23,7 @@ import { api } from '../../utils/api';
 import BannerEditorSheet from './BannerEditorSheet';
 import { ErrorRetry, HC, openLink, Skeleton, timeAgo } from './homeUi';
 
-export type BannerKind = 'announcement' | 'rates' | 'social' | 'custom';
+export type BannerKind = 'announcement' | 'rates' | 'social' | 'birthday' | 'custom';
 
 export interface HomeBanner {
   slot: number;
@@ -39,6 +39,7 @@ export interface HomeBanner {
   isActive: boolean;
   updatedAt: string;
   autoBody?: string;
+  birthdays?: { id: string; name: string; role: string }[];
   rates?: { updatedAt: string; changes: { company: string; category: string; percentage: number }[] };
 }
 
@@ -259,6 +260,42 @@ export default function HomeBanners({ refreshKey = 0 }: { refreshKey?: number })
             )}
             <View style={{ flex: 1 }} />
             {renderCta({ ...b, ctaLabel: b.ctaLabel || 'Open calculator' }, '/(protected)/rate-calculator')}
+          </View>
+        </View>
+      );
+    }
+
+    if (b.kind === 'birthday') {
+      const people = b.birthdays || [];
+      const wish = b.body || (people.length ? `Happy birthday ${people.map((p) => p.name).join(', ')}! 🎉` : b.autoBody || 'No birthdays today');
+      return (
+        <View key={b.slot} style={[styles.slide, w, { backgroundColor: bg }]}>
+          {b.imageUrl ? (
+            <Image source={{ uri: b.imageUrl }} style={[StyleSheet.absoluteFill, { opacity: 0.35 }]} resizeMode="cover" accessibilityIgnoresInvertColors />
+          ) : null}
+          <View style={styles.decor} />
+          <View style={styles.slideInner}>
+            <View style={styles.slideTop}>
+              <View style={styles.tag}>
+                <Ionicons name="gift" size={11} color={HC.white} />
+                <Text style={styles.tagText}>{people.length ? `${people.length} BIRTHDAY${people.length > 1 ? 'S' : ''} TODAY` : 'BIRTHDAYS'}</Text>
+              </View>
+              {editButton(b)}
+            </View>
+            <Text style={styles.title} numberOfLines={1}>{b.title || 'Happy Birthday!'} 🎂</Text>
+            <Text style={styles.body} numberOfLines={3}>{wish}</Text>
+            <View style={{ flex: 1 }} />
+            {people.length > 0 && (
+              <Pressable
+                onPress={() => shareWhatsApp({ ...b, shareText: b.shareText || wish })}
+                style={[styles.ctaBtn, { backgroundColor: '#25D366', alignSelf: 'flex-start' }]}
+                accessibilityRole="button"
+                accessibilityLabel="Send birthday wishes on WhatsApp"
+              >
+                <Ionicons name="logo-whatsapp" size={15} color={HC.white} />
+                <Text style={[styles.ctaText, { color: HC.white }]}>Send wishes</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       );

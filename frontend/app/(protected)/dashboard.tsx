@@ -355,7 +355,7 @@ export default function DashboardScreen() {
         <HomeBanners refreshKey={homeRefreshKey} />
 
         {/* 2. WORKSPACE (non-admins only) */}
-        {!isAdmin && <WorkspaceSection refreshKey={homeRefreshKey} />}
+        <WorkspaceSection refreshKey={homeRefreshKey} />
 
         {/* 3. SCOREBOARD (admins see full team boards + policies) */}
         <ScoreboardSection refreshKey={homeRefreshKey} />

@@ -65,13 +65,13 @@ export default function WorkspaceSection({ refreshKey = 0 }: { refreshKey?: numb
         }
       />
       <View style={styles.grid}>
-        {TILES.map((t) => {
+        {TILES.map((t, i) => {
           const n = t.count && counts ? counts[t.count] : null;
           return (
             <Pressable
               key={t.key}
               onPress={() => router.push(t.path as any)}
-              style={({ pressed }) => [styles.tile, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [styles.tile, i >= 3 && styles.tileWide, pressed && { opacity: 0.7 }]}
               accessibilityRole="button"
               accessibilityLabel={n !== null ? `${t.label}, ${n}` : t.label}
             >
@@ -96,18 +96,26 @@ export default function WorkspaceSection({ refreshKey = 0 }: { refreshKey?: numb
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 16, paddingTop: 20 },
   retry: { color: HC.primary, fontWeight: '700', fontSize: 12 },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  // 5 square boxes: 3 on the first row, 2 on the second
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  tile: {
+    width: '31.5%',
+    aspectRatio: 1,
     backgroundColor: HC.white,
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: HC.border,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   },
-  tile: { width: '20%', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 2 },
-  iconWrap: { width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  tileWide: { width: '48.5%', aspectRatio: 1.6 },
+  iconWrap: { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',
     top: -6,
@@ -122,6 +130,6 @@ const styles = StyleSheet.create({
     borderColor: HC.white,
   },
   badgeText: { color: HC.white, fontSize: 10, fontWeight: '800' },
-  label: { marginTop: 6, fontSize: 11, fontWeight: '700', color: HC.ink, textAlign: 'center' },
+  label: { marginTop: 8, fontSize: 13, fontWeight: '700', color: HC.ink, textAlign: 'center' },
   countSkel: { marginTop: 4, width: 18, height: 4, borderRadius: 2, backgroundColor: HC.border },
 });
