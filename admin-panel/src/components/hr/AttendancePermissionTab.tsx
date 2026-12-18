@@ -25,7 +25,6 @@ const TOGGLES: { field: ToggleField; label: string }[] = [
   { field: 'mobilePunch', label: 'Mobile punch' },
   { field: 'geofence', label: 'Geofence' },
   { field: 'photoRequired', label: 'Photo' },
-  { field: 'autoPunchOut', label: 'Auto punch-out' },
 ]
 
 const mapsUrl = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`
@@ -200,7 +199,7 @@ export default function AttendancePermissionTab() {
           <div>
             <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">Attendance permission</h3>
             <p className="text-[11px] font-medium text-gray-500 mt-1">
-              Auto punch-out runs every night at 8:30 PM and adds a punch-out at the shift end time for anyone still punched in.
+              Employees punch out themselves. A day without a punch-out is paid as a half day and flagged for HR (staff can raise a Missed Punch request).
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
