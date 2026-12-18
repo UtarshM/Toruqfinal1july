@@ -109,6 +109,7 @@ interface Props {
 export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReason }: Props) {
   const [now, setNow] = useState(Date.now());
   const [noteFor, setNoteFor] = useState<null | 'outdoor_duty' | 'personal_work'>(null);
+  const [lunchPick, setLunchPick] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -188,7 +189,9 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
               onPress={() =>
                 o.type === 'outdoor_duty' || o.type === 'personal_work'
                   ? setNoteFor(o.type)
-                  : onSwipe(o.type, '')
+                  : o.type === 'lunch_out'
+                    ? setLunchPick(true)
+                    : onSwipe(o.type, '')
               }
               style={({ pressed }) => [
                 styles.opt,
@@ -275,6 +278,37 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
           </Pressable>
         </View>
       </Modal>
+
+      {/* Lunch: at office or outside office */}
+      <Modal visible={lunchPick} transparent animationType="slide" onRequestClose={() => setLunchPick(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setLunchPick(false)} />
+        <View style={styles.sheet}>
+          <View style={styles.grabber} />
+          <Text style={styles.sheetTitle}>Lunch Out</Text>
+          <Text style={styles.sheetSub}>Where are you having lunch?</Text>
+          {[
+            { note: 'Lunch at office', icon: 'business-outline' as const, color: '#059669' },
+            { note: 'Lunch outside office', icon: 'walk-outline' as const, color: '#D97706' },
+          ].map((o) => (
+            <Pressable
+              key={o.note}
+              onPress={() => {
+                setLunchPick(false);
+                onSwipe('lunch_out', o.note);
+              }}
+              style={({ pressed }) => [styles.lunchOpt, { borderColor: o.color + '55' }, pressed && { opacity: 0.7 }]}
+              accessibilityRole="button"
+              accessibilityLabel={o.note}
+            >
+              <View style={[styles.lunchIcon, { backgroundColor: o.color + '18' }]}>
+                <Ionicons name={o.icon} size={22} color={o.color} />
+              </View>
+              <Text style={styles.lunchText}>{o.note}</Text>
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+            </Pressable>
+          ))}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -330,6 +364,9 @@ const styles = StyleSheet.create({
   tlLine: { flex: 1, width: 2, backgroundColor: '#E2E8F0', marginTop: 2 },
   tlLabel: { fontSize: 13, fontWeight: '600', color: '#0F172A' },
   tlNote: { fontSize: 12, color: '#64748B', marginTop: 1 },
+  lunchOpt: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, padding: 12, backgroundColor: '#FFFFFF' },
+  lunchIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  lunchText: { flex: 1, fontSize: 15, fontWeight: '700', color: '#0F172A' },
   tlTime: { fontSize: 12, color: '#64748B', fontWeight: '600' },
   backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.4)' },
   sheet: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32, gap: 10 },
