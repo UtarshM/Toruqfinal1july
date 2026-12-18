@@ -5,6 +5,17 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { api } from '../../utils/api';
 import PunchCard, { Swipe } from '../PunchCard';
+import {
+  AttendancePermission,
+  distanceM,
+  getCachedPermission,
+  getLastFix,
+  getLocationFix,
+  loadAttendancePermission,
+  LocationFix,
+  MOBILE_PUNCH_OFF,
+  smartPunch,
+} from './punch';
 
 /**
  * Punch in / punch out straight from the Home screen.
@@ -15,6 +26,18 @@ export default function HomePunchCard() {
   const [swipes, setSwipes] = useState<Swipe[]>([]);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [perm, setPerm] = useState<AttendancePermission | null>(getCachedPermission());
+  const [fix, setFix] = useState<LocationFix | null>(getLastFix());
+
+  const loadPerm = useCallback(async () => {
+    const p = await loadAttendancePermission(true);
+    setPerm(p);
+    // Only read location silently (no prompt) to show distance to the office.
+    if (p?.branch) {
+      const r = await getLocationFix(false);
+      if (r.fix) setFix(r.fix);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -30,7 +53,8 @@ export default function HomePunchCard() {
   useFocusEffect(
     useCallback(() => {
       load();
-    }, [load])
+      loadPerm();
+    }, [load, loadPerm])
   );
 
   const sendGeoPing = async (note: string, showAlert: boolean) => {
@@ -51,8 +75,13 @@ export default function HomePunchCard() {
   const onSwipe = async (type: string, note: string) => {
     setBusy(true);
     try {
-      const res: any = await api.post('/hr/swipes', { swipeType: type, note });
-      const item: Swipe = res?.item || { id: `local-${Date.now()}`, swipeType: type, note, createdAt: new Date().toISOString() };
+      const res = await smartPunch(type, note);
+      if (!res) {
+        setBusy(false);
+        return;
+      }
+      if (res.fix) setFix(res.fix);
+      const item: Swipe = res.item || { id: `local-${Date.now()}`, swipeType: type, note, createdAt: new Date().toISOString() };
       setSwipes((prev) => [item, ...prev]);
       setBusy(false);
       load();
@@ -82,8 +111,34 @@ export default function HomePunchCard() {
         </Pressable>
       </View>
 
+      {perm?.branch ? (
+        <View style={styles.geoRow}>
+          <Text style={styles.geoText} numberOfLines={1}>
+            📍 {perm.branch.name}
+            {fix ? ` · ${distanceM(fix, perm.branch).toLocaleString('en-IN')} m away` : ''}
+          </Text>
+          {perm.geofence && fix ? (
+            (() => {
+              const inside = distanceM(fix, perm.branch) <= perm.branch.radius_m;
+              const color = inside ? '#059669' : '#E11D48';
+              return (
+                <View style={[styles.geoChip, { backgroundColor: color + '1A' }]}>
+                  <Text style={[styles.geoChipText, { color }]}>{inside ? 'Inside office area' : 'Outside office area'}</Text>
+                </View>
+              );
+            })()
+          ) : null}
+        </View>
+      ) : null}
+
       {loaded ? (
-        <PunchCard swipes={swipes} busy={busy} onSwipe={onSwipe} onGeoPing={() => sendGeoPing('Manual GPS check-in', true)} />
+        <PunchCard
+          swipes={swipes}
+          busy={busy}
+          onSwipe={onSwipe}
+          onGeoPing={() => sendGeoPing('Manual GPS check-in', true)}
+          lockedReason={perm && !perm.mobile_punch ? MOBILE_PUNCH_OFF : null}
+        />
       ) : (
         <View style={styles.skeleton} />
       )}
@@ -120,6 +175,10 @@ const styles = StyleSheet.create({
   titleLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   link: { fontSize: 13, fontWeight: '700', color: '#002FA7' },
+  geoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  geoText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#64748B' },
+  geoChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  geoChipText: { fontSize: 11, fontWeight: '800' },
   skeleton: { height: 260, borderRadius: 20, backgroundColor: '#F1F5F9' },
   quickRow: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 12, borderWidth: 1, borderColor: '#EEF2F7' },
   quick: { flex: 1, alignItems: 'center', gap: 6 },
