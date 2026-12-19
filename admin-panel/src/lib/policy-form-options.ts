@@ -11,7 +11,6 @@ export const POLICY_TYPES = [
   PT_NORMAL_FULL,
   PT_NIL_DEP_100,
   PT_NIL_DEP_50,
-  PT_TP_OWNER_PA,
   PT_TP,
 ] as const
 
@@ -106,42 +105,52 @@ export const FUEL_TYPES = [
 export const VEHICLE_CLASSES = [
   'Private Vehicle',
   'Commercial Vehicle',
-  'GCV - Goods Carrying / Loading Vehicle',
-  'Other / MISC D',
 ] as const
 
 export const VC_PRIVATE = 'Private Vehicle'
 export const VC_COMMERCIAL = 'Commercial Vehicle'
+/** Legacy class names — mapped to Commercial Vehicle when loading old submissions. */
 export const VC_GCV = 'GCV - Goods Carrying / Loading Vehicle'
 export const VC_OTHER = 'Other / MISC D'
 
+export const SUB_3W_PASSENGER = '3W (Passenger)'
+export const GCV_HEAVY = 'LGV / MGV / HGV'
+
+export const PASSENGER_SUBS = [SUB_3W_PASSENGER, 'Taxi / Maxi', 'Bus (Passenger, Staff, School Bus)'] as const
+export const GOODS_SUBS = ['3W GCV - Loading Rixa', GCV_HEAVY, 'Commercial Tractor'] as const
+
 export const VEHICLE_SUBS: Record<string, readonly string[]> = {
   [VC_PRIVATE]: ['2W', 'LMV'],
-  [VC_COMMERCIAL]: ['3W', 'Taxi / Maxi', 'Bus (Passenger, Staff, School Bus)'],
-  [VC_GCV]: ['3W GCV - Loading Rixa', 'LGV / MGV / HGV', 'Commercial Tractor'],
-  [VC_OTHER]: ['Agriculture Tractor', 'Trailer', 'Other Vehicle'],
+  [VC_COMMERCIAL]: [
+    ...PASSENGER_SUBS,
+    ...GOODS_SUBS,
+    'Agriculture Tractor',
+    'Trailer',
+    'Other Vehicle',
+  ],
 }
-
-export const GCV_HEAVY = 'LGV / MGV / HGV'
 
 export const VEHICLE_TYPE_COMBINED: readonly string[] = VEHICLE_CLASSES.flatMap((c) =>
   (VEHICLE_SUBS[c] || []).map((s) => `${c} → ${s}`),
 )
 
-/** Gujarat Permit is compulsory for Commercial Vehicle, or GCV with GVW above 3000 kg. */
-export function needsGujaratPermit(vehicleClass: unknown, gvw: unknown): boolean {
-  if (vehicleClass === VC_COMMERCIAL) return true
-  return vehicleClass === VC_GCV && Number(String(gvw ?? '').replace(/[^0-9.]/g, '')) > 3000
+const gvwNum = (gvw: unknown): number => Number(String(gvw ?? '').replace(/[^0-9.]/g, '')) || 0
+
+/** Gujarat Permit is compulsory for passenger subs, or goods subs with GVW above 3000 kg. */
+export function needsGujaratPermit(vehicleSub: unknown, gvw: unknown): boolean {
+  const sub = String(vehicleSub ?? '')
+  if ((PASSENGER_SUBS as readonly string[]).includes(sub)) return true
+  return (GOODS_SUBS as readonly string[]).includes(sub) && gvwNum(gvw) > 3000
 }
 
-/** CF expiry is shown for Commercial Vehicle or GCV. */
+/** CF expiry is shown for any Commercial Vehicle. */
 export function needsCfAndNationalPermit(vehicleClass: unknown): boolean {
-  return vehicleClass === VC_COMMERCIAL || vehicleClass === VC_GCV
+  return vehicleClass === VC_COMMERCIAL
 }
 
-/** National Permit expiry: only GCV with GVW above 7500 kg. */
-export function needsNationalPermit(vehicleClass: unknown, gvw: unknown): boolean {
-  return vehicleClass === VC_GCV && Number(String(gvw ?? '').replace(/[^0-9.]/g, '')) > 7500
+/** National Permit expiry: only LGV / MGV / HGV with GVW above 7500 kg. */
+export function needsNationalPermit(vehicleSub: unknown, gvw: unknown): boolean {
+  return vehicleSub === GCV_HEAVY && gvwNum(gvw) >= 7500
 }
 
 export function normalizePolicyType(value: unknown): string {
@@ -152,6 +161,7 @@ export function normalizePolicyType(value: unknown): string {
   if (lower === 'comprehensive' || lower.startsWith('normal full')) return PT_NORMAL_FULL
   if (lower.includes('nil') && lower.includes('50')) return PT_NIL_DEP_50
   if (lower.includes('nil dep') || lower.includes('zero') || lower.includes('100')) return PT_NIL_DEP_100
+  if (lower.startsWith('third party with owner pa')) return PT_TP
   if (lower === 'tp' || lower === 'third party (tp)' || lower === 'third party' || lower.startsWith('third party (third party vadu')) return PT_TP
   // Own Damage and anything unknown: keep the old value (shown as an "(old)" option)
   return raw
@@ -205,6 +215,30 @@ export function deriveVehicleSteps(
   gvw?: unknown,
   prev?: { vehicleClass?: unknown; vehicleSub?: unknown; gcvType?: unknown },
 ): VehicleSteps {
+  return normalizeVehicleSteps(deriveRawVehicleSteps(vehicleType, gvw, prev))
+}
+
+/** Map legacy classes (GCV / Other / MISC D / Commercial) to Commercial Vehicle and old '3W' to '3W (Passenger)'. */
+function normalizeVehicleSteps(s: VehicleSteps): VehicleSteps {
+  let cls = s.vehicleClass
+  let sub = s.vehicleSub
+  if (cls === VC_GCV || cls === VC_OTHER || cls === 'Commercial') cls = VC_COMMERCIAL
+  if (cls === VC_COMMERCIAL && sub === '3W') sub = SUB_3W_PASSENGER
+  if (cls && !(VEHICLE_SUBS[cls] || []).includes(sub)) sub = ''
+  return { vehicleClass: cls, vehicleSub: sub, gvw: sub === GCV_HEAVY ? s.gvw : '' }
+}
+
+const LEGACY_VEHICLE_SUBS: Record<string, readonly string[]> = {
+  [VC_COMMERCIAL]: [...VEHICLE_SUBS[VC_COMMERCIAL], '3W'],
+  [VC_GCV]: ['3W GCV - Loading Rixa', 'LGV / MGV / HGV', 'Commercial Tractor'],
+  [VC_OTHER]: ['Agriculture Tractor', 'Trailer', 'Other Vehicle'],
+}
+
+function deriveRawVehicleSteps(
+  vehicleType: unknown,
+  gvw?: unknown,
+  prev?: { vehicleClass?: unknown; vehicleSub?: unknown; gcvType?: unknown },
+): VehicleSteps {
   const v = String(vehicleType ?? '')
   const g = gvw !== undefined && gvw !== null ? String(gvw) : ''
   const out: VehicleSteps = { vehicleClass: '', vehicleSub: '', gvw: g }
@@ -212,8 +246,8 @@ export function deriveVehicleSteps(
   // Current keys
   const pc = String(prev?.vehicleClass ?? '')
   const ps = String(prev?.vehicleSub ?? '')
-  if ((VEHICLE_CLASSES as readonly string[]).includes(pc)) {
-    const sub = (VEHICLE_SUBS[pc] || []).includes(ps) ? ps : ''
+  if ((VEHICLE_CLASSES as readonly string[]).includes(pc) || pc === VC_GCV || pc === VC_OTHER) {
+    const sub = (LEGACY_VEHICLE_SUBS[pc] || VEHICLE_SUBS[pc] || []).includes(ps) ? ps : ''
     return { vehicleClass: pc, vehicleSub: sub, gvw: sub === GCV_HEAVY ? gvwFrom(v, g) : '' }
   }
   // Previous 3-step keys

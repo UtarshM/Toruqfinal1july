@@ -1,13 +1,17 @@
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { canSeeRateMargins } from '@/lib/rate-privacy'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET(req: NextRequest) {
-  const { error } = await validateAuth(req)
-  if (error) return error
+  const { context, error } = await validateAuth(req)
+  if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!canSeeRateMargins(context)) {
+    return NextResponse.json({ error: 'Profit and margin are visible to Admin only. Use /rates/quote.' }, { status: 403 })
+  }
 
   try {
     const { searchParams } = new URL(req.url)

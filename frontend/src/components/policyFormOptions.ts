@@ -8,6 +8,7 @@ const opts = (values: string[]): Option[] => values.map((v) => ({ label: v, valu
 export const POLICY_TYPE_NORMAL_FULL = 'Normal Full (50%)';
 export const POLICY_TYPE_NIL_DEP_100 = 'Nil Dep with 100% IMT 23';
 export const POLICY_TYPE_NIL_DEP_50 = 'Nil Dep with 50% IMT 23';
+/** @deprecated no longer an option; saved values map to Third Party. */
 export const POLICY_TYPE_TP_OWNER_PA = 'Third Party with Owner PA';
 export const POLICY_TYPE_THIRD_PARTY = 'Third Party';
 /** @deprecated kept for older imports; same as the 100% Nil Dep option. */
@@ -17,7 +18,6 @@ export const POLICY_TYPE_VALUES = [
   POLICY_TYPE_NORMAL_FULL,
   POLICY_TYPE_NIL_DEP_100,
   POLICY_TYPE_NIL_DEP_50,
-  POLICY_TYPE_TP_OWNER_PA,
   POLICY_TYPE_THIRD_PARTY,
 ];
 
@@ -37,7 +37,7 @@ export function normalizePolicyType(raw: any): string {
   if (lower === 'comprehensive' || lower.startsWith('normal full')) return POLICY_TYPE_NORMAL_FULL;
   if (lower.includes('nil') && lower.includes('50')) return POLICY_TYPE_NIL_DEP_50;
   if (lower.includes('nil dep') || lower.includes('zero') || lower.includes('100')) return POLICY_TYPE_NIL_DEP_100;
-  if (lower.includes('owner pa')) return POLICY_TYPE_TP_OWNER_PA;
+  if (lower.includes('owner pa')) return POLICY_TYPE_THIRD_PARTY;
   if (lower === 'tp' || lower === 'third party (tp)' || lower.startsWith('third party')) return POLICY_TYPE_THIRD_PARTY;
   return s;
 }
@@ -104,20 +104,33 @@ export const FUEL_TYPE_OPTIONS: Option[] = opts([
 
 export const VC_PRIVATE = 'Private Vehicle';
 export const VC_COMMERCIAL = 'Commercial Vehicle';
+/** Legacy classes (no longer options) — derived to Commercial Vehicle. */
 export const VC_GCV = 'GCV - Goods Carrying / Loading Vehicle';
 export const VC_OTHER = 'Other / MISC D';
 
-export const VEHICLE_CLASS_OPTIONS: Option[] = opts([VC_PRIVATE, VC_COMMERCIAL, VC_GCV, VC_OTHER]);
+export const VEHICLE_CLASS_OPTIONS: Option[] = opts([VC_PRIVATE, VC_COMMERCIAL]);
 
+export const PCV_3W = '3W (Passenger)';
 export const GCV_3W = '3W GCV - Loading Rixa';
 export const GCV_HEAVY = 'LGV / MGV / HGV';
 export const PCV_BUS = 'Bus (Passenger, Staff, School Bus)';
 
+export const PASSENGER_SUBS = [PCV_3W, 'Taxi / Maxi', PCV_BUS];
+export const GOODS_SUBS = [GCV_3W, GCV_HEAVY, 'Commercial Tractor'];
+
 export const VEHICLE_SUB_OPTIONS: Record<string, Option[]> = {
   [VC_PRIVATE]: opts(['2W', 'LMV']),
-  [VC_COMMERCIAL]: opts(['3W', 'Taxi / Maxi', PCV_BUS]),
-  [VC_GCV]: opts([GCV_3W, GCV_HEAVY, 'Commercial Tractor']),
-  [VC_OTHER]: opts(['Agriculture Tractor', 'Trailer', 'Other Vehicle']),
+  [VC_COMMERCIAL]: opts([
+    PCV_3W,
+    'Taxi / Maxi',
+    PCV_BUS,
+    GCV_3W,
+    GCV_HEAVY,
+    'Commercial Tractor',
+    'Agriculture Tractor',
+    'Trailer',
+    'Other Vehicle',
+  ]),
 };
 
 /** LGV 0–7500, MGV 7501–12000, HGV above 12000 (kg). */
@@ -145,19 +158,24 @@ export type VehicleSteps = {
 };
 
 /** True when a Gujarat Permit is compulsory / its expiry should be shown. */
+const gvwNum = (s: Partial<VehicleSteps>) => Number(String(s.gvw ?? '').replace(/,/g, '') || 0);
+
+/** Passenger subs always; goods subs when GVW > 3000 kg (only LGV/MGV/HGV has GVW). */
 export function needsGujaratPermit(s: Partial<VehicleSteps>): boolean {
-  if (s.vehicleClass === VC_COMMERCIAL) return true;
-  return s.vehicleClass === VC_GCV && Number(String(s.gvw ?? '').replace(/,/g, '') || 0) > 3000;
+  if (s.vehicleClass !== VC_COMMERCIAL) return false;
+  const sub = String(s.vehicleSub ?? '');
+  if (PASSENGER_SUBS.includes(sub)) return true;
+  return GOODS_SUBS.includes(sub) && gvwNum(s) > 3000;
 }
 
-/** CF expiry applies to Commercial Vehicle and GCV. */
+/** CF expiry applies to any Commercial Vehicle. */
 export function needsCfExpiry(s: Partial<VehicleSteps>): boolean {
-  return s.vehicleClass === VC_COMMERCIAL || s.vehicleClass === VC_GCV;
+  return s.vehicleClass === VC_COMMERCIAL;
 }
 
-/** National Permit expiry: only GCV with GVW above 7500 kg. */
+/** National Permit expiry: only LGV / MGV / HGV with GVW above 7500 kg. */
 export function needsNationalPermit(s: Partial<VehicleSteps>): boolean {
-  return s.vehicleClass === VC_GCV && Number(String(s.gvw ?? '').replace(/,/g, '') || 0) > 7500;
+  return s.vehicleClass === VC_COMMERCIAL && s.vehicleSub === GCV_HEAVY && gvwNum(s) >= 7500;
 }
 
 // ---- Rate ----
@@ -166,7 +184,7 @@ const RATE_TYPE_SUBS = [GCV_HEAVY, 'Commercial Tractor', 'Taxi / Maxi'];
 /** Rate (Torque / Angel) applies only to LGV/MGV/HGV, Commercial Tractor and Taxi / Maxi. */
 export const showsRateType = (vehicleSub: any) => RATE_TYPE_SUBS.includes(String(vehicleSub ?? ''));
 
-/** Combined string, e.g. 'GCV - Goods Carrying / Loading Vehicle → LGV / MGV / HGV → MGV (GVW 9000 kg)'. */
+/** Combined string, e.g. 'Commercial Vehicle → LGV / MGV / HGV → MGV (GVW 9000 kg)'. */
 export function buildVehicleType(s: Partial<VehicleSteps>): string {
   const parts: string[] = [];
   if (s.vehicleClass) parts.push(s.vehicleClass);
@@ -205,6 +223,23 @@ function gvwFrom(v: string, g: string): string {
  * (vehicleClass 'Commercial' + vehicleSub PCV/GCV/Other + gcvType), or an old combined vehicleType string.
  */
 export function deriveVehicleSteps(fd: any): VehicleSteps {
+  const s = deriveVehicleStepsRaw(fd);
+  // Map legacy classes onto the two current classes.
+  if (s.vehicleClass === VC_GCV || s.vehicleClass === VC_OTHER || s.vehicleClass === 'Commercial') {
+    s.vehicleClass = VC_COMMERCIAL;
+  }
+  if (s.vehicleClass === VC_COMMERCIAL && s.vehicleSub === '3W') s.vehicleSub = PCV_3W;
+  if (s.vehicleClass && s.vehicleSub && !(VEHICLE_SUB_OPTIONS[s.vehicleClass] || []).some((o) => o.value === s.vehicleSub)) {
+    s.vehicleSub = '';
+  }
+  if (s.vehicleSub !== GCV_HEAVY) {
+    s.gvw = '';
+    s.gvwClass = '';
+  }
+  return s;
+}
+
+function deriveVehicleStepsRaw(fd: any): VehicleSteps {
   const d = fd || {};
   const v = String(d.vehicleType ?? '');
   const g = String(d.gvw ?? '').trim();
@@ -215,9 +250,10 @@ export function deriveVehicleSteps(fd: any): VehicleSteps {
   const cls = String(d.vehicleClass ?? '');
   const sub = String(d.vehicleSub ?? '');
 
-  // Current shape
-  if (VEHICLE_SUB_OPTIONS[cls]) {
-    const valid = VEHICLE_SUB_OPTIONS[cls].some((o) => o.value === sub) ? sub : '';
+  // Current shape (and the previous 4-class shape, mapped by the wrapper)
+  if (VEHICLE_SUB_OPTIONS[cls] || cls === VC_GCV || cls === VC_OTHER) {
+    if (cls === VC_COMMERCIAL && sub === '3W') return make(VC_COMMERCIAL, PCV_3W);
+    const valid = (VEHICLE_SUB_OPTIONS[cls] || VEHICLE_SUB_OPTIONS[VC_COMMERCIAL]).some((o) => o.value === sub) ? sub : '';
     return make(cls, valid, g);
   }
 

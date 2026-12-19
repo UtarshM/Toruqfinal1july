@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
+import { canSeeRateMargins } from '@/lib/rate-privacy'
 
 export const dynamic = 'force-dynamic'
 
@@ -117,9 +118,15 @@ export async function GET(req: NextRequest) {
     const items = rows.map((r) => {
       const b: any = shape(r)
       if (b.kind === 'rates' && rates) {
-        b.rates = rates
+        // Margin % is confidential: only Super Admin / Admin see the percentages
+        const showPct = canSeeRateMargins(context)
+        b.rates = showPct
+          ? rates
+          : { ...rates, changes: rates.changes.map((c: any) => ({ company: c.company, category: c.category })) }
         // Automatic text, shown by the app when the admin left the body empty (body itself is never overwritten)
-        b.autoBody = rates.changes.map((c: any) => `${c.company} · ${c.category}: ${c.percentage}%`).join('\n')
+        b.autoBody = rates.changes
+          .map((c: any) => (showPct ? `${c.company} · ${c.category}: ${c.percentage}%` : `${c.company} · ${c.category} updated`))
+          .join('\n')
         b.updatedAt = rates.updatedAt > r.updated_at ? rates.updatedAt : r.updated_at
       }
       if (b.kind === 'birthday') {

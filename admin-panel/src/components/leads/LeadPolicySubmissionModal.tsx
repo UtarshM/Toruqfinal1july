@@ -98,9 +98,9 @@ export const VEHICLE_TYPE_OPTIONS = VEHICLE_TYPE_COMBINED
 export const PAYMENT_MODE_OPTIONS = [
   { label: '1. Cash', value: 'cash' },
   { label: '2. Online', value: 'online' },
-  { label: '3. Customer Cheque (Deposit Amount & Cheque Deposit date)', value: 'customer_cheque' },
+  { label: '3. Customer Cheque', value: 'customer_cheque' },
   { label: '4. Credit / Payment Baki', value: 'credit' },
-  { label: '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)', value: 'other' },
+  { label: '5. Other', value: 'other' },
   { label: '6. Cheque to Torque', value: 'cheque_torque_ac' },
   { label: "7. Staff's Salary", value: 'staff_salary' },
   { label: '8. Policy api ne payment levu', value: 'policy_api_ne_payment_levu' },
@@ -202,6 +202,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     vehicleType: 'Private Vehicle → LMV',
     vehicleClass: 'Private Vehicle',
     vehicleSub: 'LMV',
+    vehicleDescription: '',
     gvw: '',
     gvwClass: '',
     fuelType: '',
@@ -209,6 +210,12 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     customerCategory: 'OPC-Our Premium Customer',
     policyCount: 1.0,
     regNo: lead?.vehicleNo || '',
+    rateCategoryId: '',
+    rateCategoryName: '',
+    rateCompanyId: '',
+    rateCompanyName: '',
+    netPremium: '',
+    totalPremium: '',
     rate: '',
     rateConfirmationSS: 'YES',
     rsFromCustomer: '',
@@ -261,6 +268,83 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
+  // Rate-calculator style Segment → Company → Net / Total → Approved Rate (server-calculated).
+  // Percentage / profit / benefit are never read, shown or saved here.
+  type RateOption = { id: string; name: string }
+  type RateRelation = { companyId: string; categoryId: string | null; status: number }
+  const [rateCategories, setRateCategories] = useState<RateOption[]>([])
+  const [rateCompanies, setRateCompanies] = useState<RateOption[]>([])
+  const [rateRelations, setRateRelations] = useState<RateRelation[]>([])
+  const [quoteLoadingKey, setQuoteLoadingKey] = useState('')
+  const [quoteResult, setQuoteResult] = useState<{ key: string; found: boolean; remarks: string } | null>(null)
+  // Inputs of the loaded submission — avoids re-quoting a saved rate on open
+  const lastQuoteKeyRef = useRef<string>('')
+
+  useEffect(() => {
+    const ts = Date.now()
+    const toOptions = (list: unknown): RateOption[] =>
+      Array.isArray(list) ? list.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })) : []
+    Promise.all([
+      fetchApi(`/api/v1/rates/categories?t=${ts}`).catch(() => []),
+      fetchApi(`/api/v1/rates/companies?t=${ts}`).catch(() => []),
+      fetchApi(`/api/v1/rates/relationships?t=${ts}`).catch(() => []),
+    ]).then(([cats, comps, rels]) => {
+      setRateCategories(toOptions(cats))
+      setRateCompanies(toOptions(comps))
+      setRateRelations(Array.isArray(rels)
+        ? rels.map((r: { companyId: string; categoryId?: string | null; status: number | string }) => ({ companyId: r.companyId, categoryId: r.categoryId ?? null, status: Number(r.status) }))
+        : [])
+    })
+  }, [])
+
+  const companiesForSegment = formData.rateCategoryId
+    ? rateCompanies.filter(c => rateRelations.some(r => r.status === 1 && r.companyId === c.id && r.categoryId === formData.rateCategoryId))
+    : []
+
+  const quoteKey = (fd: Record<string, unknown>): string =>
+    fd?.rateCompanyId && toAmount(fd.netPremium) > 0 && toAmount(fd.totalPremium) > 0
+      ? [fd.rateCompanyId, fd.rateCategoryId || '', toAmount(fd.netPremium), toAmount(fd.totalPremium)].join('|')
+      : ''
+
+  const currentQuoteKey = quoteKey(formData)
+  const quoteLoading = !!currentQuoteKey && quoteLoadingKey === currentQuoteKey
+  const quoteNotFound = !!currentQuoteKey && quoteResult?.key === currentQuoteKey && !quoteResult.found
+  const quoteRemarks = currentQuoteKey && quoteResult?.key === currentQuoteKey && quoteResult.found ? quoteResult.remarks : ''
+
+  useEffect(() => {
+    if (!currentQuoteKey) return
+    if (currentQuoteKey === lastQuoteKeyRef.current) return
+    lastQuoteKeyRef.current = ''
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setQuoteLoadingKey(currentQuoteKey)
+      try {
+        const [companyId, categoryId, netPremium, totalPremium] = currentQuoteKey.split('|')
+        const res = await fetchApi('/api/v1/rates/quote', {
+          method: 'POST',
+          body: JSON.stringify({ companyId, categoryId: categoryId || undefined, netPremium: Number(netPremium), totalPremium: Number(totalPremium) }),
+        })
+        if (cancelled) return
+        const found = !!res?.found
+        const rate = found && res?.rate !== null && res?.rate !== undefined ? String(res.rate) : ''
+        setQuoteResult({ key: currentQuoteKey, found, remarks: found ? String(res?.remarks || '') : '' })
+        setFormData((prev: Record<string, unknown>) => ({
+          ...prev,
+          rate,
+          rsFromCustomer: String(prev.rsFromCustomer ?? '').trim() === '' && rate ? rate : prev.rsFromCustomer,
+        }))
+      } catch (err) {
+        if (!cancelled) console.error('Failed to calculate approved rate:', err)
+      } finally {
+        if (!cancelled) setQuoteLoadingKey('')
+      }
+    }, 400)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [currentQuoteKey])
+
   // Single combined customer message — each field once, customer full name
   const buildCombinedMessage = (): string => {
     const L = fullLead || lead
@@ -275,6 +359,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     add('City', formData.customerCity)
     add('Vehicle No', formData.regNo || L?.vehicleNo)
     add('Vehicle Category', formData.vehicleType)
+    add('Vehicle Description', formData.vehicleDescription)
     if (showsRateType(formData.vehicleSub)) add('Rate', formData.rateType)
     add('Body Type', formData.bodyType)
     add('Fuel Type', formData.fuelType)
@@ -284,11 +369,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       if (formData.ncbStatus === NCB_WITHOUT) add('Without NCB Reason', formData.ncbReason)
       add('Inspection', formData.inspectionStatus)
     }
-    add('Insurance Company', formData.insCompany)
+    add('Segment', formData.rateCategoryName)
+    add('Insurance Company', formData.rateCompanyName || formData.insCompany)
+    if (formData.netPremium) add('Net Premium', `₹${formData.netPremium}`)
+    if (formData.totalPremium) add('Total Premium (with GST)', `₹${formData.totalPremium}`)
     add('Policy Expiry Date', formatToDateMonthYear(formData.expDate))
     if (needsCfAndNationalPermit(formData.vehicleClass)) add('CF Expiry Date', formData.cfExpiryDate)
-    if (needsGujaratPermitFor(formData.vehicleClass, formData.gvw)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry)
-    if (needsNationalPermitFor(formData.vehicleClass, formData.gvw)) add('National Permit Expiry Date', formData.nationalPermitExpiry)
+    if (needsGujaratPermitFor(formData.vehicleSub, formData.gvw)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry)
+    if (needsNationalPermitFor(formData.vehicleSub, formData.gvw)) add('National Permit Expiry Date', formData.nationalPermitExpiry)
     add('PUC Expiry Date', formData.pucExpiryDate)
     if (formData.rate) add('Approved Rate', `₹${formData.rate}`)
     if (formData.rsFromCustomer) add('Rs from Customer', `₹${formData.rsFromCustomer}`)
@@ -343,6 +431,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
           const steps = deriveVehicleSteps(fd.vehicleType, fd.gvw, fd)
           const loadedVehicleType = buildVehicleType(steps) || fd.vehicleType || 'Private Vehicle → LMV'
           const isCredit = isCreditPaymentMode(fd.paymentMode)
+          if (fd.rate) lastQuoteKeyRef.current = quoteKey(fd)
           setFormData((prev: any) => ({
             ...prev,
             ...fd,
@@ -417,7 +506,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     const baki = hasBox ? computeBaki(formData.rsFromCustomer, formData.receivedAmount) : 0
     const showNcb = showsNcbAndInspection(formData.policyType)
     const ncbStatus = showNcb ? (formData.ncbStatus || '') : ''
-    const showNp = needsNationalPermitFor(formData.vehicleClass, formData.gvw)
+    const showNp = needsNationalPermitFor(formData.vehicleSub, formData.gvw)
     return {
       ...rest,
       vehicleType: buildVehicleType(formData) || formData.vehicleType,
@@ -653,21 +742,26 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}`,
       `*Vehicle Category:* ${formData.vehicleType || ''}`,
     ]
+    if (String(formData.vehicleDescription || '').trim()) lines.push(`*Vehicle Description:* ${formData.vehicleDescription}`)
     if (showsRateType(formData.vehicleSub)) lines.push(`*Rate:* ${formData.rateType || ''}`)
     lines.push(
       `*Body Type:* ${formData.bodyType || ''}`,
       `*Fuel Type:* ${formData.fuelType || ''}`,
     )
     if (needsCfAndNationalPermit(formData.vehicleClass)) lines.push(`*CF Expiry Date:* ${formData.cfExpiryDate || ''}`)
-    if (needsGujaratPermitFor(formData.vehicleClass, formData.gvw)) lines.push(`*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}`)
-    if (needsNationalPermitFor(formData.vehicleClass, formData.gvw)) lines.push(`*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}`)
+    if (needsGujaratPermitFor(formData.vehicleSub, formData.gvw)) lines.push(`*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}`)
+    if (needsNationalPermitFor(formData.vehicleSub, formData.gvw)) lines.push(`*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}`)
     lines.push(
       `*PUC Expiry Date:* ${formData.pucExpiryDate || ''}`,
       `*Customer Type:* ${formData.customerType || 'Existing'}`,
       `*Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}`,
       `*Policy Count:* ${formData.policyCount ?? 1.0}`,
       `*Reg No:* ${formData.regNo || L?.vehicleNo || ''}`,
-      `*Approved Rate / Quotation:* ${formData.rate || ''}`,
+      `*Segment:* ${formData.rateCategoryName || ''}`,
+      `*Insurance Company:* ${formData.rateCompanyName || formData.insCompany || ''}`,
+      `*Net Premium (₹):* ${formData.netPremium || ''}`,
+      `*Total Premium with GST (₹):* ${formData.totalPremium || ''}`,
+      `*Approved Rate:* ${formData.rate || ''}`,
       `*Rs from Customer (₹):* ${formData.rsFromCustomer || ''}`,
       `*Rate Confirmation SS:* ${formData.rateConfirmationSS || 'YES'}`,
       `*Other Works:* ${formData.otherWorks || ''}`,
@@ -725,9 +819,9 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     })
   }
   const gvwInfo = formData.vehicleSub === GCV_HEAVY ? gvwClassOf(formData.gvw) : null
-  const needsGujaratPermit = needsGujaratPermitFor(formData.vehicleClass, formData.gvw)
+  const needsGujaratPermit = needsGujaratPermitFor(formData.vehicleSub, formData.gvw)
   const showCf = needsCfAndNationalPermit(formData.vehicleClass)
-  const showNationalPermit = needsNationalPermitFor(formData.vehicleClass, formData.gvw)
+  const showNationalPermit = needsNationalPermitFor(formData.vehicleSub, formData.gvw)
   const showRateType = showsRateType(formData.vehicleSub)
   const showNcbInspection = showsNcbAndInspection(formData.policyType)
   const isCreditMode = isCreditPaymentMode(formData.paymentMode)
@@ -1084,6 +1178,15 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                         ))}
                       </select>
                     )}
+                    {formData.vehicleClass && (
+                      <textarea
+                        rows={2}
+                        placeholder="Vehicle Description (make / model / notes)"
+                        value={formData.vehicleDescription || ''}
+                        onChange={e => setFormData({ ...formData, vehicleDescription: e.target.value })}
+                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    )}
                     {formData.vehicleSub === GCV_HEAVY && (
                       <div className="mt-2 space-y-1.5">
                         <input
@@ -1358,14 +1461,93 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
                   <div className="space-y-3">
                     <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Approved Rate / Quotation (₹) *</label>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Segment *</label>
+                      <select
+                        value={formData.rateCategoryId || ''}
+                        onChange={e => {
+                          const cat = rateCategories.find(c => c.id === e.target.value)
+                          setFormData((prev: Record<string, unknown>) => ({
+                            ...prev,
+                            rateCategoryId: cat?.id || '',
+                            rateCategoryName: cat?.name || '',
+                            rateCompanyId: '',
+                            rateCompanyName: '',
+                            rate: '',
+                          }))
+                        }}
+                        className={inputCls}
+                      >
+                        <option value="">Select segment...</option>
+                        {rateCategories.map(c => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Insurance Company *</label>
+                      <select
+                        value={formData.rateCompanyId || ''}
+                        disabled={!formData.rateCategoryId}
+                        onChange={e => {
+                          const comp = rateCompanies.find(c => c.id === e.target.value)
+                          setFormData((prev: Record<string, unknown>) => ({
+                            ...prev,
+                            rateCompanyId: comp?.id || '',
+                            rateCompanyName: comp?.name || '',
+                            insCompany: comp?.name || prev.insCompany || '',
+                            rate: '',
+                          }))
+                        }}
+                        className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
+                      >
+                        <option value="">{formData.rateCategoryId ? 'Select company...' : 'Select segment first'}</option>
+                        {formData.rateCompanyId && !companiesForSegment.some(c => c.id === formData.rateCompanyId) && (
+                          <option value={formData.rateCompanyId}>{formData.rateCompanyName || 'Selected company'}</option>
+                        )}
+                        {companiesForSegment.map(c => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Net Premium (₹) *</label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 5000"
+                          value={formData.netPremium || ''}
+                          onChange={e => setFormData({ ...formData, netPremium: e.target.value, rate: formData.rateCompanyId ? '' : formData.rate })}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Total Premium (with GST) (₹) *</label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 5900"
+                          value={formData.totalPremium || ''}
+                          onChange={e => setFormData({ ...formData, totalPremium: e.target.value, rate: formData.rateCompanyId ? '' : formData.rate })}
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Approved Rate (auto)</label>
                       <input
                         type="text"
-                        placeholder="e.g. 6168"
-                        value={formData.rate}
-                        onChange={e => setFormData({ ...formData, rate: e.target.value })}
-                        className={inputCls}
+                        readOnly
+                        placeholder={formData.rateCompanyId ? 'Enter Net & Total Premium' : 'Select segment & company'}
+                        value={quoteLoading ? 'Calculating...' : (formData.rate || '')}
+                        className={`${inputCls} bg-slate-100 cursor-not-allowed`}
                       />
+                      {quoteNotFound && (
+                        <p className="mt-1 text-[10px] font-bold text-rose-600">No rate set for this company/segment</p>
+                      )}
+                      {!quoteNotFound && quoteRemarks && (
+                        <p className="mt-1 text-[10px] font-bold text-slate-500">{quoteRemarks}</p>
+                      )}
                     </div>
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">Rs from Customer (₹) *</label>

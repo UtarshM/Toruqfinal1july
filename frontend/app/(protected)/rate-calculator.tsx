@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   View,
@@ -182,7 +182,9 @@ export default function RateCalculatorScreen() {
   const { user } = useAuth();
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
+  // Profit and margin % are visible to Super Admin / Admin only (Managers and staff only get the server-calculated Rate)
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper === 'ADMIN' ||
+    isSuperAdminEmail || (user?.permissions || []).includes('*');
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -216,15 +218,11 @@ export default function RateCalculatorScreen() {
       const ts = Date.now();
       const fetchJson = async (path: string) => {
         try {
-          const res = await Promise.race([
-            fetch(`${BASE_URL}/api/v1${path}`, {
-              method: 'GET',
-              headers: { 'Cache-Control': 'no-cache' },
-            }),
+          // Authenticated request: /rates/relationships requires login (and strips % / profit for non-admins)
+          return await Promise.race([
+            api.get(path),
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
           ]);
-          if (!res || !(res as Response).ok) return null;
-          return await (res as Response).json();
         } catch (err: any) {
           console.warn(`[RateCalc] Fetch ${path} note:`, err?.message || err);
           return null;
@@ -290,7 +288,12 @@ export default function RateCalculatorScreen() {
 
       getCacheItem('rate_relationships').then((data) => {
         if (isMounted && data && Array.isArray(data) && data.length > 0) {
-          const activeRels = data.filter((r: any) => r.status === 1 || r.status === 2 || r.status === undefined);
+          let activeRels = data.filter((r: any) => r.status === 1 || r.status === 2 || r.status === undefined);
+          // Non-admins must never keep % / profit on the device (e.g. a cache written by an older app version)
+          if (!isAdmin && activeRels.some((r: any) => r.percentage !== undefined || r.profit !== undefined)) {
+            activeRels = activeRels.map(({ percentage, profit, ...rest }: any) => ({ ...rest, hasRate: percentage !== undefined && percentage !== null }));
+            setCacheItem('rate_relationships', activeRels).catch(() => {});
+          }
           setRelationships(activeRels);
         }
       });
@@ -301,7 +304,7 @@ export default function RateCalculatorScreen() {
       return () => {
         isMounted = false;
       };
-    }, [fetchMasterData])
+    }, [fetchMasterData, isAdmin])
   );
 
   // Build dropdown strictly from active (status === 1) Quotation Relationships
@@ -372,133 +375,86 @@ export default function RateCalculatorScreen() {
     return null;
   }, [relationships, allAvailableCompanies]);
 
-  // Synchronize calcState with latest relationships whenever relationships change
+  // % / profit from a locally cached rule. Only Super Admin / Admin may ever hold or see them.
+  const readLocalRule = useCallback((rel: any) => {
+    const pct = isAdmin && rel?.percentage !== undefined && rel?.percentage !== null ? parseFloat(String(rel.percentage)) || 0 : 0;
+    const prof = isAdmin && rel?.profit !== undefined && rel?.profit !== null ? parseFloat(String(rel.profit)) || 0 : 0;
+    return { pct, prof };
+  }, [isAdmin]);
+
+  // Keep remarks (and, for admins, the rule values) in sync with the latest relationships
   useEffect(() => {
     if (!calcState.companyId || relationships.length === 0) return;
-
     const compRel = findMatchingRelationship(calcState.companyId);
-    if (compRel) {
-      const pct = compRel.percentage !== undefined && compRel.percentage !== null ? parseFloat(String(compRel.percentage)) : 0;
-      const prof = compRel.profit !== undefined && compRel.profit !== null ? parseFloat(String(compRel.profit)) : 0;
-      const rem = compRel.remarks || '';
-
-      setCalcState(cur => {
-        const net = parseFloat(cur.netPremium) || 0;
-        const total = parseFloat(cur.totalPremium) || 0;
-
-        let rVal = cur.rate;
-        let bVal = cur.benefit;
-        if (pct > 0 && prof >= 0 && net > 0 && total > 0) {
-          const rateNum = Math.round(total - (net * (pct / 100)) + prof);
-          rVal = String(rateNum);
-          bVal = String(Math.round(total - rateNum));
-        }
-
-        if (cur.percentage === pct && cur.profit === prof && cur.remarks === rem && cur.rate === rVal && cur.benefit === bVal) {
-          return cur;
-        }
-
-        return {
-          ...cur,
-          percentage: pct,
-          profit: prof,
-          remarks: rem,
-          rate: rVal,
-          benefit: bVal
-        };
-      });
-    }
-  }, [relationships, allAvailableCompanies, calcState.companyId, findMatchingRelationship]);
-
-  // Instant Local Rule Lookup on Company Selection (0ms)
-  const handleSelectCompany = (companyId: string) => {
-    // Find matching relationship locally from SQLite / Seed cached array
-    const compRel = findMatchingRelationship(companyId);
-
-    const pct = compRel?.percentage !== undefined && compRel?.percentage !== null ? parseFloat(String(compRel.percentage)) : 0;
-    const prof = compRel?.profit !== undefined && compRel?.profit !== null ? parseFloat(String(compRel.profit)) : 0;
-    const rem = compRel?.remarks || '';
-
+    if (!compRel) return;
+    const { pct, prof } = readLocalRule(compRel);
+    const rem = compRel.remarks || '';
     setCalcState(cur => {
-      const net = parseFloat(cur.netPremium) || 0;
-      const total = parseFloat(cur.totalPremium) || 0;
-
-      let rVal = '';
-      let bVal = '';
-      if (pct > 0 && prof >= 0 && net > 0 && total > 0) {
-        // Calculator 1 rule formula: Rate = Total - (Net * Pct / 100) + Profit
-        const rateNum = Math.round(total - (net * (pct / 100)) + prof);
-        rVal = String(rateNum);
-        bVal = String(Math.round(total - rateNum));
-      }
-
-      return {
-        ...cur,
-        companyId,
-        percentage: pct,
-        profit: prof,
-        remarks: rem,
-        rate: rVal,
-        benefit: bVal
-      };
+      if (cur.remarks === rem && (!isAdmin || (cur.percentage === pct && cur.profit === prof))) return cur;
+      return isAdmin ? { ...cur, remarks: rem, percentage: pct, profit: prof } : { ...cur, remarks: rem };
     });
+  }, [relationships, calcState.companyId, findMatchingRelationship, readLocalRule, isAdmin]);
 
-    // Fallback background check if rule was not found in cache
-    if (!compRel && companyId) {
-      const lookupUrl = `/rates/relationships/lookup?companyId=${companyId}`;
-      api.get(lookupUrl).then(res => {
-        const data = res?.data ?? res;
-        if (data && (data.qtr_percentage > 0 || data.qtr_profit !== undefined || data.qtr_remarks)) {
-          setCalcState(cur => {
-            const p = data.qtr_percentage || cur.percentage;
-            const pr = data.qtr_profit !== undefined ? data.qtr_profit : cur.profit;
-            const remText = data.qtr_remarks || cur.remarks;
-            const net = parseFloat(cur.netPremium) || 0;
-            const total = parseFloat(cur.totalPremium) || 0;
-
-            let rVal = cur.rate;
-            let bVal = cur.benefit;
-            if (p > 0 && pr >= 0 && net > 0 && total > 0) {
-              const rateNum = Math.round(total - (net * (p / 100)) + pr);
-              rVal = String(rateNum);
-              bVal = String(Math.round(total - rateNum));
-            }
-
-            return {
-              ...cur,
-              percentage: p,
-              profit: pr,
-              remarks: remText,
-              rate: rVal,
-              benefit: bVal
-            };
-          });
-        }
-      }).catch(() => { });
+  // Rate / Benefit are calculated on the server (POST /rates/quote), debounced 400ms.
+  const quoteSeq = useRef(0);
+  useEffect(() => {
+    const net = parseFloat(calcState.netPremium) || 0;
+    const total = parseFloat(calcState.totalPremium) || 0;
+    const seq = ++quoteSeq.current;
+    if (!calcState.companyId || !(net > 0) || !(total > 0)) {
+      setCalcState(cur => (cur.rate === '' && cur.benefit === '' ? cur : { ...cur, rate: '', benefit: '' }));
+      return;
     }
+    const companyId = calcState.companyId;
+    const timer = setTimeout(async () => {
+      try {
+        const res: any = await api.post('/rates/quote', { companyId, netPremium: net, totalPremium: total });
+        if (seq !== quoteSeq.current) return;
+        const data = res?.data ?? res;
+        const hasRate = typeof data?.rate === 'number';
+        setCalcState(cur => ({
+          ...cur,
+          rate: hasRate ? String(data.rate) : '',
+          benefit: hasRate ? String(typeof data.benefit === 'number' ? data.benefit : Math.round(total - data.rate)) : '',
+          remarks: data?.remarks || cur.remarks,
+          ...(isAdmin && typeof data?.percentage === 'number' ? { percentage: data.percentage } : {}),
+          ...(isAdmin && typeof data?.profit === 'number' ? { profit: data.profit } : {}),
+        }));
+      } catch (err: any) {
+        if (seq !== quoteSeq.current) return;
+        console.warn('[RateCalc] Quote failed:', err?.message || err);
+        // Offline fallback for Super Admin / Admin only (they already hold the rule values)
+        setCalcState(cur => {
+          if (isAdmin && cur.percentage > 0 && cur.profit >= 0) {
+            const rateNum = Math.round(total - (net * (cur.percentage / 100)) + cur.profit);
+            return { ...cur, rate: String(rateNum), benefit: String(Math.round(total - rateNum)) };
+          }
+          return { ...cur, rate: '', benefit: '' };
+        });
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [calcState.companyId, calcState.netPremium, calcState.totalPremium, isAdmin]);
+
+  // Instant local rule lookup on company selection (remarks; % / profit for admins only)
+  const handleSelectCompany = (companyId: string) => {
+    const compRel = findMatchingRelationship(companyId);
+    const { pct, prof } = readLocalRule(compRel);
+    const rem = compRel?.remarks || '';
+    setCalcState(cur => ({
+      ...cur,
+      companyId,
+      percentage: pct,
+      profit: prof,
+      remarks: rem,
+      rate: '',
+      benefit: ''
+    }));
   };
 
-  // Live Premium Calculation (Calculator 1 Rules)
+  // Premium inputs: the Rate is refreshed by the debounced server quote above
   const handlePremiumChange = (field: 'netPremium' | 'totalPremium', value: string) => {
-    setCalcState(cur => {
-      const updated = { ...cur, [field]: value };
-      const net = parseFloat(field === 'netPremium' ? value : cur.netPremium) || 0;
-      const total = parseFloat(field === 'totalPremium' ? value : cur.totalPremium) || 0;
-      const pct = cur.percentage || 0;
-      const prof = cur.profit || 0;
-
-      if (pct > 0 && prof >= 0 && net > 0 && total > 0) {
-        // Calculator 1 formula: Rate = Total - (Net * Pct / 100) + Profit
-        const rateNum = Math.round(total - (net * (pct / 100)) + prof);
-        updated.rate = String(rateNum);
-        updated.benefit = String(Math.round(total - rateNum));
-      } else {
-        updated.rate = '';
-        updated.benefit = '';
-      }
-
-      return updated;
-    });
+    setCalcState(cur => ({ ...cur, [field]: value }));
   };
 
   const handleClearCurrent = () => {
@@ -523,7 +479,7 @@ export default function RateCalculatorScreen() {
         companyName: comp?.name || '',
         netPremium: calcState.netPremium,
         totalPremium: calcState.totalPremium,
-        profit: calcState.profit,
+        ...(isAdmin ? { profit: calcState.profit } : {}),
         rate: calcState.rate,
         benefit: calcState.benefit,
         remarks: calcState.remarks
@@ -531,10 +487,10 @@ export default function RateCalculatorScreen() {
 
       const res = await api.post('/rates/calculations', {
         date: new Date().toISOString().split('T')[0],
-        percentage: calcState.percentage,
+        ...(isAdmin ? { percentage: calcState.percentage } : {}),
         calculator1: subPayload,
-        calculator2: { ...emptySubCalc },
-        calculator3: { ...emptySubCalc }
+        calculator2: { companyId: '', netPremium: '', totalPremium: '', rate: '', benefit: '', remarks: '' },
+        calculator3: { companyId: '', netPremium: '', totalPremium: '', rate: '', benefit: '', remarks: '' }
       });
       const data = res?.data ?? res;
       if (data?.success) {

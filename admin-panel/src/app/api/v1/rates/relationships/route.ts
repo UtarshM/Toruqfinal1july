@@ -2,17 +2,16 @@ import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getCachedRateData, setCachedRateData, invalidateRateCache } from '@/lib/rate-cache'
+import { canSeeRateMargins, stripMargins } from '@/lib/rate-privacy'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET(req: NextRequest) {
-  try {
-    const authHeader = req.headers.get('Authorization')
-    if (authHeader) {
-      await validateAuth(req).catch(() => null)
-    }
-  } catch {}
+  // Login required; profit and margin % are returned to Super Admin / Admin only
+  const { context, error } = await validateAuth(req)
+  if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const showMargins = canSeeRateMargins(context)
 
   try {
     const relations = await prisma.quotationRelationship.findMany({
@@ -24,7 +23,7 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: 'desc' }
     })
 
-    return NextResponse.json(relations, {
+    return NextResponse.json(showMargins ? relations : relations.map((r: any) => stripMargins(r)), {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       }
