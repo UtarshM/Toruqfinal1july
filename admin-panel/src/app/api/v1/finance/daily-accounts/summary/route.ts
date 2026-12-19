@@ -73,7 +73,57 @@ export async function GET(req: NextRequest) {
     closing.other = r2(opening.other + income.other - expense.other)
     closing.total = r2(closing.cash + closing.online + closing.other)
 
-    return NextResponse.json({ date, opening, income, expense, closing })
+    // Staff-wise totals for the day. Entries with a user id group by that id; free-text
+    // names group case-insensitively; entries with neither go under 'Not assigned'.
+    const staffRows = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
+      `
+      SELECT
+        staff_user_id AS "staffUserId",
+        CASE WHEN staff_user_id IS NULL THEN LOWER(TRIM(COALESCE(staff_name, ''))) END AS "nameKey",
+        MAX(TRIM(COALESCE(staff_name, ''))) AS "staffName",
+        ${['income', 'expense']
+          .flatMap((k) =>
+            ['cash', 'online', 'other'].map(
+              (m) =>
+                `COALESCE(SUM(CASE WHEN ${KIND_SQL} = '${k}' AND ${MODE_BUCKET_SQL} = '${m}' THEN amount ELSE 0 END), 0)::float8 AS "${k}_${m}"`
+            )
+          )
+          .join(',\n        ')}
+      FROM "daily_accounts"
+      WHERE entry_date = $1::date
+      GROUP BY 1, 2
+      `,
+      date
+    )
+    const byStaff = staffRows
+      .map((row) => {
+        const pick = (k: 'income' | 'expense'): Bucket => {
+          const b = {
+            cash: r2(Number(row[`${k}_cash`]) || 0),
+            online: r2(Number(row[`${k}_online`]) || 0),
+            other: r2(Number(row[`${k}_other`]) || 0),
+            total: 0,
+          }
+          b.total = r2(b.cash + b.online + b.other)
+          return b
+        }
+        const inc = pick('income')
+        const exp = pick('expense')
+        const name = String(row.staffName || '').trim()
+        return {
+          staffName: name || 'Not assigned',
+          staffUserId: (row.staffUserId as string | null) || null,
+          unassigned: !row.staffUserId && !name,
+          income: inc,
+          expense: exp,
+          net: r2(inc.total - exp.total),
+        }
+      })
+      .sort((a, b) =>
+        a.unassigned !== b.unassigned ? (a.unassigned ? 1 : -1) : a.staffName.localeCompare(b.staffName)
+      )
+
+    return NextResponse.json({ date, opening, income, expense, closing, byStaff })
   } catch (err) {
     console.error('[DailyAccounts Summary] Error:', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : "Internal Server Error" }, { status: 500 })

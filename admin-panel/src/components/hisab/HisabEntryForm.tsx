@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState } from 'react'
+import HisabDateInput from './HisabDateInput'
 
 export type HisabMode = 'Cash' | 'Online' | 'Other'
 export type HisabType = 'INCOME' | 'EXPENSE'
@@ -61,7 +62,7 @@ export default function HisabEntryForm({ initial, staff, submitLabel, onSubmit, 
     setErr('')
     const amt = Number(v.amount)
     if (!Number.isFinite(amt) || amt <= 0) return setErr('Enter an amount greater than 0.')
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.entryDate)) return setErr('Select a valid date.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.entryDate)) return setErr('Enter a valid date as DD/MM/YYYY (not in the future).')
     if (v.entryDate > todayIST()) return setErr('Date cannot be in the future.')
     setBusy(true)
     try {
@@ -85,8 +86,8 @@ export default function HisabEntryForm({ initial, staff, submitLabel, onSubmit, 
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
-          <label className={labelCls}>Date *</label>
-          <input type="date" value={v.entryDate} max={todayIST()} onChange={(e) => set('entryDate', e.target.value)} className={inputCls} required />
+          <label className={labelCls}>Date (DD/MM/YYYY) *</label>
+          <HisabDateInput value={v.entryDate} max={todayIST()} onChange={(iso) => set('entryDate', iso)} className={inputCls} ariaLabel="Entry date" />
         </div>
 
         <div>

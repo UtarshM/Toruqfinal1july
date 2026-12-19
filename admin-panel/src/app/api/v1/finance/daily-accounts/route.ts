@@ -6,6 +6,8 @@ import {
   canViewOrEditDailyAccounts,
   todayIST,
   parseDateParam,
+  parseDateInput,
+  NO_STAFF_KEY,
   normalizeMode,
   normalizeType,
   MODE_BUCKET_SQL,
@@ -24,7 +26,8 @@ function str(v: unknown, max = 500) {
 }
 
 /**
- * GET /api/v1/finance/daily-accounts?date=YYYY-MM-DD&page=1&pageSize=50&search=&mode=
+ * GET /api/v1/finance/daily-accounts?date=YYYY-MM-DD&page=1&pageSize=50&search=&mode=&type=&staff=
+ * `staff` = a staff user id, a free-text staff name (entries with no user id), or '__none__'.
  * Lists entries for one IST date (default today), filtered + paginated in SQL.
  */
 export async function GET(req: NextRequest) {
@@ -47,8 +50,19 @@ export async function GET(req: NextRequest) {
     const typeParam = searchParams.get('type')
     const type = typeParam && typeParam !== 'ALL' ? normalizeType(typeParam) : null
 
+    const staffParam = str(searchParams.get('staff'), 120)
+
     const where: string[] = ['entry_date = $1::date']
     const params: unknown[] = [date]
+    if (staffParam === NO_STAFF_KEY) {
+      where.push(`staff_user_id IS NULL AND TRIM(COALESCE(staff_name, '')) = ''`)
+    } else if (staffParam) {
+      params.push(staffParam)
+      const p = `$${params.length}`
+      where.push(
+        `(staff_user_id = ${p} OR (staff_user_id IS NULL AND LOWER(TRIM(COALESCE(staff_name, ''))) = LOWER(${p})))`
+      )
+    }
     if (mode) {
       params.push(mode.toLowerCase())
       where.push(`${MODE_BUCKET_SQL} = $${params.length}`)
@@ -144,8 +158,8 @@ export async function POST(req: NextRequest) {
     await ensureDailyAccountsTable()
     const body = await req.json().catch(() => ({}))
 
-    const entryDate = body.entryDate ? parseDateParam(body.entryDate) : todayIST()
-    if (!entryDate) return NextResponse.json({ error: 'Date must be YYYY-MM-DD.' }, { status: 400 })
+    const entryDate = body.entryDate ? parseDateInput(body.entryDate) : todayIST()
+    if (!entryDate) return NextResponse.json({ error: 'Date must be DD/MM/YYYY.' }, { status: 400 })
     if (entryDate > todayIST()) return NextResponse.json({ error: 'Date cannot be in the future.' }, { status: 400 })
 
     // Legacy clients don't send entryType: they were recording payments received.
@@ -220,8 +234,8 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (body.entryDate !== undefined) {
-      const d = parseDateParam(body.entryDate)
-      if (!d) return NextResponse.json({ error: 'Date must be YYYY-MM-DD.' }, { status: 400 })
+      const d = parseDateInput(body.entryDate)
+      if (!d) return NextResponse.json({ error: 'Date must be DD/MM/YYYY.' }, { status: 400 })
       if (d > todayIST()) return NextResponse.json({ error: 'Date cannot be in the future.' }, { status: 400 })
       set('entry_date', d, '::date')
     }

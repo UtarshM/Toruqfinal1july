@@ -9,13 +9,22 @@ export type HisabSummary = {
   income: HisabBucket
   expense: HisabBucket
   closing: HisabBucket
+  byStaff?: HisabStaffRow[]
+}
+export type HisabStaffRow = {
+  staffName: string
+  staffUserId: string | null
+  unassigned?: boolean
+  income: HisabBucket
+  expense: HisabBucket
+  net: number
 }
 
 export const inr = (n: number) =>
   `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
-const CARDS: { key: keyof Omit<HisabSummary, 'date'>; label: string; color: string }[] = [
-  { key: 'opening', label: 'Opening Balance', color: 'text-slate-900' },
+const CARDS: { key: 'opening' | 'income' | 'expense' | 'closing'; label: string; color: string }[] = [
+  { key: 'opening', label: 'Opening (carried forward)', color: 'text-slate-900' },
   { key: 'income', label: 'Total Income', color: 'text-emerald-600' },
   { key: 'expense', label: 'Total Expense', color: 'text-rose-600' },
   { key: 'closing', label: 'Net Balance Now', color: 'text-[#002FA7]' },

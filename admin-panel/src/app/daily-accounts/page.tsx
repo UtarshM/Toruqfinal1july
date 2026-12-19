@@ -6,6 +6,8 @@ import { useAuth } from '@/context/AuthContext'
 import { fetchApi } from '@/lib/api'
 import { Receipt, Lock, Plus, Edit3, CheckCircle2, Search, X, Trash2, Download, ChevronLeft, ChevronRight } from 'lucide-react'
 import HisabSummaryCards, { HisabSummary, inr } from '@/components/hisab/HisabSummaryCards'
+import HisabStaffTable from '@/components/hisab/HisabStaffTable'
+import HisabDateInput, { isoToDmy } from '@/components/hisab/HisabDateInput'
 import HisabEntryForm, {
   HisabFormValues,
   StaffOption,
@@ -28,8 +30,6 @@ interface HisabItem {
   createdAt: string
 }
 
-type RawUser = { id?: string | number; fullName?: string; full_name?: string }
-
 const PAGE_SIZE = 50
 const API = '/api/v1/finance/daily-accounts'
 
@@ -42,6 +42,14 @@ const toPayload = (v: HisabFormValues) => ({
   staffUserId: v.staffUserId,
   paymentMode: v.paymentMode,
 })
+
+/** DD/MM/YYYY, HH:MM in IST — Hisab always uses Indian date order. */
+const fmtDateTime = (v: string) => {
+  const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return ''
+  const ist = new Date(d.getTime() + 5.5 * 3600 * 1000).toISOString()
+  return `${isoToDmy(ist)}, ${ist.slice(11, 16)}`
+}
 
 const csvCell = (s: unknown) => {
   let t = String(s ?? '')
@@ -75,11 +83,28 @@ export default function DailyAccountsPage() {
   const [banner, setBanner] = useState('')
   const [editing, setEditing] = useState<HisabItem | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [staffFilter, setStaffFilter] = useState<{ key: string; label: string } | null>(null)
 
   const setDate = (d: string) => {
     setDateState(d)
     setPage(1)
+    setStaffFilter(null)
   }
+  const shiftDay = (days: number) => {
+    const d = new Date(`${date}T00:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + days)
+    const next = d.toISOString().slice(0, 10)
+    if (next <= todayIST()) setDate(next)
+  }
+  const selectStaff = (key: string, label: string) => {
+    setStaffFilter({ key, label })
+    setPage(1)
+  }
+  const clearStaff = () => {
+    setStaffFilter(null)
+    setPage(1)
+  }
+  const staffKey = staffFilter?.key || ''
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -90,18 +115,15 @@ export default function DailyAccountsPage() {
   }, [search])
 
   useEffect(() => {
-    fetchApi('/api/v1/users?limit=500')
+    if (!canViewAndEdit) return
+    // All active staff (not just a manager's own team). Free text stays allowed in the form.
+    fetchApi(`${API}/staff`)
       .then((res: unknown) => {
-        const r = res as { users?: RawUser[]; items?: RawUser[] } | RawUser[] | null
-        const list: RawUser[] = Array.isArray(r) ? r : r?.users || r?.items || []
-        setStaff(
-          list
-            .filter((u) => u?.id && (u.fullName || u.full_name))
-            .map((u) => ({ id: String(u.id), fullName: String(u.fullName || u.full_name) }))
-        )
+        const list = ((res as { items?: { id?: string; name?: string }[] } | null)?.items || [])
+        setStaff(list.filter((u) => u?.id && u.name).map((u) => ({ id: String(u.id), fullName: String(u.name) })))
       })
       .catch(() => setStaff([]))
-  }, [])
+  }, [canViewAndEdit])
 
   const load = useCallback(async () => {
     if (!canViewAndEdit) return
@@ -109,6 +131,7 @@ export default function DailyAccountsPage() {
     try {
       const qs = new URLSearchParams({ date, page: String(page), pageSize: String(PAGE_SIZE) })
       if (debouncedSearch) qs.set('search', debouncedSearch)
+      if (staffKey) qs.set('staff', staffKey)
       const [list, sum] = await Promise.all([
         fetchApi(`${API}?${qs.toString()}`),
         fetchApi(`${API}/summary?date=${date}`),
@@ -121,7 +144,7 @@ export default function DailyAccountsPage() {
     } finally {
       setLoading(false)
     }
-  }, [canViewAndEdit, date, page, debouncedSearch])
+  }, [canViewAndEdit, date, page, debouncedSearch, staffKey])
 
   useEffect(() => {
     const t = setTimeout(load, 0)
@@ -163,6 +186,7 @@ export default function DailyAccountsPage() {
       for (let p = 1; p <= 50; p++) {
         const qs = new URLSearchParams({ date, page: String(p), pageSize: '500' })
         if (debouncedSearch) qs.set('search', debouncedSearch)
+        if (staffKey) qs.set('staff', staffKey)
         const res = await fetchApi(`${API}?${qs.toString()}`)
         all.push(...(res?.items || []))
         if (p >= (res?.totalPages || 1)) break
@@ -172,7 +196,7 @@ export default function DailyAccountsPage() {
       for (const r of all) {
         lines.push(
           [
-            r.entryDate,
+            isoToDmy(r.entryDate),
             r.entryType === 'EXPENSE' ? 'Expense' : 'Income',
             r.amount,
             r.paymentMode,
@@ -181,7 +205,7 @@ export default function DailyAccountsPage() {
             r.gadiNumber,
             r.note,
             r.createdByName,
-            new Date(r.createdAt).toLocaleString('en-IN'),
+            fmtDateTime(r.createdAt),
           ]
             .map(csvCell)
             .join(',')
@@ -189,21 +213,37 @@ export default function DailyAccountsPage() {
       }
       if (summary) {
         lines.push('')
+        lines.push([`Hisab for ${isoToDmy(date)}`].map(csvCell).join(','))
         lines.push(['', 'Cash', 'Online', 'Other', 'Total'].map(csvCell).join(','))
         for (const [label, b] of [
-          ['Opening Balance', summary.opening],
+          ['Opening (carried forward)', summary.opening],
           ['Total Income', summary.income],
           ['Total Expense', summary.expense],
           ['Net Balance', summary.closing],
         ] as const) {
           lines.push([label, b.cash, b.online, b.other, b.total].map(csvCell).join(','))
         }
+        if (summary.byStaff?.length) {
+          lines.push('')
+          lines.push(
+            ['Staff-wise', 'Income Cash', 'Income Online', 'Income Other', 'Income Total', 'Expense Cash', 'Expense Online', 'Expense Other', 'Expense Total', 'Net']
+              .map(csvCell)
+              .join(',')
+          )
+          for (const s of summary.byStaff) {
+            lines.push(
+              [s.staffName, s.income.cash, s.income.online, s.income.other, s.income.total, s.expense.cash, s.expense.online, s.expense.other, s.expense.total, s.net]
+                .map(csvCell)
+                .join(',')
+            )
+          }
+        }
       }
       const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `hisab-${date}.csv`
+      a.download = `hisab-${isoToDmy(date).replace(/\//g, '-')}${staffFilter ? `-${staffFilter.label.replace(/[^\w]+/g, '_')}` : ''}.csv`
       a.click()
       URL.revokeObjectURL(url)
     } catch (e) {
@@ -225,7 +265,9 @@ export default function DailyAccountsPage() {
               <Receipt size={22} />
             </div>
             <div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Hisab</h1>
+              <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+                Hisab{canViewAndEdit ? <span className="text-slate-500 font-bold text-lg"> for {isoToDmy(date)}</span> : null}
+              </h1>
               <p className="text-xs font-medium text-slate-500">
                 Daily income &amp; expense — Cash, Online and Other. Opening balance carries over from the previous day.
               </p>
@@ -233,14 +275,32 @@ export default function DailyAccountsPage() {
           </div>
           {canViewAndEdit ? (
             <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={date}
-                max={todayIST()}
-                onChange={(e) => e.target.value && setDate(e.target.value)}
-                aria-label="Hisab date"
-                className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-[#002FA7]"
-              />
+              <button
+                type="button"
+                onClick={() => shiftDay(-1)}
+                aria-label="Previous day"
+                className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 cursor-pointer"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="w-40">
+                <HisabDateInput
+                  value={date}
+                  max={todayIST()}
+                  onChange={(iso) => iso && iso !== date && setDate(iso)}
+                  ariaLabel="Hisab date"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-[#002FA7]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => shiftDay(1)}
+                disabled={date >= todayIST()}
+                aria-label="Next day"
+                className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 cursor-pointer disabled:opacity-40"
+              >
+                <ChevronRight size={16} />
+              </button>
               {date !== todayIST() && (
                 <button
                   type="button"
@@ -259,6 +319,15 @@ export default function DailyAccountsPage() {
         </div>
 
         {canViewAndEdit && <HisabSummaryCards summary={summary} loading={loading && !summary} />}
+
+        {canViewAndEdit && summary && (
+          <HisabStaffTable
+            rows={summary.byStaff || []}
+            activeKey={staffKey}
+            onSelect={selectStaff}
+            onClear={clearStaff}
+          />
+        )}
 
         {/* Entry form */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-xs">
@@ -304,6 +373,16 @@ export default function DailyAccountsPage() {
                   className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-medium outline-none focus:border-[#002FA7]"
                 />
               </div>
+              {staffFilter && (
+                <button
+                  type="button"
+                  onClick={clearStaff}
+                  title="Show all staff"
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 border border-blue-200 text-[#002FA7] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  Staff: {staffFilter.label} <X size={13} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={exportCsv}
@@ -369,7 +448,7 @@ export default function DailyAccountsPage() {
                             <td className="py-3 px-4 text-slate-700 font-semibold">{item.staffName || '—'}</td>
                             <td className="py-3 px-4 text-slate-600">
                               <div className="font-semibold">{item.createdByName || 'Staff'}</div>
-                              <div className="text-[10px] text-slate-400">{new Date(item.createdAt).toLocaleString('en-IN')}</div>
+                              <div className="text-[10px] text-slate-400">{fmtDateTime(item.createdAt)}</div>
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
                               <button

@@ -21,7 +21,8 @@ import Sidebar from '../../src/components/Sidebar';
 import AppFooter from '../../src/components/AppFooter';
 import { useAuth } from '../../src/context/AuthContext';
 import { api } from '../../src/utils/api';
-import type { HisabSummary } from '../../src/components/home/HisabSummaryCard';
+import type { HisabSummary, HisabStaffRow } from '../../src/components/home/HisabSummaryCard';
+import DatePickerSelector from '../../src/components/DatePickerSelector';
 
 type Mode = 'Cash' | 'Online' | 'Other';
 type EntryType = 'INCOME' | 'EXPENSE';
@@ -71,8 +72,20 @@ const shiftDate = (s: string, days: number) => {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
-const prettyDate = (s: string) =>
-  new Date(`${s}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** YYYY-MM-DD -> DD/MM/YYYY. Hisab always shows Indian date order. */
+const toDmy = (s: string) => {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+};
+/** DD/MM/YYYY -> YYYY-MM-DD, or '' if not a real date. */
+const fromDmy = (s: string) => {
+  const m = String(s || '').trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!m) return '';
+  const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return isValidDate(iso) ? iso : '';
+};
+const NO_STAFF_KEY = '__none__';
+const staffFilterKey = (r: HisabStaffRow) => (r.unassigned ? NO_STAFF_KEY : r.staffUserId || r.staffName);
 const inr = (n: number | null | undefined) =>
   `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -104,7 +117,13 @@ export default function DailyAccountsScreen() {
   const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [date, setDate] = useState(todayIST());
+  const [date, setDateState] = useState(todayIST());
+  const [staffFilter, setStaffFilter] = useState<{ key: string; label: string } | null>(null);
+  const setDate = (d: string) => {
+    setDateState(d);
+    setStaffFilter(null);
+  };
+  const staffKey = staffFilter?.key || '';
   const [summary, setSummary] = useState<HisabSummary | null>(null);
   const [items, setItems] = useState<HisabItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -126,28 +145,25 @@ export default function DailyAccountsScreen() {
   }, [search]);
 
   useEffect(() => {
+    if (!canViewAndEdit) return;
+    // All active staff (not just a manager's own team). Free text stays allowed.
     api
-      .get<unknown>('/users?limit=500')
+      .get<{ items?: { id?: string; name?: string }[] }>('/finance/daily-accounts/staff')
       .then((res) => {
-        const r = res as { users?: unknown[] } | unknown[] | null;
-        const list = (Array.isArray(r) ? r : r?.users || []) as { id?: string; fullName?: string; full_name?: string }[];
-        setStaff(
-          list
-            .filter((u) => u?.id && (u.fullName || u.full_name))
-            .map((u) => ({ id: String(u.id), fullName: String(u.fullName || u.full_name) }))
-        );
+        const list = res?.items || [];
+        setStaff(list.filter((u) => u?.id && u.name).map((u) => ({ id: String(u.id), fullName: String(u.name) })));
       })
       .catch(() => setStaff([]));
-  }, []);
+  }, [canViewAndEdit]);
 
   const fetchPage = useCallback(
     async (p: number) => {
       const qs = `date=${date}&page=${p}&pageSize=${PAGE_SIZE}${
         debouncedSearch ? `&search=${encodeURIComponent(debouncedSearch)}` : ''
-      }`;
+      }${staffKey ? `&staff=${encodeURIComponent(staffKey)}` : ''}`;
       return api.get<{ items: HisabItem[]; total: number }>(`/finance/daily-accounts?${qs}`);
     },
-    [date, debouncedSearch]
+    [date, debouncedSearch, staffKey]
   );
 
   const load = useCallback(async () => {
@@ -219,7 +235,7 @@ export default function DailyAccountsScreen() {
       return;
     }
     if (!isValidDate(form.entryDate)) {
-      Alert.alert('Invalid date', 'Use the format YYYY-MM-DD.');
+      Alert.alert('Invalid date', 'Pick a date (DD/MM/YYYY).');
       return;
     }
     if (form.entryDate > todayIST()) {
@@ -295,7 +311,9 @@ export default function DailyAccountsScreen() {
         </Pressable>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Hisab</Text>
-          <Text style={styles.headerSub}>Daily income & expense</Text>
+          <Text style={styles.headerSub}>
+            {canViewAndEdit ? `Hisab for ${toDmy(date)}` : 'Daily income & expense'}
+          </Text>
         </View>
         <Pressable style={styles.headerAdd} onPress={openAdd} accessibilityRole="button" accessibilityLabel="Add entry">
           <Ionicons name="add" size={18} color="#FFFFFF" />
@@ -328,7 +346,7 @@ export default function DailyAccountsScreen() {
                 <Ionicons name="chevron-back" size={18} color={C.ink} />
               </Pressable>
               <View style={{ flex: 1, alignItems: 'center' }}>
-                <Text style={styles.dateText}>{prettyDate(date)}</Text>
+                <Text style={styles.dateText}>{toDmy(date)}</Text>
                 <Text style={styles.dateSub}>{isToday ? 'Today' : 'Past day'}</Text>
               </View>
               <Pressable
@@ -350,7 +368,7 @@ export default function DailyAccountsScreen() {
             <View style={styles.summaryGrid}>
               {(
                 [
-                  ['opening', 'Opening Balance', C.ink],
+                  ['opening', 'Opening (carried forward)', C.ink],
                   ['income', 'Total Income', C.green],
                   ['expense', 'Total Expense', C.red],
                   ['closing', 'Net Balance Now', C.primary],
@@ -372,6 +390,62 @@ export default function DailyAccountsScreen() {
                 );
               })}
             </View>
+
+            {/* Staff-wise (tap a staff to filter the day's list) */}
+            {summary ? (
+              <View style={styles.card}>
+                <View style={styles.staffHead}>
+                  <Text style={styles.staffTitle}>Staff-wise</Text>
+                  {staffFilter ? (
+                    <Pressable onPress={() => setStaffFilter(null)} hitSlop={8} accessibilityRole="button">
+                      <Text style={styles.staffClear}>Show all</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                {(summary.byStaff || []).length === 0 ? (
+                  <Text style={styles.staffEmpty}>No entries for this date.</Text>
+                ) : (
+                  (summary.byStaff || []).map((r) => {
+                    const key = staffFilterKey(r);
+                    const active = key === staffKey;
+                    return (
+                      <Pressable
+                        key={key}
+                        style={[styles.staffRow, active && styles.staffRowActive]}
+                        onPress={() => setStaffFilter(active ? null : { key, label: r.staffName })}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={`${r.staffName}: income ${inr(r.income.total)}, expense ${inr(r.expense.total)}`}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[styles.staffName, r.unassigned && { color: '#94A3B8', fontStyle: 'italic' }]}
+                            numberOfLines={1}
+                          >
+                            {r.staffName}
+                          </Text>
+                          <Text style={styles.staffSplit} numberOfLines={1}>
+                            In {inr(r.income.total)} (C {inr(r.income.cash)} · O {inr(r.income.online)})
+                          </Text>
+                          <Text style={styles.staffSplit} numberOfLines={1}>
+                            Out {inr(r.expense.total)} (C {inr(r.expense.cash)} · O {inr(r.expense.online)})
+                          </Text>
+                        </View>
+                        <Text style={[styles.staffNet, { color: r.net < 0 ? C.red : C.primary }]}>{inr(r.net)}</Text>
+                        <Ionicons name={active ? 'close-circle' : 'chevron-forward'} size={16} color={active ? C.primary : '#94A3B8'} />
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+            ) : null}
+
+            {staffFilter ? (
+              <Pressable style={styles.filterChip} onPress={() => setStaffFilter(null)} accessibilityRole="button">
+                <Text style={styles.filterChipText}>Staff: {staffFilter.label}</Text>
+                <Ionicons name="close" size={14} color={C.primary} />
+              </Pressable>
+            ) : null}
 
             {/* Search */}
             <View style={styles.searchWrap}>
@@ -456,35 +530,23 @@ export default function DailyAccountsScreen() {
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 24 }}>
                 <Text style={styles.cardTitle}>{form.id ? 'Edit Hisab Entry' : 'New Hisab Entry'}</Text>
 
-                <Text style={styles.label}>Date *</Text>
-                <View style={styles.formDateRow}>
-                  <Pressable
-                    style={styles.dateArrow}
-                    onPress={() => isValidDate(form.entryDate) && setForm({ ...form, entryDate: shiftDate(form.entryDate, -1) })}
-                    accessibilityLabel="Previous day"
-                  >
-                    <Ionicons name="chevron-back" size={16} color={C.ink} />
-                  </Pressable>
-                  <TextInput
-                    style={[styles.input, { flex: 1, textAlign: 'center' }]}
-                    value={form.entryDate}
-                    onChangeText={(v) => setForm({ ...form, entryDate: v.trim() })}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
-                    maxLength={10}
-                  />
-                  <Pressable
-                    style={styles.dateArrow}
-                    onPress={() =>
-                      isValidDate(form.entryDate) &&
-                      form.entryDate < todayIST() &&
-                      setForm({ ...form, entryDate: shiftDate(form.entryDate, 1) })
+                <DatePickerSelector
+                  label="Date *"
+                  value={toDmy(form.entryDate)}
+                  format="DD/MM/YYYY"
+                  placeholder="DD/MM/YYYY"
+                  minYear={2020}
+                  maxYear={Number(todayIST().slice(0, 4))}
+                  onChange={(dmy) => {
+                    const iso = fromDmy(dmy);
+                    if (!iso) return;
+                    if (iso > todayIST()) {
+                      Alert.alert('Invalid date', 'Date cannot be in the future.');
+                      return;
                     }
-                    accessibilityLabel="Next day"
-                  >
-                    <Ionicons name="chevron-forward" size={16} color={C.ink} />
-                  </Pressable>
-                </View>
+                    setForm((f) => ({ ...f, entryDate: iso }));
+                  }}
+                />
 
                 <Text style={styles.label}>Type *</Text>
                 <View style={styles.modeRow}>
@@ -677,7 +739,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: C.ink,
   },
-  formDateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   modeRow: { flexDirection: 'row', gap: 8 },
   modeChip: {
     flex: 1,
@@ -765,5 +826,36 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     maxHeight: '90%',
   },
+  staffHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  staffTitle: { fontSize: 14, fontWeight: '900', color: C.ink },
+  staffClear: { color: C.primary, fontWeight: '800', fontSize: 12 },
+  staffEmpty: { color: '#94A3B8', fontWeight: '700', fontSize: 12 },
+  staffRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  staffRowActive: { backgroundColor: '#EFF6FF', borderTopColor: '#EFF6FF' },
+  staffName: { fontSize: 13, fontWeight: '800', color: C.ink },
+  staffSplit: { fontSize: 11, fontWeight: '600', color: C.muted },
+  staffNet: { fontSize: 14, fontWeight: '900' },
+  filterChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  filterChipText: { color: C.primary, fontWeight: '800', fontSize: 12 },
   sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', marginBottom: 10 },
 });
