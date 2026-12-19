@@ -321,12 +321,6 @@ export default function DailyAccountsScreen() {
             {canViewAndEdit ? `Hisab for ${toDmy(date)}` : 'Daily income & expense'}
           </Text>
         </View>
-{canViewAndEdit && (
-        <Pressable style={styles.headerAdd} onPress={openAdd} accessibilityRole="button" accessibilityLabel="Add entry">
-          <Ionicons name="add" size={18} color="#FFFFFF" />
-          <Text style={styles.headerAddText}>Add</Text>
-        </Pressable>
-        )}
       </View>
 
       <ScrollView
@@ -683,6 +677,19 @@ export default function DailyAccountsScreen() {
         <HisabEntryHistorySheet entryId={historyId} refreshKey={logKey} onClose={() => setHistoryId(null)} />
       )}
 
+      {/* Floating Add button (bottom right, above the footer) */}
+      {canViewAndEdit && (
+        <Pressable
+          style={({ pressed }) => [styles.fab, pressed && { transform: [{ scale: 0.95 }] }]}
+          onPress={openAdd}
+          accessibilityRole="button"
+          accessibilityLabel="Add Hisab entry"
+        >
+          <Ionicons name="add" size={26} color="#FFFFFF" />
+          <Text style={styles.fabText}>Add</Text>
+        </Pressable>
+      )}
+
       <AppFooter active="home" />
     </SafeAreaView>
   );
@@ -711,6 +718,24 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   headerAddText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  fab: {
+    position: 'absolute',
+    right: 18,
+    bottom: 96,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: C.primary,
+    paddingHorizontal: 18,
+    height: 54,
+    borderRadius: 27,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  fabText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
   scroll: { flex: 1, backgroundColor: '#F8FAFC' },
   dateRow: {
     flexDirection: 'row',
