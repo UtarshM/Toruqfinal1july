@@ -4,17 +4,49 @@ import React, { useState, useEffect, useCallback } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { useAuth } from '@/context/AuthContext'
 import { fetchApi } from '@/lib/api'
-import { Receipt, Lock, Plus, Edit3, CheckCircle2, Search, X } from 'lucide-react'
+import { Receipt, Lock, Plus, Edit3, CheckCircle2, Search, X, Trash2, Download, ChevronLeft, ChevronRight } from 'lucide-react'
+import HisabSummaryCards, { HisabSummary, inr } from '@/components/hisab/HisabSummaryCards'
+import HisabEntryForm, {
+  HisabFormValues,
+  StaffOption,
+  emptyHisabForm,
+  todayIST,
+} from '@/components/hisab/HisabEntryForm'
 
-interface DailyAccountItem {
+interface HisabItem {
   id: string
-  gadiNumber: string
-  note: string
-  description: string
+  entryDate: string
+  entryType: 'INCOME' | 'EXPENSE'
   amount: number
-  paymentMode: 'Online' | 'Cash' | 'Check'
+  description: string
+  note: string
+  gadiNumber: string
+  staffName: string
+  staffUserId: string | null
+  paymentMode: 'Cash' | 'Online' | 'Other'
   createdByName: string
   createdAt: string
+}
+
+type RawUser = { id?: string | number; fullName?: string; full_name?: string }
+
+const PAGE_SIZE = 50
+const API = '/api/v1/finance/daily-accounts'
+
+const toPayload = (v: HisabFormValues) => ({
+  entryDate: v.entryDate,
+  entryType: v.entryType,
+  amount: Number(v.amount),
+  description: v.description.trim(),
+  staffName: v.staffName.trim(),
+  staffUserId: v.staffUserId,
+  paymentMode: v.paymentMode,
+})
+
+const csvCell = (s: unknown) => {
+  let t = String(s ?? '')
+  if (/^[=+\-@]/.test(t)) t = `'${t}` // avoid spreadsheet formula injection
+  return `"${t.replace(/"/g, '""')}"`
 }
 
 export default function DailyAccountsPage() {
@@ -25,103 +57,163 @@ export default function DailyAccountsPage() {
     roleUpper === 'SUPER_ADMIN' ||
     roleUpper.includes('SUPER') ||
     user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
+  const isAdmin = roleUpper === 'ADMIN' || roleUpper.includes('ADMIN')
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
   const isAccountant =
     roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE')
-  const canViewAndEdit = isSuperAdmin || isManager || isAccountant
+  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant
 
-  // Form state (available to all staff)
-  const [gadiNumber, setGadiNumber] = useState('')
-  const [note, setNote] = useState('')
-  const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState('')
-  const [paymentMode, setPaymentMode] = useState<'Online' | 'Cash' | 'Check'>('Online')
-  const [submitting, setSubmitting] = useState(false)
-  const [submitBanner, setSubmitBanner] = useState('')
-  const [errorMsg, setErrorMsg] = useState('')
-
-  // Ledger state (ONLY Super Admin, Manager, Accountant)
-  const [items, setItems] = useState<DailyAccountItem[]>([])
-  const [totals, setTotals] = useState({ total: 0, online: 0, cash: 0, check: 0 })
-  const [loading, setLoading] = useState(false)
+  const [date, setDateState] = useState(todayIST())
+  const [summary, setSummary] = useState<HisabSummary | null>(null)
+  const [items, setItems] = useState<HisabItem[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
-  const [filterMode, setFilterMode] = useState<'ALL' | 'Online' | 'Cash' | 'Check'>('ALL')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [staff, setStaff] = useState<StaffOption[]>([])
+  const [banner, setBanner] = useState('')
+  const [editing, setEditing] = useState<HisabItem | null>(null)
+  const [exporting, setExporting] = useState(false)
 
-  // Edit Modal
-  const [editingItem, setEditingItem] = useState<DailyAccountItem | null>(null)
-  const [savingEdit, setSavingEdit] = useState(false)
+  const setDate = (d: string) => {
+    setDateState(d)
+    setPage(1)
+  }
 
-  const loadLedger = useCallback(async () => {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim())
+      setPage(1)
+    }, 300)
+    return () => clearTimeout(t)
+  }, [search])
+
+  useEffect(() => {
+    fetchApi('/api/v1/users?limit=500')
+      .then((res: unknown) => {
+        const r = res as { users?: RawUser[]; items?: RawUser[] } | RawUser[] | null
+        const list: RawUser[] = Array.isArray(r) ? r : r?.users || r?.items || []
+        setStaff(
+          list
+            .filter((u) => u?.id && (u.fullName || u.full_name))
+            .map((u) => ({ id: String(u.id), fullName: String(u.fullName || u.full_name) }))
+        )
+      })
+      .catch(() => setStaff([]))
+  }, [])
+
+  const load = useCallback(async () => {
     if (!canViewAndEdit) return
     setLoading(true)
     try {
-      const qs = new URLSearchParams()
-      if (filterMode !== 'ALL') qs.set('mode', filterMode)
-      if (search.trim()) qs.set('search', search.trim())
-      const res = await fetchApi(`/api/v1/finance/daily-accounts?${qs.toString()}`)
-      setItems(res?.items || [])
-      setTotals(res?.totals || { total: 0, online: 0, cash: 0, check: 0 })
-    } catch (e: any) {
-      console.error('Failed to load daily accounts:', e)
+      const qs = new URLSearchParams({ date, page: String(page), pageSize: String(PAGE_SIZE) })
+      if (debouncedSearch) qs.set('search', debouncedSearch)
+      const [list, sum] = await Promise.all([
+        fetchApi(`${API}?${qs.toString()}`),
+        fetchApi(`${API}/summary?date=${date}`),
+      ])
+      setItems(list?.items || [])
+      setTotal(list?.total || 0)
+      setSummary(sum || null)
+    } catch (e) {
+      console.error('Failed to load hisab:', e)
     } finally {
       setLoading(false)
     }
-  }, [canViewAndEdit, filterMode, search])
+  }, [canViewAndEdit, date, page, debouncedSearch])
 
   useEffect(() => {
-    loadLedger()
-  }, [loadLedger])
+    const t = setTimeout(load, 0)
+    return () => clearTimeout(t)
+  }, [load])
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setErrorMsg('')
-    setSubmitBanner('')
-    if (!gadiNumber.trim() || !amount.trim() || Number(amount) <= 0) {
-      setErrorMsg('Please enter valid Gadi Number and Amount.')
-      return
-    }
-    setSubmitting(true)
+  const handleCreate = async (v: HisabFormValues) => {
+    setBanner('')
+    await fetchApi(API, { method: 'POST', body: JSON.stringify(toPayload(v)) })
+    setBanner('Hisab entry saved.')
+    if (v.entryDate !== date) setDate(v.entryDate)
+    else load()
+  }
+
+  const handleEdit = async (v: HisabFormValues) => {
+    if (!editing) return
+    await fetchApi(API, { method: 'PATCH', body: JSON.stringify({ id: editing.id, ...toPayload(v) }) })
+    setEditing(null)
+    load()
+  }
+
+  const handleDelete = async (item: HisabItem) => {
+    const ok = window.confirm(
+      `Delete this ${item.entryType === 'EXPENSE' ? 'expense' : 'income'} entry of ${inr(item.amount)}? This cannot be undone.`
+    )
+    if (!ok) return
     try {
-      await fetchApi('/api/v1/finance/daily-accounts', {
-        method: 'POST',
-        body: JSON.stringify({
-          gadiNumber: gadiNumber.trim().toUpperCase(),
-          note: note.trim(),
-          description: description.trim(),
-          amount: Number(amount),
-          paymentMode,
-        }),
-      })
-      setGadiNumber('')
-      setNote('')
-      setDescription('')
-      setAmount('')
-      setPaymentMode('Online')
-      setSubmitBanner('Daily account entry submitted securely.')
-      if (canViewAndEdit) loadLedger()
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to submit entry.')
-    } finally {
-      setSubmitting(false)
+      await fetchApi(`${API}?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      load()
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Failed to delete entry')
     }
   }
 
-  const handleSaveEdit = async () => {
-    if (!editingItem) return
-    setSavingEdit(true)
+  const exportCsv = async () => {
+    setExporting(true)
     try {
-      await fetchApi('/api/v1/finance/daily-accounts', {
-        method: 'PATCH',
-        body: JSON.stringify(editingItem),
-      })
-      setEditingItem(null)
-      loadLedger()
-    } catch (err: any) {
-      alert(err?.message || 'Failed to update entry')
+      const all: HisabItem[] = []
+      for (let p = 1; p <= 50; p++) {
+        const qs = new URLSearchParams({ date, page: String(p), pageSize: '500' })
+        if (debouncedSearch) qs.set('search', debouncedSearch)
+        const res = await fetchApi(`${API}?${qs.toString()}`)
+        all.push(...(res?.items || []))
+        if (p >= (res?.totalPages || 1)) break
+      }
+      const header = ['Date', 'Type', 'Amount', 'Payment Mode', 'Description', 'Staff Name', 'Gadi Number', 'Note', 'Entered By', 'Entered At']
+      const lines = [header.map(csvCell).join(',')]
+      for (const r of all) {
+        lines.push(
+          [
+            r.entryDate,
+            r.entryType === 'EXPENSE' ? 'Expense' : 'Income',
+            r.amount,
+            r.paymentMode,
+            r.description,
+            r.staffName,
+            r.gadiNumber,
+            r.note,
+            r.createdByName,
+            new Date(r.createdAt).toLocaleString('en-IN'),
+          ]
+            .map(csvCell)
+            .join(',')
+        )
+      }
+      if (summary) {
+        lines.push('')
+        lines.push(['', 'Cash', 'Online', 'Other', 'Total'].map(csvCell).join(','))
+        for (const [label, b] of [
+          ['Opening Balance', summary.opening],
+          ['Total Income', summary.income],
+          ['Total Expense', summary.expense],
+          ['Net Balance', summary.closing],
+        ] as const) {
+          lines.push([label, b.cash, b.online, b.other, b.total].map(csvCell).join(','))
+        }
+      }
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `hisab-${date}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Export failed')
     } finally {
-      setSavingEdit(false)
+      setExporting(false)
     }
   }
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <AdminLayout>
@@ -129,150 +221,78 @@ export default function DailyAccountsPage() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+            <div className="w-11 h-11 rounded-2xl bg-[#002FA7] text-white flex items-center justify-center shadow-sm">
               <Receipt size={22} />
             </div>
             <div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Daily Accounts</h1>
+              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Hisab</h1>
               <p className="text-xs font-medium text-slate-500">
-                Submit Gadi payment entries (Online / Cash / Check). Viewing &amp; editing restricted to Super Admin, Manager &amp; Accountant.
+                Daily income &amp; expense — Cash, Online and Other. Opening balance carries over from the previous day.
               </p>
             </div>
           </div>
-          {!canViewAndEdit && (
+          {canViewAndEdit ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={date}
+                max={todayIST()}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+                aria-label="Hisab date"
+                className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-[#002FA7]"
+              />
+              {date !== todayIST() && (
+                <button
+                  type="button"
+                  onClick={() => setDate(todayIST())}
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 cursor-pointer"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+          ) : (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
               <Lock size={13} /> Submit-Only Access
             </span>
           )}
         </div>
 
-        {/* Add Daily Account Entry Form (Available to all staff) */}
-        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-xs">
+        {canViewAndEdit && <HisabSummaryCards summary={summary} loading={loading && !summary} />}
+
+        {/* Entry form */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <Plus size={16} className="text-blue-700" />
-              New Daily Account Entry
+              <Plus size={16} className="text-[#002FA7]" />
+              New Hisab Entry
             </h2>
           </div>
-
-          {errorMsg && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-xl">
-              {errorMsg}
-            </div>
-          )}
-          {submitBanner && (
+          {banner && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center gap-2">
-              <CheckCircle2 size={15} /> {submitBanner}
+              <CheckCircle2 size={15} /> {banner}
             </div>
           )}
+          <HisabEntryForm
+            key={`create-${date}`}
+            initial={emptyHisabForm(date)}
+            staff={staff}
+            submitLabel="Save Entry"
+            onSubmit={handleCreate}
+            resetOnSuccess
+          />
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div>
-              <label className="text-[11px] font-bold text-slate-600 uppercase block mb-1">Gadi Number *</label>
-              <input
-                type="text"
-                value={gadiNumber}
-                onChange={(e) => setGadiNumber(e.target.value.toUpperCase())}
-                placeholder="e.g. GJ03AB1234"
-                required
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-blue-600"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-600 uppercase block mb-1">Amount (₹) *</label>
-              <input
-                type="number"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="e.g. 15000"
-                required
-                min="1"
-                step="0.01"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-blue-600"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-600 uppercase block mb-1">Payment Mode *</label>
-              <select
-                value={paymentMode}
-                onChange={(e) => setPaymentMode(e.target.value as any)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-blue-600"
-              >
-                <option value="Online">Online</option>
-                <option value="Cash">Cash</option>
-                <option value="Check">Check</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-slate-600 uppercase block mb-1">Note</label>
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Short note / reference..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-blue-600"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="text-[11px] font-bold text-slate-600 uppercase block mb-1">Description</label>
-              <input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Full payment description..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-blue-600"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-black cursor-pointer disabled:opacity-60"
-            >
-              {submitting ? 'Submitting...' : 'Submit Daily Account Entry'}
-            </button>
-          </div>
-        </form>
-
-        {/* Strict Privacy Notice for General Staff */}
         {!canViewAndEdit ? (
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center space-y-2">
             <Lock size={24} className="mx-auto text-slate-400" />
-            <div className="text-sm font-black text-slate-800">Daily Account Records Are Private</div>
+            <div className="text-sm font-black text-slate-800">Hisab Records Are Private</div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Only <strong>Super Admin</strong>, <strong>Manager</strong>, and <strong>Accountant</strong> can view, check, or edit submitted Daily Account entries.
+              Only <strong>Super Admin</strong>, <strong>Admin</strong>, <strong>Manager</strong>, and <strong>Accountant</strong> can view or edit entries.
             </p>
           </div>
         ) : (
-          /* Ledger View (Super Admin, Manager, Accountant ONLY) */
           <div className="space-y-4">
-            {/* Summary Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="text-[11px] font-bold text-slate-500 uppercase">Total</div>
-                <div className="text-xl font-black text-slate-900 mt-1">₹{totals.total.toLocaleString()}</div>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="text-[11px] font-bold text-blue-600 uppercase">Online</div>
-                <div className="text-xl font-black text-blue-700 mt-1">₹{totals.online.toLocaleString()}</div>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="text-[11px] font-bold text-emerald-600 uppercase">Cash</div>
-                <div className="text-xl font-black text-emerald-700 mt-1">₹{totals.cash.toLocaleString()}</div>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="text-[11px] font-bold text-amber-600 uppercase">Check</div>
-                <div className="text-xl font-black text-amber-700 mt-1">₹{totals.check.toLocaleString()}</div>
-              </div>
-            </div>
-
-            {/* Filters */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex-1 min-w-[220px]">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -280,173 +300,157 @@ export default function DailyAccountsPage() {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search Gadi number, note, description, or staff..."
-                  className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-medium outline-none focus:border-blue-600"
+                  placeholder="Search description, staff, gadi number..."
+                  className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-medium outline-none focus:border-[#002FA7]"
                 />
               </div>
-              {(['ALL', 'Online', 'Cash', 'Check'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setFilterMode(m)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer border ${
-                    filterMode === m
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={exportCsv}
+                disabled={exporting || total === 0}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Download size={14} /> {exporting ? 'Exporting...' : 'Export CSV'}
+              </button>
             </div>
 
-            {/* Table */}
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-black text-slate-500 uppercase">
-                      <th className="py-3 px-4">Gadi Number</th>
-                      <th className="py-3 px-4">Mode</th>
+                      <th className="py-3 px-4">Type</th>
                       <th className="py-3 px-4">Amount</th>
-                      <th className="py-3 px-4">Note &amp; Description</th>
-                      <th className="py-3 px-4">Submitted By</th>
+                      <th className="py-3 px-4">Mode</th>
+                      <th className="py-3 px-4">Description</th>
+                      <th className="py-3 px-4">Staff</th>
+                      <th className="py-3 px-4">Entered By</th>
                       <th className="py-3 px-4 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
-                    {loading ? (
+                    {loading && items.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-8 text-center text-slate-400 font-bold">
-                          Loading entries...
-                        </td>
+                        <td colSpan={7} className="py-8 text-center text-slate-400 font-bold">Loading entries...</td>
                       </tr>
                     ) : items.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-8 text-center text-slate-400 font-bold">
-                          No Daily Account entries found.
-                        </td>
+                        <td colSpan={7} className="py-8 text-center text-slate-400 font-bold">No entries for this date.</td>
                       </tr>
                     ) : (
-                      items.map((item) => (
-                        <tr key={item.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-4 font-black text-slate-900">{item.gadiNumber}</td>
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded-md font-bold bg-blue-50 text-blue-700">
-                              {item.paymentMode}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 font-black text-emerald-700">
-                            ₹{Number(item.amount).toLocaleString()}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-bold text-slate-800">{item.note || '—'}</div>
-                            {item.description && (
-                              <div className="text-[11px] text-slate-500">{item.description}</div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-slate-600">
-                            <div className="font-semibold">{item.createdByName || 'Staff'}</div>
-                            <div className="text-[10px] text-slate-400">
-                              {new Date(item.createdAt).toLocaleString('en-IN')}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setEditingItem({ ...item })}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Edit3 size={12} /> Edit
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                      items.map((item) => {
+                        const isExp = item.entryType === 'EXPENSE'
+                        return (
+                          <tr key={item.id} className="hover:bg-slate-50">
+                            <td className="py-3 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-bold ${
+                                  isExp ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+                                }`}
+                              >
+                                {isExp ? 'Expense' : 'Income'}
+                              </span>
+                            </td>
+                            <td className={`py-3 px-4 font-black ${isExp ? 'text-rose-600' : 'text-emerald-600'}`}>
+                              {isExp ? '−' : '+'}
+                              {inr(item.amount)}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className="px-2 py-0.5 rounded-md font-bold bg-blue-50 text-[#002FA7]">{item.paymentMode}</span>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-bold text-slate-800">{item.description || item.note || '—'}</div>
+                              {(item.gadiNumber || (item.description && item.note)) && (
+                                <div className="text-[11px] text-slate-500">
+                                  {[item.gadiNumber, item.description ? item.note : ''].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-slate-700 font-semibold">{item.staffName || '—'}</td>
+                            <td className="py-3 px-4 text-slate-600">
+                              <div className="font-semibold">{item.createdByName || 'Staff'}</div>
+                              <div className="text-[10px] text-slate-400">{new Date(item.createdAt).toLocaleString('en-IN')}</div>
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setEditing(item)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Edit3 size={12} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(item)}
+                                aria-label="Delete entry"
+                                className="ml-1.5 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg font-bold inline-flex items-center cursor-pointer"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs font-bold text-slate-600">
+                  <span>
+                    Page {page} of {totalPages} · {total} entries
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => p - 1)}
+                      className="p-1.5 rounded-lg bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => p + 1)}
+                      className="p-1.5 rounded-lg bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      aria-label="Next page"
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* Edit Modal */}
-        {editingItem && (
+        {editing && (
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="bg-white rounded-2xl max-w-3xl w-full p-5 space-y-4 shadow-xl">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h3 className="text-sm font-black text-slate-900">Edit Daily Account Entry</h3>
-                <button type="button" onClick={() => setEditingItem(null)} className="cursor-pointer">
+                <h3 className="text-sm font-black text-slate-900">Edit Hisab Entry</h3>
+                <button type="button" onClick={() => setEditing(null)} className="cursor-pointer" aria-label="Close">
                   <X size={18} className="text-slate-400" />
                 </button>
               </div>
-              <div className="space-y-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Gadi Number</label>
-                  <input
-                    type="text"
-                    value={editingItem.gadiNumber}
-                    onChange={(e) => setEditingItem({ ...editingItem, gadiNumber: e.target.value.toUpperCase() })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Amount (₹)</label>
-                  <input
-                    type="number"
-                    value={editingItem.amount}
-                    onChange={(e) => setEditingItem({ ...editingItem, amount: Number(e.target.value) })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Payment Mode</label>
-                  <select
-                    value={editingItem.paymentMode}
-                    onChange={(e) => setEditingItem({ ...editingItem, paymentMode: e.target.value as any })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold"
-                  >
-                    <option value="Online">Online</option>
-                    <option value="Cash">Cash</option>
-                    <option value="Check">Check</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Note</label>
-                  <input
-                    type="text"
-                    value={editingItem.note}
-                    onChange={(e) => setEditingItem({ ...editingItem, note: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Description</label>
-                  <input
-                    type="text"
-                    value={editingItem.description}
-                    onChange={(e) => setEditingItem({ ...editingItem, description: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingItem(null)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveEdit}
-                  disabled={savingEdit}
-                  className="px-4 py-2 bg-blue-700 text-white rounded-xl text-xs font-black cursor-pointer"
-                >
-                  {savingEdit ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
+              <HisabEntryForm
+                key={editing.id}
+                initial={{
+                  entryDate: editing.entryDate,
+                  entryType: editing.entryType,
+                  amount: String(editing.amount),
+                  description: editing.description,
+                  staffName: editing.staffName,
+                  staffUserId: editing.staffUserId,
+                  paymentMode: editing.paymentMode,
+                }}
+                staff={staff}
+                submitLabel="Save Changes"
+                onSubmit={handleEdit}
+                onCancel={() => setEditing(null)}
+              />
             </div>
           </div>
         )}
