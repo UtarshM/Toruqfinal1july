@@ -48,7 +48,7 @@ const MENU_GROUPS = [
       { name: 'Onboarding Approvals', href: '/users/onboarding' },
       { name: 'Roles & Permissions', href: '/roles' },
       { name: 'Data Approvals', href: '/data' },
-      { name: 'Daily Accounts', href: '/daily-accounts' },
+      { name: 'Hisab', href: '/daily-accounts' },
       { name: 'Finance', href: '/finance' },
       { name: 'Cheques', href: '/cheques' },
       { name: 'Credit', href: '/ughrani' },
@@ -96,7 +96,7 @@ export default function Sidebar() {
     {
       const ru = String(role || '')
       const canHisab = isAdmin || ru === 'ADMIN' || (ru.includes('MANAGER') && !ru.includes('HR')) || ru.includes('ACCOUNT') || ru.includes('FINANCE')
-      if (!canHisab) items = items.filter(i => i.name !== 'Daily Accounts')
+      if (!canHisab) items = items.filter(i => i.name !== 'Hisab')
     }
 
     // Roles & Permissions and Home Banners are strictly admin-only configuration
@@ -117,12 +117,12 @@ export default function Sidebar() {
         items = items.filter(i => i.name === 'Dashboard')
       }
       if (group.label === 'MANAGEMENT') {
-        items = items.filter(i => ['Users', 'Onboarding Approvals', 'HR', 'Daily Accounts', 'Settings'].includes(i.name))
+        items = items.filter(i => ['Users', 'Onboarding Approvals', 'HR', 'Hisab', 'Settings'].includes(i.name))
       }
     } else if (isExecutive) {
       // Operations are accessible to all roles including executives
       if (group.label === 'MANAGEMENT') {
-        items = items.filter(i => i.name === 'Settings' || i.name === 'Daily Accounts' || i.name === 'HR')
+        items = items.filter(i => i.name === 'Settings' || i.name === 'Hisab' || i.name === 'HR')
       }
       if (group.label === 'OPERATIONS') {
         items = items.filter(i => ['Claims', 'Loans', 'Loan Inquiries', 'RTO Work'].includes(i.name))
@@ -142,7 +142,7 @@ export default function Sidebar() {
           'Onboarding Approvals',
           'Users',
           'Data Approvals',
-          'Daily Accounts',
+          'Hisab',
           'Finance',
           'Cheques',
           'Credit',
