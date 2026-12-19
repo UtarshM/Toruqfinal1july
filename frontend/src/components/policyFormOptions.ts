@@ -175,7 +175,7 @@ export function needsCfExpiry(s: Partial<VehicleSteps>): boolean {
 
 /** National Permit expiry: only LGV / MGV / HGV with GVW above 7500 kg. */
 export function needsNationalPermit(s: Partial<VehicleSteps>): boolean {
-  return s.vehicleClass === VC_COMMERCIAL && s.vehicleSub === GCV_HEAVY && gvwNum(s) > 7500;
+  return s.vehicleClass === VC_COMMERCIAL && s.vehicleSub === GCV_HEAVY && gvwNum(s) >= 7500;
 }
 
 // ---- Rate ----

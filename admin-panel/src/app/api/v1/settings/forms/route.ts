@@ -89,7 +89,7 @@ export const DEFAULT_FORM_SCHEMAS: Record<string, { name: string; description: s
       { id: 'inspectionStatus', label: 'Inspection (Normal Full / Nil Dep only)', type: 'select', required: false, enabled: true, options: ['N.A', 'Approved without Declaration', 'Approved on Declaration'] },
       { id: 'cfExpiryDate', label: 'CF Expiry Date', type: 'date', required: false, enabled: true },
       { id: 'gujaratPermitExpiry', label: 'Gujarat Permit Expiry Date', type: 'date', required: false, enabled: true },
-      { id: 'nationalPermitExpiry', label: 'National Permit Expiry Date (LGV / MGV / HGV above 7500 GVW)', type: 'date', required: false, enabled: true },
+      { id: 'nationalPermitExpiry', label: 'National Permit Expiry Date (LGV / MGV / HGV 7500 GVW and above)', type: 'date', required: false, enabled: true },
       { id: 'pucExpiryDate', label: 'PUC Expiry Date', type: 'date', required: false, enabled: true },
       { id: 'expDate', label: 'Policy Expiry Date', type: 'date', required: true, enabled: true },
       { id: 'customerFirstName', label: 'Name', type: 'text', required: false, enabled: true },

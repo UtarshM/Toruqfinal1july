@@ -150,7 +150,7 @@ export function needsCfAndNationalPermit(vehicleClass: unknown): boolean {
 
 /** National Permit expiry: only LGV / MGV / HGV with GVW above 7500 kg. */
 export function needsNationalPermit(vehicleSub: unknown, gvw: unknown): boolean {
-  return vehicleSub === GCV_HEAVY && gvwNum(gvw) > 7500
+  return vehicleSub === GCV_HEAVY && gvwNum(gvw) >= 7500
 }
 
 export function normalizePolicyType(value: unknown): string {
