@@ -342,6 +342,7 @@ export default function DailyAccountsPage() {
               <CheckCircle2 size={15} /> {banner}
             </div>
           )}
+{canViewAndEdit && (
           <HisabEntryForm
             key={`create-${date}`}
             initial={emptyHisabForm(date)}
@@ -350,6 +351,7 @@ export default function DailyAccountsPage() {
             onSubmit={handleCreate}
             resetOnSuccess
           />
+          )}
         </div>
 
         {!canViewAndEdit ? (
@@ -357,7 +359,7 @@ export default function DailyAccountsPage() {
             <Lock size={24} className="mx-auto text-slate-400" />
             <div className="text-sm font-black text-slate-800">Hisab Records Are Private</div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Only <strong>Super Admin</strong>, <strong>Admin</strong>, <strong>Manager</strong>, and <strong>Accountant</strong> can view or edit entries.
+              Only <strong>Admin</strong>, <strong>Manager</strong> and <strong>Accountant</strong> can see or add Hisab entries.
             </p>
           </div>
         ) : (

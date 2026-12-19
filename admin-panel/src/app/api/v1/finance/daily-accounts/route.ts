@@ -149,10 +149,13 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** POST — create an entry. Any authenticated staff may submit (unchanged rule). */
+/** POST — create an entry. Only Super Admin / Admin / Manager / Accountant (Hisab is private). */
 export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!canViewOrEditDailyAccounts(context)) {
+    return NextResponse.json({ error: 'Only Admin, Manager and Accountant can use Hisab.' }, { status: 403 })
+  }
 
   try {
     await ensureDailyAccountsTable()

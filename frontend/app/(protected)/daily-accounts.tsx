@@ -210,7 +210,7 @@ export default function DailyAccountsScreen() {
 
   // Home card "+ Add entry" deep-links here with ?add=1
   useEffect(() => {
-    if (params.add === '1') openAdd();
+    if (params.add === '1' && canViewAndEdit) openAdd();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.add]);
 
@@ -315,10 +315,12 @@ export default function DailyAccountsScreen() {
             {canViewAndEdit ? `Hisab for ${toDmy(date)}` : 'Daily income & expense'}
           </Text>
         </View>
+{canViewAndEdit && (
         <Pressable style={styles.headerAdd} onPress={openAdd} accessibilityRole="button" accessibilityLabel="Add entry">
           <Ionicons name="add" size={18} color="#FFFFFF" />
           <Text style={styles.headerAddText}>Add</Text>
         </Pressable>
+        )}
       </View>
 
       <ScrollView
@@ -330,13 +332,10 @@ export default function DailyAccountsScreen() {
         {!canViewAndEdit ? (
           <View style={styles.privateNoticeCard}>
             <Ionicons name="lock-closed" size={26} color={C.muted} />
-            <Text style={styles.privateTitle}>Records Are Private</Text>
+            <Text style={styles.privateTitle}>No access</Text>
             <Text style={styles.privateDesc}>
-              You can add entries. Only Super Admin, Admin, Manager and Accountant can view or edit the Hisab.
+              Hisab is private. Only Admin, Manager and Accountant can see or add entries.
             </Text>
-            <Pressable style={[styles.submitBtn, { alignSelf: 'stretch' }]} onPress={openAdd}>
-              <Text style={styles.submitBtnText}>+ Add entry</Text>
-            </Pressable>
           </View>
         ) : (
           <>
