@@ -953,7 +953,7 @@ export default function PolicyApprovalsScreen() {
                         { label: 'Registration No', value: formData.regNo || item.vehicleNo },
                         { label: 'Policy Type', value: formData.policyType },
                         { label: 'Customer Type', value: formData.customerType },
-                        { label: 'Category', value: formData.customerCategory },
+                        { label: 'Vehicle Category', value: formData.vehicleType },
                         { label: 'Expiry Date', value: formatToDateMonthYear(formData.expDate || item.expiryDate) || 'N/A' },
                         { label: 'Mobile No 1', value: formData.mobileNo1 || item.clientPhone },
                         { label: 'Mobile No 2', value: formData.mobileNo2 },

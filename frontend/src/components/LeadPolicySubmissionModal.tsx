@@ -62,6 +62,7 @@ import {
   VEHICLE_SUB_OPTIONS,
   VC_PRIVATE,
   GCV_HEAVY,
+  isGoodsSub,
   GVW_CLASS_RANGE,
   computeGvwClass,
   buildVehicleType,
@@ -174,7 +175,6 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     vehicleDescription: '',
     fuelType: '',
     customerType: 'Existing',
-    customerCategory: 'OPC-Our Premium Customer',
     regNo: lead?.vehicleNo || lead?.vehicle_number || '',
     rateCategoryId: '',
     rateCategoryName: '',
@@ -448,7 +448,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         next.gvw = '';
         next.gvwClass = '';
       } else {
-        next.gvwClass = computeGvwClass(val);
+        next.gvwClass = next.vehicleSub === GCV_HEAVY ? computeGvwClass(val) : '';
       }
       if (!showsRateType(next.vehicleSub)) next.rateType = '';
       next.vehicleType = buildVehicleType(next);
@@ -657,7 +657,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
 
   const getSubmitValidationErrors = (): string[] => {
     const errs: string[] = [];
-    if (formData.vehicleSub === GCV_HEAVY && !String(formData.gvw || '').trim()) errs.push('GVW (kg) for LGV / MGV / HGV');
+    if (isGoodsSub(formData.vehicleSub) && !String(formData.gvw || '').trim()) errs.push('GVW (kg) for goods vehicle');
     if (showsReceivedBaki(formData.paymentMode)) {
       if (amountNumber(formData.receivedAmount) > amountNumber(formData.rsFromCustomer)) errs.push("Received can't be more than Rs from Customer");
       if (computeBaki(formData.rsFromCustomer, formData.receivedAmount) > 0 && !String(formData.creditDueDate || '').trim()) {
@@ -1936,7 +1936,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       placeholder="Select Rate"
                     />
                   )}
-                  {formData.vehicleSub === GCV_HEAVY && (
+                  {isGoodsSub(formData.vehicleSub) && (
                     <>
                       <FormField
                         label="Enter GVW (kg) *"
@@ -1945,7 +1945,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                         placeholder="e.g. 9000"
                         keyboardType="number-pad"
                       />
-                      {!!formData.gvwClass && (
+                      {formData.vehicleSub === GCV_HEAVY && !!formData.gvwClass && (
                         <View style={{ alignSelf: 'flex-start', backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
                           <Text style={{ fontSize: 12, fontWeight: '700', color: '#3730A3' }}>
                             {formData.gvwClass} · {GVW_CLASS_RANGE[formData.gvwClass]}
@@ -2013,13 +2013,6 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     options={CUSTOMER_TYPE_OPTIONS}
                     onSelect={(v: string) => handleFieldChange('customerType', v)}
                     placeholder="Select Customer Type"
-                  />
-                  <DropdownSelect
-                    label="Customer Category"
-                    value={formData.customerCategory}
-                    options={CUSTOMER_CATEGORY_OPTIONS}
-                    onSelect={(v: string) => handleFieldChange('customerCategory', v)}
-                    placeholder="Select Customer Category"
                   />
                   <DatePickerSelector
                     label="Policy Expiry Date"
@@ -2655,15 +2648,6 @@ export const POLICY_TYPE_OPTIONS = POLICY_TYPE_OPTION_LIST;
 export const CUSTOMER_TYPE_OPTIONS = [
   { label: 'New', value: 'New' },
   { label: 'Existing', value: 'Existing' },
-];
-
-export const CUSTOMER_CATEGORY_OPTIONS = [
-  { label: 'OPC-Our Premium Customer', value: 'OPC-Our Premium Customer' },
-  { label: 'SVC Single Vehicle Customer', value: 'SVC Single Vehicle Customer' },
-  { label: 'MVC Multiple Vehicle Customer', value: 'MVC Multiple Vehicle Customer' },
-  { label: 'FC- Firm/Company', value: 'FC- Firm/Company' },
-  { label: 'Sub- Sub Agent', value: 'Sub- Sub Agent' },
-  { label: 'BDG- Broker/Dealer/Garage', value: 'BDG- Broker/Dealer/Garage' },
 ];
 
 export const HP_OPTIONS = [

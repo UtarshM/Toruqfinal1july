@@ -93,10 +93,11 @@ export async function GET(
       submission: submission || {
         status: 'Draft',
         formData: {
-          policyType: 'zero IMT 23 100%',
-          vehicleType: 'LMV - Private Car (CC)',
+          policyType: 'Nil Dep with 100% IMT 23',
+          vehicleClass: 'Private Vehicle',
+          vehicleSub: 'LMV',
+          vehicleType: 'Private Vehicle → LMV',
           customerType: 'Existing',
-          customerCategory: 'OPC-Our Premium Customer',
           regNo: lead.vehicleNo || '',
           rate: '',
           rateConfirmationSS: 'YES',

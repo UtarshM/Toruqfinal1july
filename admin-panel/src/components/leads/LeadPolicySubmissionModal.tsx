@@ -17,6 +17,7 @@ import {
   VEHICLE_SUBS,
   vehicleSubLabel,
   GCV_HEAVY,
+  isGoodsSub,
   VEHICLE_TYPE_COMBINED,
   normalizePolicyType,
   gvwClassOf,
@@ -208,7 +209,6 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     gvwClass: '',
     fuelType: '',
     customerType: 'Existing',
-    customerCategory: 'OPC-Our Premium Customer',
     policyCount: 1.0,
     regNo: lead?.vehicleNo || '',
     rateCategoryId: '',
@@ -511,7 +511,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     return {
       ...rest,
       vehicleType: buildVehicleType(formData) || formData.vehicleType,
-      gvw: formData.vehicleSub === GCV_HEAVY ? formData.gvw : '',
+      gvw: isGoodsSub(formData.vehicleSub) ? formData.gvw : '',
       gvwClass: formData.vehicleSub === GCV_HEAVY ? (gvwClassOf(formData.gvw)?.cls || '') : '',
       gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
       nationalPermitExpiry: showNp ? (formData.nationalPermitExpiry || '') : '',
@@ -539,7 +539,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   // Items that must be filled before sending to the manager (drafts are never blocked)
   const getMissingForSubmit = (): string[] => {
     const missing: string[] = []
-    if (formData.vehicleSub === GCV_HEAVY && !gvwClassOf(formData.gvw)) missing.push('GVW (kg) for LGV / MGV / HGV')
+    if (isGoodsSub(formData.vehicleSub) && !gvwClassOf(formData.gvw)) missing.push('GVW (kg) for goods vehicle')
     if (showsReceivedBaki(formData.paymentMode)) {
       if (receivedTooHigh(formData)) missing.push("Received can't be more than Rs from Customer")
       if (computeBaki(formData.rsFromCustomer, formData.receivedAmount) > 0 && !String(formData.creditDueDate || '').trim()) missing.push('Due Date (Baki is pending)')
@@ -755,7 +755,6 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     lines.push(
       `*PUC Expiry Date:* ${formData.pucExpiryDate || ''}`,
       `*Customer Type:* ${formData.customerType || 'Existing'}`,
-      `*Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}`,
       `*Policy Count:* ${formData.policyCount ?? 1.0}`,
       `*Reg No:* ${formData.regNo || L?.vehicleNo || ''}`,
       `*Segment:* ${formData.rateCategoryName || ''}`,
@@ -1188,7 +1187,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                         className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     )}
-                    {formData.vehicleSub === GCV_HEAVY && (
+                    {isGoodsSub(formData.vehicleSub) && (
                       <div className="mt-2 space-y-1.5">
                         <input
                           type="number"
@@ -1203,9 +1202,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-black">
                             {gvwInfo.cls} <span className="font-bold text-blue-600">({gvwInfo.range})</span>
                           </span>
-                        ) : (
+                        ) : formData.vehicleSub === GCV_HEAVY ? (
                           <span className="text-[10px] font-bold text-rose-600">GVW is required (LGV 0–7500, MGV 7501–12000, HGV above 12000)</span>
-                        )}
+                        ) : !String(formData.gvw || '').trim() ? (
+                          <span className="text-[10px] font-bold text-rose-600">GVW is required</span>
+                        ) : null}
                       </div>
                     )}
                     {showRateType && (
@@ -1264,22 +1265,6 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                     >
                       <option value="New">New</option>
                       <option value="Existing">Existing</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Customer Category *</label>
-                    <select
-                      value={formData.customerCategory}
-                      onChange={e => setFormData({ ...formData, customerCategory: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="OPC-Our Premium Customer">OPC-Our Premium Customer</option>
-                      <option value="SVC Single Vehicle Customer">SVC Single Vehicle Customer</option>
-                      <option value="MVC Multiple Vehicle Customer">MVC Multiple Vehicle Customer</option>
-                      <option value="FC- Firm/Company">FC- Firm/Company</option>
-                      <option value="Sub- Sub Agent">Sub- Sub Agent</option>
-                      <option value="BDG- Broker/Dealer/Garage">BDG- Broker/Dealer/Garage</option>
                     </select>
                   </div>
 
