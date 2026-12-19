@@ -23,6 +23,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { api } from '../../src/utils/api';
 import type { HisabSummary, HisabStaffRow } from '../../src/components/home/HisabSummaryCard';
 import DatePickerSelector from '../../src/components/DatePickerSelector';
+import HisabChangeLog, { HisabEntryHistorySheet } from '../../src/components/hisab/HisabChangeLog';
 
 type Mode = 'Cash' | 'Online' | 'Other';
 type EntryType = 'INCOME' | 'EXPENSE';
@@ -138,6 +139,9 @@ export default function DailyAccountsScreen() {
   const [form, setForm] = useState<FormState>(emptyForm(todayIST()));
   const [saving, setSaving] = useState(false);
   const [staffFocus, setStaffFocus] = useState(false);
+  const [logKey, setLogKey] = useState(0);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const bumpLog = () => setLogKey((k) => k + 1);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -256,6 +260,7 @@ export default function DailyAccountsScreen() {
       if (form.id) await api.patch('/finance/daily-accounts', { id: form.id, ...payload });
       else await api.post('/finance/daily-accounts', payload);
       setSheetOpen(false);
+      bumpLog();
       if (!canViewAndEdit) {
         Alert.alert('Saved', 'Hisab entry recorded.');
       } else if (form.entryDate !== date) {
@@ -282,6 +287,7 @@ export default function DailyAccountsScreen() {
           onPress: async () => {
             try {
               await api.delete(`/finance/daily-accounts?id=${encodeURIComponent(item.id)}`);
+              bumpLog();
               load();
             } catch (err) {
               Alert.alert('Error', errMsg(err, 'Failed to delete entry.'));
@@ -326,7 +332,16 @@ export default function DailyAccountsScreen() {
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={{ padding: 14, paddingBottom: 95, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={false} onRefresh={load} tintColor={C.primary} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={() => {
+              load();
+              bumpLog();
+            }}
+            tintColor={C.primary}
+          />
+        }
         keyboardShouldPersistTaps="handled"
       >
         {!canViewAndEdit ? (
@@ -492,6 +507,9 @@ export default function DailyAccountsScreen() {
                       <Text style={styles.ledgerMeta} numberOfLines={1}>
                         {item.staffName ? `${item.staffName} • ` : ''}by {item.createdByName || 'Staff'}
                       </Text>
+                      <Pressable style={styles.iconBtn} onPress={() => setHistoryId(item.id)} accessibilityLabel="Entry history">
+                        <Ionicons name="time-outline" size={15} color={C.primary} />
+                      </Pressable>
                       <Pressable style={styles.iconBtn} onPress={() => openEdit(item)} accessibilityLabel="Edit entry">
                         <Ionicons name="create-outline" size={15} color={C.primary} />
                       </Pressable>
@@ -516,6 +534,8 @@ export default function DailyAccountsScreen() {
                 )}
               </Pressable>
             )}
+
+            <HisabChangeLog date={date} refreshKey={logKey} />
           </>
         )}
       </ScrollView>
@@ -527,7 +547,24 @@ export default function DailyAccountsScreen() {
             <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
               <View style={styles.sheetHandle} />
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 24 }}>
-                <Text style={styles.cardTitle}>{form.id ? 'Edit Hisab Entry' : 'New Hisab Entry'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={styles.cardTitle}>{form.id ? 'Edit Hisab Entry' : 'New Hisab Entry'}</Text>
+                  {form.id ? (
+                    <Pressable
+                      style={styles.historyLink}
+                      onPress={() => {
+                        const id = form.id;
+                        setSheetOpen(false);
+                        setHistoryId(id);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Entry history"
+                    >
+                      <Ionicons name="time-outline" size={14} color={C.primary} />
+                      <Text style={styles.historyLinkText}>History</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
 
                 <DatePickerSelector
                   label="Date *"
@@ -641,6 +678,10 @@ export default function DailyAccountsScreen() {
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
+
+      {canViewAndEdit && (
+        <HisabEntryHistorySheet entryId={historyId} refreshKey={logKey} onClose={() => setHistoryId(null)} />
+      )}
 
       <AppFooter active="home" />
     </SafeAreaView>
@@ -856,5 +897,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   filterChipText: { color: C.primary, fontWeight: '800', fontSize: 12 },
+  historyLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  historyLinkText: { color: C.primary, fontWeight: '800', fontSize: 12 },
   sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', marginBottom: 10 },
 });

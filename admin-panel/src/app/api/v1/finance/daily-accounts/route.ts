@@ -3,6 +3,8 @@ import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
 import {
   ensureDailyAccountsTable,
+  logHisabChange,
+  snapshotEntry,
   canViewOrEditDailyAccounts,
   todayIST,
   parseDateParam,
@@ -210,7 +212,9 @@ export async function POST(req: NextRequest) {
       createdByName
     )
 
-    return NextResponse.json({ success: true, id: inserted?.[0]?.id, message: 'Hisab entry saved.' })
+    const newId = inserted?.[0]?.id
+    if (newId) await logHisabChange(newId, 'create', context, null, await snapshotEntry(newId))
+    return NextResponse.json({ success: true, id: newId, message: 'Hisab entry saved.' })
   } catch (err) {
     console.error('[DailyAccounts POST] Error:', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : "Internal Server Error" }, { status: 500 })
@@ -267,12 +271,14 @@ export async function PATCH(req: NextRequest) {
 
     if (sets.length === 0) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 })
 
+    const before = await snapshotEntry(id)
     params.push(id)
     const updated = await prisma.$executeRawUnsafe(
       `UPDATE "daily_accounts" SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${params.length}::uuid`,
       ...params
     )
     if (!updated) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    await logHisabChange(id, 'update', context, before, await snapshotEntry(id))
 
     return NextResponse.json({ success: true, message: 'Hisab entry updated.' })
   } catch (err) {
@@ -301,8 +307,10 @@ export async function DELETE(req: NextRequest) {
     }
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Entry ID is required.' }, { status: 400 })
 
+    const before = await snapshotEntry(id)
     const deleted = await prisma.$executeRawUnsafe(`DELETE FROM "daily_accounts" WHERE id = $1::uuid`, id)
     if (!deleted) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    await logHisabChange(id, 'delete', context, before, null)
     return NextResponse.json({ success: true, message: 'Hisab entry deleted.' })
   } catch (err) {
     console.error('[DailyAccounts DELETE] Error:', err)
