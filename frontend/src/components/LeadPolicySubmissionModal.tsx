@@ -171,10 +171,17 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     vehicleSub: 'LMV',
     gvw: '',
     gvwClass: '',
+    vehicleDescription: '',
     fuelType: '',
     customerType: 'Existing',
     customerCategory: 'OPC-Our Premium Customer',
     regNo: lead?.vehicleNo || lead?.vehicle_number || '',
+    rateCategoryId: '',
+    rateCategoryName: '',
+    rateCompanyId: '',
+    rateCompanyName: '',
+    netPremium: '',
+    totalPremium: '',
     rate: '',
     rateConfirmationSS: 'YES',
     rsFromCustomer: '',
@@ -449,6 +456,143 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     });
   };
 
+  // ---- Commercials, Rate Calculator style: Segment → Company → Net → Total → Approved Rate ----
+  // Percentage / profit are never read or shown here; the server calculates the rate.
+  const [rateCategories, setRateCategories] = useState<{ id: string; name: string }[]>([]);
+  const [rateCompanies, setRateCompanies] = useState<{ id: string; name: string }[]>([]);
+  const [rateRelationships, setRateRelationships] = useState<{ companyId: string; categoryId: string; companyName: string }[]>([]);
+  const [quoteStatus, setQuoteStatus] = useState<'idle' | 'loading' | 'found' | 'notfound' | 'error'>('idle');
+  const [quoteRemarks, setQuoteRemarks] = useState('');
+
+  useEffect(() => {
+    if (!visible) return;
+    let alive = true;
+    const list = (r: any): any[] => {
+      const d = r?.data ?? r;
+      if (Array.isArray(d)) return d;
+      return Array.isArray(d?.companies) ? d.companies : [];
+    };
+    const isActive = (x: any) => x?.status === 1 || x?.status === undefined;
+    Promise.allSettled([api.get('/rates/categories'), api.get('/rates/companies'), api.get('/rates/relationships')]).then(([cat, comp, rel]) => {
+      if (!alive) return;
+      if (cat.status === 'fulfilled') {
+        setRateCategories(
+          list(cat.value)
+            .filter((c: any) => c?.id && c?.name && isActive(c))
+            .map((c: any) => ({ id: String(c.id), name: String(c.name) }))
+        );
+      }
+      if (comp.status === 'fulfilled') {
+        setRateCompanies(
+          list(comp.value)
+            .filter((c: any) => c?.id && c?.name && isActive(c))
+            .map((c: any) => ({ id: String(c.id), name: String(c.name) }))
+        );
+      }
+      if (rel.status === 'fulfilled') {
+        setRateRelationships(
+          list(rel.value)
+            .filter((r: any) => r?.status === 1 || r?.status === undefined)
+            .map((r: any) => ({
+              companyId: String(r.companyId || r.company?.id || ''),
+              categoryId: String(r.categoryId || r.category?.id || ''),
+              companyName: String(r.companyName || r.company?.name || ''),
+            }))
+            .filter((r) => r.companyId)
+        );
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [visible]);
+
+  const segmentOptions = (() => {
+    const o = rateCategories.map((c) => ({ label: c.name, value: c.id }));
+    if (formData.rateCategoryId && !o.some((x) => x.value === formData.rateCategoryId)) {
+      o.push({ label: formData.rateCategoryName || formData.rateCategoryId, value: formData.rateCategoryId });
+    }
+    return o;
+  })();
+
+  // Companies with an active relationship for the chosen segment.
+  const companyOptions = (() => {
+    const map = new Map<string, string>();
+    if (formData.rateCategoryId) {
+      rateRelationships
+        .filter((r) => r.categoryId === formData.rateCategoryId)
+        .forEach((r) => {
+          const name = rateCompanies.find((c) => c.id === r.companyId)?.name || r.companyName;
+          if (name) map.set(r.companyId, name);
+        });
+    }
+    if (formData.rateCompanyId && !map.has(formData.rateCompanyId)) {
+      map.set(formData.rateCompanyId, formData.rateCompanyName || formData.rateCompanyId);
+    }
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ label, value }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  })();
+
+  const handleSegmentChange = (id: string) => {
+    const name = segmentOptions.find((o) => o.value === id)?.label || '';
+    setFormData((prev: any) => {
+      if (prev.rateCategoryId === id) return prev;
+      return { ...prev, rateCategoryId: id, rateCategoryName: name, rateCompanyId: '', rateCompanyName: '', rate: '' };
+    });
+  };
+
+  const handleRateCompanyChange = (id: string) => {
+    const name = companyOptions.find((o) => o.value === id)?.label || '';
+    setFormData((prev: any) => ({ ...prev, rateCompanyId: id, rateCompanyName: name, insCompany: name }));
+  };
+
+  // Approved Rate from the server (debounced). Rs from Customer defaults to the rate when empty.
+  const quoteCompanyId = String(formData.rateCompanyId || '');
+  const quoteCategoryId = String(formData.rateCategoryId || '');
+  const quoteNet = amountNumber(formData.netPremium);
+  const quoteTotal = amountNumber(formData.totalPremium);
+  useEffect(() => {
+    if (!quoteCompanyId || !(quoteNet > 0) || !(quoteTotal > 0)) {
+      setQuoteStatus('idle');
+      setQuoteRemarks('');
+      return;
+    }
+    let alive = true;
+    setQuoteStatus('loading');
+    const t = setTimeout(async () => {
+      try {
+        const res: any = await api.post('/rates/quote', {
+          companyId: quoteCompanyId,
+          ...(quoteCategoryId ? { categoryId: quoteCategoryId } : {}),
+          netPremium: quoteNet,
+          totalPremium: quoteTotal,
+        });
+        if (!alive) return;
+        if (res?.found && res.rate !== null && res.rate !== undefined) {
+          const rate = String(res.rate);
+          setQuoteStatus('found');
+          setQuoteRemarks(String(res.remarks || ''));
+          setFormData((prev: any) => ({
+            ...prev,
+            rate,
+            rsFromCustomer: String(prev.rsFromCustomer ?? '').trim() ? prev.rsFromCustomer : rate,
+          }));
+        } else {
+          setQuoteStatus(res?.found ? 'idle' : 'notfound');
+          setQuoteRemarks('');
+          if (!res?.found) setFormData((prev: any) => ({ ...prev, rate: '' }));
+        }
+      } catch {
+        if (alive) setQuoteStatus('error');
+      }
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [quoteCompanyId, quoteCategoryId, quoteNet, quoteTotal]);
+
   const paymentModeLabel = (mode: string) =>
     (PAYMENT_MODE_OPTIONS.find((o) => o.value === mode)?.label || mode || '').replace(/^\d+\.\s*/, '');
 
@@ -469,6 +613,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     add('City', formData.customerCity);
     add('Vehicle No', formData.regNo || lead?.vehicleNo || lead?.vehicle_number);
     add('Vehicle Category', formData.vehicleType || buildVehicleType(formData));
+    add('Vehicle Description', formData.vehicleDescription);
     if (showsRateType(formData.vehicleSub)) add('Rate', formData.rateType);
     add('Body Type', formData.bodyType);
     add('Fuel Type', formData.fuelType);
@@ -477,13 +622,16 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       add('NCB', formData.ncbStatus === NCB_WITHOUT && formData.ncbReason ? `${formData.ncbStatus} (${formData.ncbReason})` : formData.ncbStatus);
     }
     if (showsInspection(formData.policyType)) add('Inspection', formData.inspectionStatus);
-    add('Insurance Company', formData.insCompany || lead?.provider);
+    add('Segment', formData.rateCategoryName);
+    add('Insurance Company', formData.rateCompanyName || formData.insCompany || lead?.provider);
     add('Policy Expiry Date', formatToDateMonthYear(formData.expDate));
     if (needsCfExpiry(formData)) add('CF Expiry Date', formData.cfExpiryDate);
     if (needsGujaratPermit(formData)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry || formData.gujaratPermitExpiryDate);
     if (needsNationalPermit(formData)) add('National Permit Expiry Date', formData.nationalPermitExpiry || formData.nationalPermitExpiryDate);
     add('PUC Expiry Date', formData.pucExpiryDate);
-    add('Premium', formData.rate ? `₹${formData.rate}` : '');
+    add('Net Premium', formData.netPremium ? `₹${formData.netPremium}` : '');
+    add('Total Premium (with GST)', formData.totalPremium ? `₹${formData.totalPremium}` : '');
+    add('Approved Rate', formData.rate ? `₹${formData.rate}` : '');
     add('Total Amount', formData.rsFromCustomer ? `₹${formData.rsFromCustomer}` : '');
     add('Payment Mode', paymentModeLabel(formData.paymentMode));
     if (showsReceivedBaki(formData.paymentMode)) {
@@ -1770,6 +1918,15 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       placeholder="Select Vehicle Type"
                     />
                   )}
+                  {!!formData.vehicleClass && (
+                    <FormField
+                      label="Vehicle Description"
+                      value={formData.vehicleDescription || ''}
+                      onChange={(v: string) => handleFieldChange('vehicleDescription', v)}
+                      placeholder="Make / model / notes"
+                      multiline
+                    />
+                  )}
                   {showsRateType(formData.vehicleSub) && (
                     <DropdownSelect
                       label="Rate"
@@ -1923,7 +2080,38 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       <FormField label="City" value={formData.customerCity} onChange={(v: string) => handleFieldChange('customerCity', v)} placeholder="City" />
                     </View>
                   </View>
-                  <FormField label="Approved Rate / Quotation" value={formData.rate} onChange={(v: string) => handleFieldChange('rate', v)} placeholder="e.g. 18500" editable={false} />
+                  <DropdownSelect
+                    label="Segment"
+                    value={formData.rateCategoryId || ''}
+                    options={segmentOptions}
+                    onSelect={handleSegmentChange}
+                    placeholder="Select Segment"
+                  />
+                  {!!formData.rateCategoryId && (
+                    <DropdownSelect
+                      label="Insurance Company"
+                      value={formData.rateCompanyId || ''}
+                      options={companyOptions}
+                      onSelect={handleRateCompanyChange}
+                      placeholder={companyOptions.length ? 'Select Insurance Company' : 'No companies for this segment'}
+                    />
+                  )}
+                  <FormField label="Net Premium (₹)" value={formData.netPremium} onChange={(v: string) => handleFieldChange('netPremium', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 15000" keyboardType="number-pad" />
+                  <FormField label="Total Premium (with GST) (₹)" value={formData.totalPremium} onChange={(v: string) => handleFieldChange('totalPremium', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 17700" keyboardType="number-pad" />
+                  <FormField label="Approved Rate (auto)" value={formData.rate} placeholder={quoteStatus === 'loading' ? 'Calculating…' : 'Select company and enter premiums'} editable={false} />
+                  {quoteStatus === 'notfound' && (
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: -4, marginBottom: 8 }}>
+                      No rate set for this company/segment
+                    </Text>
+                  )}
+                  {quoteStatus === 'error' && (
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#B91C1C', marginTop: -4, marginBottom: 8 }}>
+                      Could not get the rate. Check your connection.
+                    </Text>
+                  )}
+                  {quoteStatus === 'found' && !!quoteRemarks && (
+                    <Text style={{ fontSize: 11, color: '#475569', marginTop: -4, marginBottom: 8 }}>{quoteRemarks}</Text>
+                  )}
                   <FormField label="Rs from Customer (₹)" value={formData.rsFromCustomer} onChange={(v: string) => handleFieldChange('rsFromCustomer', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 18500" keyboardType="number-pad" />
                   <DropdownSelect
                     label="Payment Mode"
@@ -2489,9 +2677,9 @@ export const INSPECTION_STATUS_OPTIONS = INSPECTION_STATUS_OPTION_LIST;
 export const PAYMENT_MODE_OPTIONS = [
   { label: '1. Cash', value: 'cash' },
   { label: '2. Online', value: 'online' },
-  { label: '3. Customer Cheque (Deposit Amount & Cheque Deposit date)', value: 'customer_cheque' },
+  { label: '3. Customer Cheque', value: 'customer_cheque' },
   { label: '4. Credit / Payment Baki', value: 'credit' },
-  { label: '5. Other (Cashback Jama hoy, bijo koi hisab hoy etc..)', value: 'other' },
+  { label: '5. Other', value: 'other' },
   { label: '6. Cheque to Torque', value: 'cheque_torque_ac' },
   { label: "7. Staff's Salary", value: 'staff_salary' },
   { label: '8. Policy api ne payment levu', value: 'policy_api_ne_payment_levu' },

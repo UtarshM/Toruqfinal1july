@@ -47,7 +47,9 @@ export default function RateCalculatorPage() {
   const { user } = useAuth()
   const roleUpper = user?.role?.name?.toUpperCase() || ''
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail
+  // Profit and margin % are visible to Super Admin / Admin only (Managers and staff get the server-calculated Rate)
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper === 'ADMIN' ||
+    isSuperAdminEmail || (user?.permissions || []).includes('*')
 
   const formTopRef = useRef<HTMLDivElement>(null)
 
@@ -71,6 +73,8 @@ export default function RateCalculatorPage() {
   const [companies, setCompanies] = useState<any[]>([])
   const [relationships, setRelationships] = useState<any[]>([])
   const [isLoadingConfig, setIsLoadingConfig] = useState(true)
+  // Server-calculated Rate / Benefit (POST /rates/quote) used for non-admins, who never receive % / profit
+  const [serverQuote, setServerQuote] = useState<{ key: string; rate: number | null; benefit: number | null }>({ key: '', rate: null, benefit: null })
 
   // Saved records list state
   const [savedRecords, setSavedRecords] = useState<SavedCalculationRecord[]>([])
@@ -187,6 +191,16 @@ export default function RateCalculatorPage() {
       companyName: selectedComp?.name || '',
     })
 
+    // Non-admins: only remarks; the Rate comes from POST /rates/quote (see effect below)
+    if (!isAdmin) {
+      updateSubCalc(tab, {
+        profit: '',
+        remarks: activeRel?.remarks || '',
+        hasRuleFound: Boolean(activeRel)
+      })
+      return
+    }
+
     // If active relationship rule found in loaded relationships, immediately populate
     if (activeRel) {
       const pct = parseFloat(activeRel.percentage?.toString() || '0')
@@ -220,11 +234,51 @@ export default function RateCalculatorPage() {
     }
   }
 
+  // Non-admins: fetch the Rate from the server (debounced) whenever company / premiums change
+  const quoteCompanyId = subCalcs[1].companyId
+  const quoteNet = subCalcs[1].netPremium
+  const quoteTotal = subCalcs[1].totalPremium
+  const quoteKey = `${quoteCompanyId}|${quoteNet}|${quoteTotal}`
+  useEffect(() => {
+    if (isAdmin) return
+    const net = parseFloat(quoteNet) || 0
+    const total = parseFloat(quoteTotal) || 0
+    if (!quoteCompanyId || !(net > 0) || !(total > 0)) return
+    const key = `${quoteCompanyId}|${quoteNet}|${quoteTotal}`
+    let cancelled = false
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetchApi('/api/v1/rates/quote', {
+          method: 'POST',
+          body: JSON.stringify({ companyId: quoteCompanyId, netPremium: net, totalPremium: total })
+        })
+        if (cancelled) return
+        const rate = typeof res?.rate === 'number' ? res.rate : null
+        const benefit = typeof res?.benefit === 'number' ? res.benefit : null
+        setServerQuote({ key, rate, benefit })
+      } catch (err) {
+        if (!cancelled) setServerQuote({ key, rate: null, benefit: null })
+        console.error('Rate quote failed:', err)
+      }
+    }, 400)
+    return () => { cancelled = true; clearTimeout(t) }
+  }, [isAdmin, quoteCompanyId, quoteNet, quoteTotal])
+
   // Calculation formulas for any tab
   const getTabCalculations = (tab: 1 | 2 | 3) => {
     const sub = subCalcs[tab]
     const numNet = parseFloat(sub.netPremium) || 0
     const numTotal = parseFloat(sub.totalPremium) || 0
+
+    if (!isAdmin) {
+      // Rate / Benefit come only from the server; % and profit are never known on this side
+      const hasQuote = tab === 1 && serverQuote.key === quoteKey && serverQuote.rate !== null
+      const canCalc = numNet > 0 && numTotal > 0 && hasQuote
+      const rate = canCalc ? (serverQuote.rate as number) : 0
+      const benefit = canCalc ? (serverQuote.benefit ?? Math.round(numTotal - rate)) : 0
+      return { numNet, numTotal, numPct: 0, numProf: 0, canCalc, rate, benefit }
+    }
+
     const numPct = parseFloat(recordPercentage) || 0
     const numProf = parseFloat(sub.profit) || 0
 
@@ -271,18 +325,23 @@ export default function RateCalculatorPage() {
         const sub = subCalcs[t]
         const { rate, benefit } = getTabCalculations(t)
         const comp = companies.find(c => c.id === sub.companyId)
-        return {
+        const base = {
           ...sub,
           companyName: comp?.name || sub.companyName || '',
           rate,
           benefit
         }
+        // Never send profit for non-admins
+        if (isAdmin) return base
+        const { profit: _omit, ...rest } = base
+        void _omit
+        return rest
       }
 
       const payload = {
         id: editingId || undefined,
         date: recordDate,
-        percentage: recordPercentage,
+        ...(isAdmin ? { percentage: recordPercentage } : {}),
         calculator1: buildSubPayload(1),
         calculator2: buildSubPayload(2),
         calculator3: buildSubPayload(3)

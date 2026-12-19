@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator, Alert, Modal, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
-import { api, BASE_URL } from '../../src/utils/api';
+import { api } from '../../src/utils/api';
 import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { Ionicons } from '@expo/vector-icons';
 import Sidebar from '../../src/components/Sidebar';
@@ -102,7 +102,9 @@ export default function RatesManagementScreen() {
   const { user } = useAuth();
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || isSuperAdminEmail;
+  // Quotation Relationship (% / profit rules) is Super Admin / Admin only — Managers and staff must not see it
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'SUPER_ADMIN' || roleUpper === 'ADMIN' ||
+    isSuperAdminEmail || (user?.permissions || []).includes('*');
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
@@ -152,15 +154,11 @@ export default function RatesManagementScreen() {
       const ts = Date.now();
       const fetchJson = async (path: string) => {
         try {
-          const res = await Promise.race([
-            fetch(`${BASE_URL}/api/v1${path}`, {
-              method: 'GET',
-              headers: { 'Cache-Control': 'no-cache' },
-            }),
+          // Authenticated: /rates/relationships requires login and returns % / profit only to admins
+          return await Promise.race([
+            api.get(path),
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
           ]);
-          if (!res || !(res as Response).ok) return null;
-          return await (res as Response).json();
         } catch {
           return null;
         }
@@ -204,8 +202,8 @@ export default function RatesManagementScreen() {
   }, []);
 
   useEffect(() => {
-    loadData(false);
-  }, [loadData]);
+    if (isAdmin) loadData(false);
+  }, [loadData, isAdmin]);
 
   // Companies CRUD
   const handleAddCompany = async () => {
@@ -371,9 +369,9 @@ export default function RatesManagementScreen() {
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#FEF2F2', justifyContent: 'center', alignItems: 'center', marginBottom: 16 }}>
             <Ionicons name="shield-outline" size={32} color="#DC2626" />
           </View>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>Access Restricted</Text>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>Admin only</Text>
           <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 20 }}>
-            Only administrators are authorized to view or configure quotation relationships and profit rules.
+            Only Super Admin / Admin can view or change Quotation Relationship rules.
           </Text>
         </View>
       </SafeAreaView>
