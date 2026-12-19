@@ -77,6 +77,20 @@ export function parseDateParam(v: unknown): string | null {
   return s
 }
 
+/**
+ * Accepts YYYY-MM-DD or DD/MM/YYYY (also DD-MM-YYYY) from request bodies and
+ * returns a validated ISO YYYY-MM-DD, else null. The UI shows DD/MM/YYYY.
+ */
+export function parseDateInput(v: unknown): string | null {
+  const s = String(v ?? '').trim()
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if (dmy) return parseDateParam(`${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`)
+  return parseDateParam(s)
+}
+
+/** Sentinel for the `staff` list filter / byStaff group of entries with no staff. */
+export const NO_STAFF_KEY = '__none__'
+
 /** Normalises a payment mode to Cash / Online / Other (legacy 'Check' -> Other). */
 export function normalizeMode(v: unknown): 'Cash' | 'Online' | 'Other' | null {
   const s = String(v ?? '').trim().toLowerCase()

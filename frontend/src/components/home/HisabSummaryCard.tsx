@@ -12,10 +12,26 @@ export interface HisabSummary {
   income: HisabBucket;
   expense: HisabBucket;
   closing: HisabBucket;
+  /** Staff-wise day totals (Hisab screen only — not shown on this Home card). */
+  byStaff?: HisabStaffRow[];
+}
+export interface HisabStaffRow {
+  staffName: string;
+  staffUserId: string | null;
+  unassigned?: boolean;
+  income: HisabBucket;
+  expense: HisabBucket;
+  net: number;
 }
 
-const ROWS: { key: keyof Omit<HisabSummary, 'date'>; label: string; color: string }[] = [
-  { key: 'opening', label: 'Opening', color: HC.ink },
+/** YYYY-MM-DD -> DD/MM/YYYY (Hisab always shows Indian date order). */
+const toDmy = (s?: string) => {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+};
+
+const ROWS: { key: 'opening' | 'income' | 'expense' | 'closing'; label: string; color: string }[] = [
+  { key: 'opening', label: 'Opening (carried forward)', color: HC.ink },
   { key: 'income', label: 'Income', color: HC.green },
   { key: 'expense', label: 'Expense', color: HC.red },
   { key: 'closing', label: 'Net now', color: HC.primary },
@@ -49,7 +65,7 @@ export default function HisabSummaryCard({ refreshKey }: { refreshKey?: number }
   return (
     <View style={styles.wrap}>
       <SectionTitle
-        title="Today's Hisab"
+        title={data?.date ? `Today's Hisab · ${toDmy(data.date)}` : "Today's Hisab"}
         right={
           <Pressable
             onPress={() => router.push('/(protected)/daily-accounts' as never)}
@@ -77,7 +93,7 @@ export default function HisabSummaryCard({ refreshKey }: { refreshKey?: number }
             const b = data?.[r.key];
             return (
               <View key={r.key} style={[styles.row, r.key === 'closing' && styles.rowNet]}>
-                <Text style={[styles.rowLabel, { color: r.color }]}>{r.label}</Text>
+                <Text style={[styles.rowLabel, { color: r.color }]} numberOfLines={2}>{r.label}</Text>
                 <Text style={styles.cell} numberOfLines={1} adjustsFontSizeToFit>{formatINR(b?.cash)}</Text>
                 <Text style={styles.cell} numberOfLines={1} adjustsFontSizeToFit>{formatINR(b?.online)}</Text>
                 <Text style={[styles.cell, styles.cellTotal, { color: r.color }]} numberOfLines={1} adjustsFontSizeToFit>
