@@ -104,34 +104,70 @@ export const FUEL_TYPE_OPTIONS: Option[] = opts([
 
 export const VC_PRIVATE = 'Private Vehicle';
 export const VC_COMMERCIAL = 'Commercial Vehicle';
-/** Legacy classes (no longer options) — derived to Commercial Vehicle. */
+export const VC_REMAINING = 'Remaining Vehicles';
+/** Legacy classes (no longer options) — GCV maps to Commercial, Other / MISC D to Remaining. */
 export const VC_GCV = 'GCV - Goods Carrying / Loading Vehicle';
 export const VC_OTHER = 'Other / MISC D';
 
-export const VEHICLE_CLASS_OPTIONS: Option[] = opts([VC_PRIVATE, VC_COMMERCIAL]);
+export const VEHICLE_CLASS_OPTIONS: Option[] = opts([VC_PRIVATE, VC_COMMERCIAL, VC_REMAINING]);
 
 export const PCV_3W = '3W (Passenger)';
+export const PCV_TAXI = 'Taxi (upto 6+1 Seater)';
+export const PCV_BUS = 'Passenger Bus (above 6+1 Seater)';
+export const PCV_SCHOOL_BUS = 'School Bus';
 export const GCV_3W = '3W GCV - Loading Rixa';
 export const GCV_HEAVY = 'LGV / MGV / HGV';
-export const PCV_BUS = 'Bus (Passenger, Staff, School Bus)';
+export const GCV_TRACTOR = 'Commercial Tractor';
+/** Legacy sub values (no longer options). */
+export const LEGACY_PCV_BUS = 'Bus (Passenger, Staff, School Bus)';
+export const LEGACY_TAXI_MAXI = 'Taxi / Maxi';
 
-export const PASSENGER_SUBS = [PCV_3W, 'Taxi / Maxi', PCV_BUS];
-export const GOODS_SUBS = [GCV_3W, GCV_HEAVY, 'Commercial Tractor'];
+export const PASSENGER_SUBS = [PCV_3W, PCV_TAXI, PCV_BUS, PCV_SCHOOL_BUS];
+export const GOODS_SUBS = [GCV_3W, GCV_HEAVY, GCV_TRACTOR];
+export const REMAINING_SUBS = ['Agriculture Tractor', 'Trailer / Trolley', 'Ambulance / Hearses'];
+
+/** Dropdown label for a vehicle sub: commercial subs are prefixed with their group (PCV / GCV). */
+export function vehicleSubLabel(value: string): string {
+  if (PASSENGER_SUBS.includes(value)) return `PCV · ${value}`;
+  if (GOODS_SUBS.includes(value)) return `GCV · ${value}`;
+  return value;
+}
+
+const subOpts = (values: string[]): Option[] => values.map((v) => ({ label: vehicleSubLabel(v), value: v }));
 
 export const VEHICLE_SUB_OPTIONS: Record<string, Option[]> = {
-  [VC_PRIVATE]: opts(['2W', 'LMV']),
-  [VC_COMMERCIAL]: opts([
-    PCV_3W,
-    'Taxi / Maxi',
-    PCV_BUS,
-    GCV_3W,
-    GCV_HEAVY,
-    'Commercial Tractor',
-    'Agriculture Tractor',
-    'Trailer',
-    'Other Vehicle',
-  ]),
+  [VC_PRIVATE]: subOpts(['2W', 'LMV']),
+  [VC_COMMERCIAL]: subOpts([...PASSENGER_SUBS, ...GOODS_SUBS]),
+  [VC_REMAINING]: subOpts(REMAINING_SUBS),
 };
+
+/** All "class → sub" combinations. */
+export const VEHICLE_TYPE_COMBINED: string[] = Object.entries(VEHICLE_SUB_OPTIONS).flatMap(([c, subs]) =>
+  subs.map((o) => `${c} → ${o.value}`),
+);
+
+const subOwner = (sub: string): string =>
+  Object.keys(VEHICLE_SUB_OPTIONS).find((c) => VEHICLE_SUB_OPTIONS[c].some((o) => o.value === sub)) || '';
+
+/**
+ * Map any saved class/sub pair (current or legacy) onto the current options.
+ * `text` is the saved combined vehicleType, used to tell a School Bus apart.
+ */
+export function mapLegacyVehicle(cls: string, sub: string, text = ''): { vehicleClass: string; vehicleSub: string } {
+  let c = cls;
+  if (c === VC_GCV || c === 'Commercial') c = VC_COMMERCIAL;
+  const owner = subOwner(sub);
+  if (owner && (c !== VC_PRIVATE || owner === VC_PRIVATE)) return { vehicleClass: owner, vehicleSub: sub };
+  const schoolText = `${sub} ${text}`.split(LEGACY_PCV_BUS).join('');
+  if (sub === '3W' && c !== VC_PRIVATE) return { vehicleClass: VC_COMMERCIAL, vehicleSub: PCV_3W };
+  if (/taxi|maxi/i.test(sub)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: PCV_TAXI };
+  if (/\bbus\b/i.test(sub)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: /school/i.test(schoolText) ? PCV_SCHOOL_BUS : PCV_BUS };
+  if (/agricultur/i.test(sub)) return { vehicleClass: VC_REMAINING, vehicleSub: 'Agriculture Tractor' };
+  if (/trailer|trolley/i.test(sub)) return { vehicleClass: VC_REMAINING, vehicleSub: 'Trailer / Trolley' };
+  if (/ambulance|hearse/i.test(sub)) return { vehicleClass: VC_REMAINING, vehicleSub: 'Ambulance / Hearses' };
+  if (/other vehicle/i.test(sub) || c === VC_OTHER) return { vehicleClass: VC_REMAINING, vehicleSub: '' };
+  return { vehicleClass: VEHICLE_SUB_OPTIONS[c] ? c : '', vehicleSub: '' };
+}
 
 /** LGV 0–7500, MGV 7501–12000, HGV above 12000 (kg). */
 export function computeGvwClass(gvw: any): '' | 'LGV' | 'MGV' | 'HGV' {
@@ -180,8 +216,8 @@ export function needsNationalPermit(s: Partial<VehicleSteps>): boolean {
 
 // ---- Rate ----
 export const RATE_TYPE_OPTIONS: Option[] = opts(['Torque (Full Policy)', 'Angel (Half Policy)']);
-const RATE_TYPE_SUBS = [GCV_HEAVY, 'Commercial Tractor', 'Taxi / Maxi'];
-/** Rate (Torque / Angel) applies only to LGV/MGV/HGV, Commercial Tractor and Taxi / Maxi. */
+const RATE_TYPE_SUBS = [GCV_HEAVY, GCV_TRACTOR, PCV_TAXI];
+/** Rate (Torque / Angel) applies only to LGV/MGV/HGV, Commercial Tractor and Taxi. */
 export const showsRateType = (vehicleSub: any) => RATE_TYPE_SUBS.includes(String(vehicleSub ?? ''));
 
 /** Combined string, e.g. 'Commercial Vehicle → LGV / MGV / HGV → MGV (GVW 9000 kg)'. */
@@ -205,9 +241,13 @@ function subFromText(v: string): { vehicleClass: string; vehicleSub: string } | 
   if (/commercial tractor/i.test(v)) return { vehicleClass: VC_GCV, vehicleSub: 'Commercial Tractor' };
   if (/agricultur/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Agriculture Tractor' };
   if (/trailer/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Trailer' };
+  if (/ambulance|hearse/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Ambulance / Hearses' };
   if (/other vehicle/i.test(v)) return { vehicleClass: VC_OTHER, vehicleSub: 'Other Vehicle' };
-  if (/\bbus\b/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: PCV_BUS };
-  if (/taxi|maxi/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: 'Taxi / Maxi' };
+  if (/\bbus\b/i.test(v)) {
+    const school = /school/i.test(v.replace(LEGACY_PCV_BUS, ''));
+    return { vehicleClass: VC_COMMERCIAL, vehicleSub: school ? PCV_SCHOOL_BUS : PCV_BUS };
+  }
+  if (/taxi|maxi/i.test(v)) return { vehicleClass: VC_COMMERCIAL, vehicleSub: PCV_TAXI };
   if (/\(PCV\)\s*→\s*3W|→\s*3W\b/.test(v) && !v.includes('GCV')) return { vehicleClass: VC_COMMERCIAL, vehicleSub: '3W' };
   return null;
 }
@@ -224,14 +264,10 @@ function gvwFrom(v: string, g: string): string {
  */
 export function deriveVehicleSteps(fd: any): VehicleSteps {
   const s = deriveVehicleStepsRaw(fd);
-  // Map legacy classes onto the two current classes.
-  if (s.vehicleClass === VC_GCV || s.vehicleClass === VC_OTHER || s.vehicleClass === 'Commercial') {
-    s.vehicleClass = VC_COMMERCIAL;
-  }
-  if (s.vehicleClass === VC_COMMERCIAL && s.vehicleSub === '3W') s.vehicleSub = PCV_3W;
-  if (s.vehicleClass && s.vehicleSub && !(VEHICLE_SUB_OPTIONS[s.vehicleClass] || []).some((o) => o.value === s.vehicleSub)) {
-    s.vehicleSub = '';
-  }
+  // Map legacy classes / subs onto the current options.
+  const m = mapLegacyVehicle(s.vehicleClass, s.vehicleSub, String(fd?.vehicleType ?? ''));
+  s.vehicleClass = m.vehicleClass;
+  s.vehicleSub = m.vehicleSub;
   if (s.vehicleSub !== GCV_HEAVY) {
     s.gvw = '';
     s.gvwClass = '';
@@ -252,9 +288,8 @@ function deriveVehicleStepsRaw(fd: any): VehicleSteps {
 
   // Current shape (and the previous 4-class shape, mapped by the wrapper)
   if (VEHICLE_SUB_OPTIONS[cls] || cls === VC_GCV || cls === VC_OTHER) {
-    if (cls === VC_COMMERCIAL && sub === '3W') return make(VC_COMMERCIAL, PCV_3W);
-    const valid = (VEHICLE_SUB_OPTIONS[cls] || VEHICLE_SUB_OPTIONS[VC_COMMERCIAL]).some((o) => o.value === sub) ? sub : '';
-    return make(cls, valid, g);
+    // Sub is mapped / validated by mapLegacyVehicle in the wrapper.
+    return make(cls, sub, g);
   }
 
   // Previous 3-step shape
@@ -290,7 +325,7 @@ function deriveVehicleStepsRaw(fd: any): VehicleSteps {
   if (fromText) return make(fromText.vehicleClass, fromText.vehicleSub, gvwFrom(v, g));
   if (v.includes('(PCV)') || v.includes('→ PCV')) return make(VC_COMMERCIAL, '');
   if (v.includes('GCV')) return make(VC_GCV, '');
-  if (/MISC|Other/i.test(v)) return make(VC_OTHER, '');
+  if (v.includes(VC_REMAINING) || /MISC|Other/i.test(v)) return make(VC_REMAINING, '');
   if (v.includes('Commercial')) return make(VC_COMMERCIAL, '');
   return make('', '');
 }

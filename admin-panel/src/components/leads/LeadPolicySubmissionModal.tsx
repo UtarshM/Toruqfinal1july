@@ -15,6 +15,7 @@ import {
   FUEL_TYPES,
   VEHICLE_CLASSES,
   VEHICLE_SUBS,
+  vehicleSubLabel,
   GCV_HEAVY,
   VEHICLE_TYPE_COMBINED,
   normalizePolicyType,
@@ -1174,7 +1175,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                       >
                         <option value="">Select vehicle type...</option>
                         {(VEHICLE_SUBS[formData.vehicleClass] || []).map((vs) => (
-                          <option key={vs} value={vs}>{vs}</option>
+                          <option key={vs} value={vs}>{vehicleSubLabel(vs)}</option>
                         ))}
                       </select>
                     )}

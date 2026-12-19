@@ -12,6 +12,8 @@ import {
   Alert,
   TextInput,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -355,6 +357,9 @@ export default function DashboardScreen() {
         {/* 1. BANNERS (admin-editable: announcement, rate update, social post, custom) */}
         <HomeBanners refreshKey={homeRefreshKey} />
 
+        {/* 1b. TODAY'S HISAB (Manager / Admin only) — right below the banners */}
+        {(isAdmin || isManager) && <HisabSummaryCard refreshKey={homeRefreshKey} />}
+
         {/* 2. WORKSPACE (non-admins only) */}
         <WorkspaceSection refreshKey={homeRefreshKey} />
 
@@ -367,8 +372,6 @@ export default function DashboardScreen() {
         </View>
         <HomePunchCard key={`punch-${punchKey}`} />
 
-        {/* 5. TODAY'S HISAB (Manager / Admin only) */}
-        {(isAdmin || isManager) && <HisabSummaryCard refreshKey={homeRefreshKey} />}
 
         <View style={{ height: 96 }} />
       </ScrollView>
@@ -791,6 +794,7 @@ export default function DashboardScreen() {
         animationType="fade"
         onRequestClose={() => setMakePolicySearchVisible(false)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable
           style={styles.modalOverlay}
           onPress={() => setMakePolicySearchVisible(false)}
@@ -895,6 +899,7 @@ export default function DashboardScreen() {
             </ScrollView>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* DIRECT POLICY SUBMISSION MODAL */}
