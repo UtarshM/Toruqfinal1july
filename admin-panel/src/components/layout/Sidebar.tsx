@@ -92,6 +92,13 @@ export default function Sidebar() {
       items = items.filter(i => i.name !== 'Quotation Relationship')
     }
 
+    // Daily Accounts (Hisab) is private: Admin, Manager and Accountant only
+    {
+      const ru = String(role || '')
+      const canHisab = isAdmin || ru === 'ADMIN' || (ru.includes('MANAGER') && !ru.includes('HR')) || ru.includes('ACCOUNT') || ru.includes('FINANCE')
+      if (!canHisab) items = items.filter(i => i.name !== 'Daily Accounts')
+    }
+
     // Roles & Permissions and Home Banners are strictly admin-only configuration
     if (!isAdmin) {
       items = items.filter(i => i.name !== 'Roles & Permissions' && i.name !== 'Home Banners')
