@@ -287,8 +287,8 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
           <Text style={styles.sheetTitle}>Lunch Out</Text>
           <Text style={styles.sheetSub}>Where are you having lunch?</Text>
           {[
-            { note: 'Lunch at office', icon: 'business-outline' as const, color: '#059669' },
-            { note: 'Lunch outside office', icon: 'walk-outline' as const, color: '#D97706' },
+            { note: 'Lunch out at Office', icon: 'business-outline' as const, color: '#059669' },
+            { note: 'Lunch out outside Office', icon: 'walk-outline' as const, color: '#D97706' },
           ].map((o) => (
             <Pressable
               key={o.note}

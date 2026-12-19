@@ -29,10 +29,34 @@ import { useAuth } from '../context/AuthContext';
 import { saveFileToDevice } from '../utils/fileSaver';
 import DatePickerSelector from './DatePickerSelector';
 import {
-  POLICY_TYPE_VALUES,
+  POLICY_TYPE_OPTIONS as POLICY_TYPE_OPTION_LIST,
   POLICY_TYPE_NORMAL_FULL,
   DEFAULT_POLICY_TYPE,
   normalizePolicyType,
+  policyTypeOptionsFor,
+  showsNcb,
+  showsInspection,
+  NCB_WITH,
+  NCB_WITHOUT,
+  NCB_STATUS_OPTIONS,
+  NCB_REASON_OPTIONS,
+  normalizeNcbStatus,
+  INSPECTION_NA,
+  INSPECTION_STATUS_OPTIONS as INSPECTION_STATUS_OPTION_LIST,
+  normalizeInspectionStatus,
+  BODY_TYPE_OPTIONS,
+  RATE_TYPE_OPTIONS,
+  showsRateType,
+  needsCfExpiry,
+  needsNationalPermit,
+  showsReceivedBaki,
+  computeBaki,
+  amountNumber,
+  POLICY_DOCUMENTS,
+  NCB_CONFIRMATION_CATEGORY,
+  INSPECTION_REPORT_CATEGORY,
+  documentSlotsFor,
+  COMPANY_PDF_CATEGORIES,
   FUEL_TYPE_OPTIONS,
   VEHICLE_CLASS_OPTIONS,
   VEHICLE_SUB_OPTIONS,
@@ -43,10 +67,8 @@ import {
   buildVehicleType,
   deriveVehicleSteps,
   needsGujaratPermit,
-  needsCfAndNationalPermit,
   isCreditMode,
   isChequeMode,
-  CHEQUE_PHOTO_CATEGORY,
 } from './policyFormOptions';
 
 export function formatToDateMonthYear(dateVal: any): string {
@@ -97,37 +119,15 @@ export function getDefaultCreditPaymentMsg(customerName?: string, vehicleNo?: st
 }
 
 export const DOCUMENT_CATEGORIES: Record<string, string> = {
+  ...Object.fromEntries(POLICY_DOCUMENTS.map((d) => [d.key, d.label])),
+  [NCB_CONFIRMATION_CATEGORY]: 'NCB Confirmation SS',
+  // Older categories (still shown under "Older uploads")
   IMP_DATE_SS: 'IMP date Message Screenshot',
-  NCB_CONFIRMATION_SS: 'NCB Confirmation Screenshot',
-  PAN_CARD: 'Pan Card',
-  PREVIOUS_POLICY: 'Previous Policy (If applicable)',
-  QUOTATION: 'Quotation',
-  RC_BOOK: 'RC book',
-  VEHICLE_PHOTO: 'Vehicle Photo for body type',
-  INSPECTION_REPORT: 'Inspection Report',
   AMOUNT_DUE_DATE_SS: 'Amount & Due Date Confirmation Screenshot',
   NO_JACK_COVER_SS: 'No Jack Cover Confirmation Screenshot',
   NO_TOWING_SS: 'No Towing Confirmation Screenshot',
   BODY_TYPE_SS: 'Body Type Mismatch Confirmation Screenshot',
   CHEQUE_SS: 'Customer Cheque Confirmation Screenshot',
-  [CHEQUE_PHOTO_CATEGORY]: 'Cheque Photo'
-};
-
-export const REQUIRED_DOCUMENTS = [
-  { key: 'IMP_DATE_SS', label: '1. IMP Date Message Screenshot', desc: 'Screenshot of important date communication' },
-  { key: 'NCB_CONFIRMATION_SS', label: '2. NCB Confirmation Screenshot', desc: 'Proof of No Claim Bonus confirmation' },
-  { key: 'PAN_CARD', label: '3. Pan Card', desc: 'Client PAN card copy / photo' },
-  { key: 'PREVIOUS_POLICY', label: '4. Previous Policy (If applicable)', desc: 'Prior policy document copy' },
-  { key: 'QUOTATION', label: '5. Quotation', desc: 'Generated insurance quotation PDF/image' },
-  { key: 'RC_BOOK', label: '6. RC Book', desc: 'Vehicle Registration Certificate (Front & Back)' },
-  { key: 'VEHICLE_PHOTO', label: '7. Vehicle Photo for Body Type', desc: 'Live vehicle photo confirming body type match' },
-];
-
-/** Shown (and required on submit) only when the payment mode is a cheque mode. */
-export const CHEQUE_PHOTO_DOCUMENT = {
-  key: CHEQUE_PHOTO_CATEGORY,
-  label: '8. Cheque Photo',
-  desc: 'Photo of the customer cheque (required for cheque payments)',
 };
 
 /** Lead-derived customer defaults: name = first word of client name, surname = rest. */
@@ -183,7 +183,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     paymentMode: 'cash',
     chequeDepositAmount: '',
     paymentNote: '',
+    receivedAmount: '',
+    bakiAmount: '',
+    rateType: '',
+    bodyType: '',
     ncb: 'with ncb',
+    ncbStatus: NCB_WITH,
+    ncbReason: '',
     expDate: lead?.expiryDate ? formatToDateMonthYear(lead.expiryDate) : '',
     mobileNo1: lead?.clientPhone || lead?.phone || '',
     mobileNo2: '',
@@ -203,7 +209,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     idvBreakup: '',
     newName: '',
     dueDate: '',
-    inspectionStatus: 'Not Applicable',
+    inspectionStatus: INSPECTION_NA,
     mparivahanRcStatus: '',
     amountDueDateMsgSS: '',
     creditPaymentMsg: '',
@@ -255,12 +261,26 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       const creditDueDate = formatToDateMonthYear(fd.creditDueDate || fd.dueDate) || '';
       const creditAmount = String(fd.creditAmount || fd.dueAmount || '');
       const gujPermit = fd.gujaratPermitExpiry || fd.gujaratPermitExpiryDate || '';
+      const policyType = normalizePolicyType(fd.policyType) || DEFAULT_POLICY_TYPE;
+      const ncbStatus = showsNcb(policyType) ? (normalizeNcbStatus(fd) || NCB_WITH) : '';
+      // Older credit entries had only creditAmount: derive Received so Baki stays the same.
+      let receivedAmount = String(fd.receivedAmount ?? '');
+      if (!receivedAmount && showsReceivedBaki(fd.paymentMode) && amountNumber(creditAmount) > 0 && amountNumber(fd.rsFromCustomer) > 0) {
+        receivedAmount = String(Math.max(0, amountNumber(fd.rsFromCustomer) - amountNumber(creditAmount)));
+      }
       const natPermit = fd.nationalPermitExpiry || fd.nationalPermitExpiryDate || '';
       setFormData((prev: any) => ({
         ...prev,
         ...fd,
         ...steps,
-        policyType: normalizePolicyType(fd.policyType) || DEFAULT_POLICY_TYPE,
+        policyType,
+        ncbStatus,
+        ncb: ncbStatus ? ncbStatus.toLowerCase() : '',
+        ncbReason: ncbStatus === NCB_WITHOUT ? (fd.ncbReason || '') : '',
+        rateType: showsRateType(steps.vehicleSub) ? (fd.rateType || '') : '',
+        bodyType: fd.bodyType || '',
+        receivedAmount,
+        paymentNote: fd.paymentNote || '',
         fuelType: fd.fuelType || '',
         vehicleType: buildVehicleType(steps),
         customerFirstName: fd.customerFirstName || leadCust.customerFirstName,
@@ -270,11 +290,11 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         creditAmount,
         dueDate: creditDueDate,
         dueAmount: creditAmount,
-        otherPaymentDescription: fd.otherPaymentDescription || fd.paymentNote || '',
+        otherPaymentDescription: fd.otherPaymentDescription || (fd.paymentMode === 'other' ? fd.paymentNote || '' : ''),
         gujaratPermitExpiry: gujPermit,
         nationalPermitExpiry: natPermit,
         hpDetails: loadedHp || 'As per RC',
-        inspectionStatus: submissionData.formData.inspectionStatus === 'Not Required' ? 'Not Applicable' : (submissionData.formData.inspectionStatus || 'Not Applicable'),
+        inspectionStatus: normalizeInspectionStatus(fd.inspectionStatus),
         regNo: submissionData.formData.regNo || lead?.vehicleNo || lead?.vehicle_number || '',
         mobileNo1: submissionData.formData.mobileNo1 || lead?.clientPhone || lead?.phone || '',
         expDate: formatToDateMonthYear(submissionData.formData.expDate || lead?.expiryDate),
@@ -357,7 +377,6 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     nationalPermitExpiryDate: 'nationalPermitExpiry',
     creditDueDate: 'dueDate',
     creditAmount: 'dueAmount',
-    otherPaymentDescription: 'paymentNote',
   };
 
   const handleFieldChange = (key: string, val: string) => {
@@ -374,6 +393,45 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     setFormData((prev: any) => ({ ...prev, staffSalaryUserId: user.id, staffSalaryUserName: staffName }));
   }, [formData.paymentMode, formData.staffSalaryUserId, formData.staffSalaryUserName, user?.id, staffName]);
 
+  // Baki = Rs from Customer − Received; creditAmount mirrors Baki (server uses it for approval / upaad).
+  const bakiVisible = showsReceivedBaki(formData.paymentMode);
+  const bakiValue = bakiVisible ? String(computeBaki(formData.rsFromCustomer, formData.receivedAmount)) : '';
+  const receivedTooHigh = bakiVisible && amountNumber(formData.receivedAmount) > amountNumber(formData.rsFromCustomer);
+  useEffect(() => {
+    if (!bakiVisible) return;
+    if (formData.bakiAmount === bakiValue && formData.creditAmount === bakiValue && formData.dueAmount === bakiValue) return;
+    setFormData((prev: any) => ({ ...prev, bakiAmount: bakiValue, creditAmount: bakiValue, dueAmount: bakiValue }));
+  }, [bakiVisible, bakiValue, formData.bakiAmount, formData.creditAmount, formData.dueAmount]);
+
+  const ncbVisible = showsNcb(formData.policyType);
+  const inspectionVisible = showsInspection(formData.policyType);
+
+  // NCB is hidden + cleared for Third Party types.
+  const handlePolicyTypeChange = (val: string) => {
+    setFormData((prev: any) => {
+      const next: any = { ...prev, policyType: val };
+      if (!showsNcb(val)) {
+        next.ncbStatus = '';
+        next.ncb = '';
+        next.ncbReason = '';
+      } else if (!prev.ncbStatus) {
+        next.ncbStatus = NCB_WITH;
+        next.ncb = NCB_WITH.toLowerCase();
+      }
+      return next;
+    });
+  };
+
+  const handleNcbStatusChange = (val: string) => {
+    setFormData((prev: any) => ({
+      ...prev,
+      ncbStatus: val,
+      ncb: val.toLowerCase(),
+      ncbConfirmation: val === NCB_WITH ? 'Yes' : 'No',
+      ncbReason: val === NCB_WITH ? '' : prev.ncbReason || '',
+    }));
+  };
+
   // Dependent vehicle category: changing the class clears sub + GVW; vehicleType string kept in sync.
   const handleVehicleStepChange = (key: 'vehicleClass' | 'vehicleSub' | 'gvw', val: string) => {
     setFormData((prev: any) => {
@@ -385,6 +443,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       } else {
         next.gvwClass = computeGvwClass(val);
       }
+      if (!showsRateType(next.vehicleSub)) next.rateType = '';
       next.vehicleType = buildVehicleType(next);
       return next;
     });
@@ -410,20 +469,30 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     add('City', formData.customerCity);
     add('Vehicle No', formData.regNo || lead?.vehicleNo || lead?.vehicle_number);
     add('Vehicle Category', formData.vehicleType || buildVehicleType(formData));
+    if (showsRateType(formData.vehicleSub)) add('Rate', formData.rateType);
+    add('Body Type', formData.bodyType);
     add('Fuel Type', formData.fuelType);
     add('Policy Type', formData.policyType);
+    if (showsNcb(formData.policyType) && formData.ncbStatus) {
+      add('NCB', formData.ncbStatus === NCB_WITHOUT && formData.ncbReason ? `${formData.ncbStatus} (${formData.ncbReason})` : formData.ncbStatus);
+    }
+    if (showsInspection(formData.policyType)) add('Inspection', formData.inspectionStatus);
     add('Insurance Company', formData.insCompany || lead?.provider);
     add('Policy Expiry Date', formatToDateMonthYear(formData.expDate));
-    if (needsCfAndNationalPermit(formData)) add('CF Expiry Date', formData.cfExpiryDate);
+    if (needsCfExpiry(formData)) add('CF Expiry Date', formData.cfExpiryDate);
     if (needsGujaratPermit(formData)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry || formData.gujaratPermitExpiryDate);
-    if (needsCfAndNationalPermit(formData)) add('National Permit Expiry Date', formData.nationalPermitExpiry || formData.nationalPermitExpiryDate);
+    if (needsNationalPermit(formData)) add('National Permit Expiry Date', formData.nationalPermitExpiry || formData.nationalPermitExpiryDate);
     add('PUC Expiry Date', formData.pucExpiryDate);
     add('Premium', formData.rate ? `₹${formData.rate}` : '');
-    add('Payment Received', formData.rsFromCustomer ? `₹${formData.rsFromCustomer}` : '');
+    add('Total Amount', formData.rsFromCustomer ? `₹${formData.rsFromCustomer}` : '');
     add('Payment Mode', paymentModeLabel(formData.paymentMode));
-    if (isCreditMode(formData.paymentMode)) {
-      add('Credit Amount', formData.creditAmount ? `₹${formData.creditAmount}` : '');
-      add('Credit Due Date', formData.creditDueDate);
+    if (showsReceivedBaki(formData.paymentMode)) {
+      add('Received', formData.receivedAmount ? `₹${formData.receivedAmount}` : '');
+      const baki = computeBaki(formData.rsFromCustomer, formData.receivedAmount);
+      if (baki > 0) {
+        add('Baki', `₹${baki}`);
+        add('Due Date', formData.creditDueDate);
+      }
     }
     if (formData.paymentMode === 'other') add('Payment Description', formData.otherPaymentDescription);
     lines.push('');
@@ -441,18 +510,23 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const getSubmitValidationErrors = (): string[] => {
     const errs: string[] = [];
     if (formData.vehicleSub === GCV_HEAVY && !String(formData.gvw || '').trim()) errs.push('GVW (kg) for LGV / MGV / HGV');
-    if (isCreditMode(formData.paymentMode)) {
-      if (!String(formData.creditDueDate || '').trim()) errs.push('Due Date for credit payment');
-      if (!(Number(String(formData.creditAmount || '').replace(/,/g, '')) > 0)) errs.push('Credit Amount (₹) greater than 0');
+    if (showsReceivedBaki(formData.paymentMode)) {
+      if (amountNumber(formData.receivedAmount) > amountNumber(formData.rsFromCustomer)) errs.push("Received can't be more than Rs from Customer");
+      if (computeBaki(formData.rsFromCustomer, formData.receivedAmount) > 0 && !String(formData.creditDueDate || '').trim()) {
+        errs.push('Due Date for the Baki amount');
+      }
     }
-    if (isChequeMode(formData.paymentMode)) {
-      const hasCheque = (submission?.documents || []).some((d: any) => d.category === CHEQUE_PHOTO_CATEGORY);
-      if (!hasCheque) errs.push('Cheque Photo (upload in Documents)');
+    if (showsNcb(formData.policyType) && formData.ncbStatus === NCB_WITHOUT && !String(formData.ncbReason || '').trim()) {
+      errs.push('NCB reason (Without NCB)');
     }
+    const docs = submission?.documents || [];
+    documentSlotsFor(formData)
+      .filter((slot) => slot.required && !docs.some((d: any) => d.category === slot.key))
+      .forEach((slot) => errs.push(`${slot.label} (upload in Documents)`));
     return errs;
   };
 
-  const handleSaveDraft = async () => {
+  const handleSaveDraft = async (silent = false) => {
     setSaving(true);
     try {
       // Persist directly to Supabase DB
@@ -489,7 +563,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         await api.post(`/leads/${leadId}/policy-submission`, { formData });
       } catch {}
 
-      Alert.alert('Saved', 'Policy details draft saved successfully.');
+      if (!silent) Alert.alert('Saved', 'Policy details draft saved successfully.');
       if (onUpdated) onUpdated();
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Failed to save draft');
@@ -557,6 +631,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   ...prev,
                   documents: updatedDocs,
                   compiledPdfUrl: null,
+                  companyPdfUrl: null,
                   updatedAt: new Date().toISOString()
                 };
               });
@@ -582,6 +657,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       ...prevSub,
                       documents: updatedDocs,
                       compiledPdfUrl: null,
+                      companyPdfUrl: null,
                       updatedAt: new Date().toISOString()
                     }
                   }
@@ -679,6 +755,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             ...prev,
             documents: updatedDocs,
             compiledPdfUrl: null,
+            companyPdfUrl: null,
             updatedAt: new Date().toISOString()
           };
         });
@@ -702,6 +779,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             ...prevSub,
             documents: updatedDocsDb,
             compiledPdfUrl: null,
+            companyPdfUrl: null,
             updatedAt: new Date().toISOString()
           };
 
@@ -788,27 +866,16 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     }
   };
 
-  const handleCompilePdf = async () => {
-    setCompiling(true);
-    try {
-      const docsToCompile = submission?.documents || [];
-      if (docsToCompile.length === 0) {
-        Alert.alert('No Documents', 'Please upload at least one document before compiling.');
-        return;
-      }
-
-      let finalPdfUrl: string | null = null;
-      let compilationErrorMsg = '';
-
-      // Strategy 1: Instant On-Device PDF Compilation (Inlined Base64 Images)
-      try {
-        const clientName = lead?.clientName || lead?.name || 'Customer';
-        const regNumber = formData?.regNo || lead?.vehicleNo || lead?.vehicle_number || 'N/A';
-        const phoneNum = formData?.mobileNo1 || lead?.clientPhone || lead?.phone || 'N/A';
+  /** Build a PDF on the device from the given documents and upload it; returns its public URL (native only). */
+  const buildAndUploadLocalPdf = async (docsIn: any[], title: string, filePrefix: string): Promise<string | null> => {
+    if (Platform.OS === 'web' || docsIn.length === 0) return null;
+    const clientName = lead?.clientName || lead?.name || 'Customer';
+    const regNumber = formData?.regNo || lead?.vehicleNo || lead?.vehicle_number || 'N/A';
+    const phoneNum = formData?.mobileNo1 || lead?.clientPhone || lead?.phone || 'N/A';
 
         // Prepare inlined HTML pages for all documents
         const docPagesHtml = await Promise.all(
-          docsToCompile.map(async (doc: any, i: number) => {
+          docsIn.map(async (doc: any, i: number) => {
             let imgSrc = doc.filePath;
             const isPdf = (doc.filePath && typeof doc.filePath === 'string' && doc.filePath.toLowerCase().endsWith('.pdf')) || doc.fileType === 'application/pdf';
 
@@ -816,7 +883,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
               return `
                 <div class="page-break">
                   <div class="doc-banner">
-                    <span>Document ${i + 1} of ${docsToCompile.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
+                    <span>Document ${i + 1} of ${docsIn.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
                   </div>
                   <div class="doc-container" style="padding: 40px 20px;">
                     <p style="font-size: 16px; font-weight: bold; color: #0f172a;">Attached PDF Document: ${doc.fileName}</p>
@@ -845,7 +912,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             return `
               <div class="page-break">
                 <div class="doc-banner">
-                  <span>Document ${i + 1} of ${docsToCompile.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
+                  <span>Document ${i + 1} of ${docsIn.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
                 </div>
                 <div class="doc-container">
                   <img class="doc-img" src="${imgSrc}" />
@@ -881,7 +948,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             <body>
               <div class="brand-card">
                 <div class="brand-title">TORQUE AUTO ADVISOR</div>
-                <div class="brand-sub">Policy Submission & Document Verification Bundle</div>
+                <div class="brand-sub">${title}</div>
                 <div style="margin-top: 8px; font-size: 11px; color: #38bdf8;">Client: ${clientName} | Vehicle: ${regNumber} | Date: ${new Date().toLocaleDateString('en-IN')}</div>
               </div>
 
@@ -891,6 +958,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                 <div class="col"><div class="box"><div class="lbl">Client Mobile Number</div><div class="val">${phoneNum}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Policy Type</div><div class="val">${formData?.policyType || 'N/A'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Vehicle Category</div><div class="val">${formData?.vehicleType || 'N/A'}</div></div></div>
+                <div class="col"><div class="box"><div class="lbl">Body Type</div><div class="val">${formData?.bodyType || 'N/A'}</div></div></div>
+                ${showsRateType(formData?.vehicleSub) ? `
+                <div class="col"><div class="box"><div class="lbl">Rate</div><div class="val">${formData?.rateType || 'N/A'}</div></div></div>` : ''}
+                ${showsNcb(formData?.policyType) ? `
+                <div class="col"><div class="box"><div class="lbl">NCB</div><div class="val">${formData?.ncbStatus || 'N/A'}${formData?.ncbStatus === NCB_WITHOUT && formData?.ncbReason ? ` (${formData.ncbReason})` : ''}</div></div></div>` : ''}
+                ${showsInspection(formData?.policyType) ? `
+                <div class="col"><div class="box"><div class="lbl">Inspection</div><div class="val">${formData?.inspectionStatus || 'N/A'}</div></div></div>` : ''}
                 <div class="col"><div class="box"><div class="lbl">Fuel Type</div><div class="val">${formData?.fuelType || 'N/A'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Insurance Company</div><div class="val">${formData?.insCompany || 'N/A'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Payment Mode</div><div class="val">${formData?.paymentMode || 'N/A'}</div></div></div>
@@ -899,11 +973,11 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                 <div class="col"><div class="box"><div class="lbl">Net Premium</div><div class="val">₹${formData?.netPremium || '0'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Final Gross Premium</div><div class="val">₹${formData?.finalGrossPremium || '0'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Policy Expiry Date</div><div class="val">${formatToDateMonthYear(formData?.expDate) || 'N/A'}</div></div></div>
-                ${needsCfAndNationalPermit(formData || {}) ? `
+                ${needsCfExpiry(formData || {}) ? `
                 <div class="col"><div class="box"><div class="lbl">CF Expiry Date</div><div class="val">${formData?.cfExpiryDate || 'N/A'}</div></div></div>` : ''}
                 ${needsGujaratPermit(formData || {}) ? `
                 <div class="col"><div class="box"><div class="lbl">Gujarat Permit Expiry Date</div><div class="val">${formData?.gujaratPermitExpiry || formData?.gujaratPermitExpiryDate || 'N/A'}</div></div></div>` : ''}
-                ${needsCfAndNationalPermit(formData || {}) ? `
+                ${needsNationalPermit(formData || {}) ? `
                 <div class="col"><div class="box"><div class="lbl">National Permit Expiry Date</div><div class="val">${formData?.nationalPermitExpiry || formData?.nationalPermitExpiryDate || 'N/A'}</div></div></div>` : ''}
                 <div class="col"><div class="box"><div class="lbl">PUC Expiry Date</div><div class="val">${formData?.pucExpiryDate || 'N/A'}</div></div></div>
                 <div class="col"><div class="box"><div class="lbl">Hypothecation Bank</div><div class="val">${formData?.hypothecation || 'None'}</div></div></div>
@@ -914,90 +988,114 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
           </html>
         `;
 
-        if (Platform.OS !== 'web') {
-          const { uri: generatedPdfUri } = await Print.printToFileAsync({ html: htmlContent });
-          const pdfBase64 = await FileSystem.readAsStringAsync(generatedPdfUri, {
-            encoding: FileSystem.EncodingType.Base64
-          });
-          const pdfBytes = decode(pdfBase64);
-          const pdfStoragePath = `lead-documents/${leadId}/compiled_single_policy_${Date.now()}.pdf`;
+    const { uri: generatedPdfUri } = await Print.printToFileAsync({ html: htmlContent });
+    const pdfBase64 = await FileSystem.readAsStringAsync(generatedPdfUri, {
+      encoding: FileSystem.EncodingType.Base64
+    });
+    const pdfBytes = decode(pdfBase64);
+    const pdfStoragePath = `lead-documents/${leadId}/${filePrefix}_${Date.now()}.pdf`;
 
-          const { data: uploadData, error: uploadErr } = await supabase.storage
-            .from('documents')
-            .upload(pdfStoragePath, pdfBytes, {
-              contentType: 'application/pdf',
-              upsert: true
-            });
+    const { data: uploadData, error: uploadErr } = await supabase.storage
+      .from('documents')
+      .upload(pdfStoragePath, pdfBytes, {
+        contentType: 'application/pdf',
+        upsert: true
+      });
+    if (uploadErr || !uploadData) throw new Error(uploadErr?.message || 'PDF upload failed');
+    const { data: { publicUrl } } = supabase.storage
+      .from('documents')
+      .getPublicUrl(pdfStoragePath);
+    return publicUrl;
+  };
 
-          if (!uploadErr && uploadData) {
-            const { data: { publicUrl } } = supabase.storage
-              .from('documents')
-              .getPublicUrl(pdfStoragePath);
-            finalPdfUrl = publicUrl;
-          } else if (uploadErr) {
-            compilationErrorMsg = uploadErr.message;
-          }
+  // Two PDFs: Full PDF (all documents, internal) + Company PDF (company documents only).
+  const handleCompilePdf = async () => {
+    setCompiling(true);
+    try {
+      const docsToCompile = submission?.documents || [];
+      if (docsToCompile.length === 0) {
+        Alert.alert('No Documents', 'Please upload at least one document before compiling.');
+        return;
+      }
+      const companyDocs = docsToCompile.filter((d: any) => COMPANY_PDF_CATEGORIES.includes(d.category));
+
+      let fullPdfUrl: string | null = null;
+      let companyPdfUrl: string | null = null;
+      let compilationErrorMsg = '';
+
+      // Strategy 1: server compile-pdf returns both PDFs
+      try {
+        const res: any = await api.post(`/leads/${leadId}/policy-submission/compile-pdf`, {
+          documents: docsToCompile,
+          formData: formData || submission?.formData || {}
+        });
+        if (res?.compiledPdfUrl) {
+          fullPdfUrl = res.compiledPdfUrl;
+          companyPdfUrl = res.companyPdfUrl || null;
         }
-      } catch (localCompileErr: any) {
-        console.warn('[Local compile failed, trying backend]', localCompileErr);
-        compilationErrorMsg = localCompileErr?.message || 'Local print error';
+      } catch (apiErr: any) {
+        compilationErrorMsg = apiErr?.message || '';
       }
 
-      // Strategy 2: Backend Compile-PDF endpoint fallback
-      if (!finalPdfUrl) {
+      // Strategy 2: build both on the device
+      if (!fullPdfUrl) {
         try {
-          const res = await api.post(`/leads/${leadId}/policy-submission/compile-pdf`, {
-            documents: docsToCompile,
-            formData: formData || submission?.formData || {}
-          });
-          if (res?.compiledPdfUrl) {
-            finalPdfUrl = res.compiledPdfUrl;
-          }
-        } catch (apiErr: any) {
-          if (!compilationErrorMsg) compilationErrorMsg = apiErr?.message;
+          fullPdfUrl = await buildAndUploadLocalPdf(docsToCompile, 'Full PDF (internal) — all documents', 'compiled_full_policy');
+          companyPdfUrl = companyDocs.length > 0
+            ? await buildAndUploadLocalPdf(companyDocs, 'Company PDF — documents for insurance company', 'compiled_company_policy')
+            : null;
+        } catch (localCompileErr: any) {
+          console.warn('[Local compile failed]', localCompileErr);
+          if (!compilationErrorMsg) compilationErrorMsg = localCompileErr?.message || 'Local print error';
         }
       }
 
-      if (finalPdfUrl) {
-        // Update local state immediately
-        setSubmission((prev: any) => ({
-          ...prev,
-          compiledPdfUrl: finalPdfUrl
-        }));
-
-        // Persist directly to Supabase DB 'leads' table
-        try {
-          const { data: dbLead } = await supabase
-            .from('leads')
-            .select('customFields')
-            .eq('id', leadId)
-            .single();
-
-          const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-          const prevSub = cf.policySubmission || {};
-
-          await supabase
-            .from('leads')
-            .update({
-              customFields: {
-                ...cf,
-                policySubmission: {
-                  ...prevSub,
-                  documents: docsToCompile,
-                  compiledPdfUrl: finalPdfUrl,
-                  updatedAt: new Date().toISOString()
-                }
-              }
-            })
-            .eq('id', leadId);
-        } catch (dbErr) {
-          console.warn('[Direct compile-pdf save err]', dbErr);
-        }
-
-        Alert.alert('Single PDF Compiled! ✓', 'All documents and policy details have been consolidated into a single master PDF.');
-      } else {
+      if (!fullPdfUrl) {
         throw new Error(compilationErrorMsg || 'Could not generate PDF');
       }
+
+      setSubmission((prev: any) => ({
+        ...prev,
+        compiledPdfUrl: fullPdfUrl,
+        companyPdfUrl
+      }));
+
+      // Persist directly to Supabase DB 'leads' table
+      try {
+        const { data: dbLead } = await supabase
+          .from('leads')
+          .select('customFields')
+          .eq('id', leadId)
+          .single();
+
+        const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
+        const prevSub = cf.policySubmission || {};
+
+        await supabase
+          .from('leads')
+          .update({
+            customFields: {
+              ...cf,
+              policySubmission: {
+                ...prevSub,
+                documents: docsToCompile,
+                compiledPdfUrl: fullPdfUrl,
+                companyPdfUrl,
+                updatedAt: new Date().toISOString()
+              }
+            }
+          })
+          .eq('id', leadId);
+      } catch (dbErr) {
+        console.warn('[Direct compile-pdf save err]', dbErr);
+      }
+
+      Alert.alert(
+        'PDFs Ready ✓',
+        companyPdfUrl
+          ? 'Company PDF and Full PDF (internal) have been created.'
+          : 'Full PDF (internal) created. No company documents uploaded, so there is no Company PDF.'
+      );
 
       if (onUpdated) onUpdated();
     } catch (err: any) {
@@ -1015,13 +1113,9 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       return;
     }
     const docs = submission?.documents || [];
-    if (docs.length === 0) {
-      Alert.alert('Documents Required', 'A sales person cannot submit to manager without uploading the required documents. Please upload the documents first.');
-      return;
-    }
 
     if (!submission?.compiledPdfUrl) {
-      Alert.alert('Single PDF Required', 'Please tap "Convert to Single PDF" first before submitting to manager.');
+      Alert.alert('Single PDF Required', 'Please tap "Convert to PDF" first before submitting to manager.');
       return;
     }
 
@@ -1067,6 +1161,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   documents: docs.length > 0 ? docs : (prevSub.documents || []),
                   formData: formData && Object.keys(formData).length > 0 ? formData : (prevSub.formData || {}),
                   compiledPdfUrl: pdfUrl || prevSub.compiledPdfUrl,
+                  companyPdfUrl: submission?.companyPdfUrl ?? prevSub.companyPdfUrl ?? null,
                   status: 'Pending_Review',
                   managerName,
                   salesPersonName: user?.full_name || (user as any)?.fullName || 'Sales Executive',
@@ -1100,7 +1195,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
               // 3. Call backend endpoint with compiledPdfUrl in payload
               try {
                 await api.post(`/leads/${leadId}/policy-submission/submit`, {
-                  compiledPdfUrl: pdfUrl
+                  compiledPdfUrl: pdfUrl,
+                  companyPdfUrl: submission?.companyPdfUrl || null
                 });
               } catch (apiErr) {
                 console.warn('[Submit API sync error]', apiErr);
@@ -1339,7 +1435,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     }
   };
 
-  const downloadAndSavePdf = async (url: string) => {
+  const downloadAndSavePdf = async (url: string, prefix = 'Policy_Bundle') => {
     if (!url) {
       Alert.alert('No PDF', 'Please convert to Single PDF first.');
       return;
@@ -1348,7 +1444,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     setDownloadingPdf(true);
     try {
       const cleanReg = (formData.regNo || lead?.vehicleNo || 'lead').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filename = `Policy_Bundle_${cleanReg}_${Date.now()}.pdf`;
+      const filename = `${prefix}_${cleanReg}_${Date.now()}.pdf`;
       const localUri = `${FileSystem.documentDirectory}${filename}`;
 
       const downloadResult = await FileSystem.downloadAsync(fullUrl, localUri);
@@ -1366,6 +1462,52 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
 
   const status = submission?.status || 'Draft';
   const docsCount = submission?.documents?.length || 0;
+  const allDocs: any[] = submission?.documents || [];
+  const docSlots = documentSlotsFor(formData);
+  const requiredSlots = docSlots.filter((slot) => slot.required);
+  const requiredUploaded = requiredSlots.filter((slot) => allDocs.some((d: any) => d.category === slot.key)).length;
+  const slotKeys = new Set(docSlots.map((slot) => slot.key));
+  const olderDocs = allDocs.filter((d: any) => !slotKeys.has(d.category));
+  const renderPdfButtons = () => {
+    const rows = [
+      { label: 'Company PDF', url: submission?.companyPdfUrl, prefix: 'Company_PDF' },
+      { label: 'Full PDF (internal)', url: submission?.compiledPdfUrl, prefix: 'Full_PDF' },
+    ].filter((r) => !!r.url);
+    if (rows.length === 0) return null;
+    return (
+      <View style={{ gap: 8, marginTop: 8 }}>
+        {rows.map((r) => (
+          <View key={r.prefix} style={{ gap: 4 }}>
+            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>{r.label}</Text>
+            <View style={styles.pdfActionSubRow}>
+              <Pressable style={[styles.viewPdfBtn, { flex: 1, justifyContent: 'center' }]} onPress={() => previewPdf(r.url)}>
+                <Ionicons name="eye-outline" size={16} color={Colors.primary} />
+                <Text style={styles.viewPdfBtnText}>Open</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.downloadPdfBtn, { flex: 1, justifyContent: 'center' }, downloadingPdf && { opacity: 0.7 }]}
+                onPress={() => downloadAndSavePdf(r.url, r.prefix)}
+                disabled={downloadingPdf}
+              >
+                {downloadingPdf ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="download-outline" size={16} color="#FFFFFF" />
+                    <Text style={styles.downloadPdfBtnText}>Download</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        ))}
+        {!submission?.companyPdfUrl && (
+          <Text style={{ fontSize: 11, color: '#64748B' }}>No Company PDF — none of the company documents are uploaded.</Text>
+        )}
+      </View>
+    );
+  };
+  const inspectionHighlighted = inspectionVisible && !!formData.inspectionStatus && formData.inspectionStatus !== INSPECTION_NA;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -1583,7 +1725,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             onPress={() => setActiveTab('docs')}
           >
             <Ionicons name="cloud-upload-outline" size={16} color={activeTab === 'docs' ? Colors.primary : Colors.textMuted} />
-            <Text style={[styles.tabText, activeTab === 'docs' && styles.tabTextActive]}>Docs ({docsCount}/{isChequeMode(formData.paymentMode) ? 8 : 7})</Text>
+            <Text style={[styles.tabText, activeTab === 'docs' && styles.tabTextActive]}>Docs ({requiredUploaded}/{requiredSlots.length})</Text>
           </Pressable>
 
           {isManagerOrAdmin && (
@@ -1628,6 +1770,15 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       placeholder="Select Vehicle Type"
                     />
                   )}
+                  {showsRateType(formData.vehicleSub) && (
+                    <DropdownSelect
+                      label="Rate"
+                      value={formData.rateType || ''}
+                      options={RATE_TYPE_OPTIONS}
+                      onSelect={(v: string) => handleFieldChange('rateType', v)}
+                      placeholder="Select Rate"
+                    />
+                  )}
                   {formData.vehicleSub === GCV_HEAVY && (
                     <>
                       <FormField
@@ -1654,6 +1805,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     </View>
                   )}
                   <DropdownSelect
+                    label="Body Type"
+                    value={formData.bodyType || ''}
+                    options={BODY_TYPE_OPTIONS}
+                    onSelect={(v: string) => handleFieldChange('bodyType', v)}
+                    placeholder="Select Body Type"
+                  />
+                  <DropdownSelect
                     label="Fuel Type"
                     value={formData.fuelType || ''}
                     options={FUEL_TYPE_OPTIONS}
@@ -1663,10 +1821,35 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   <DropdownSelect
                     label="Policy Type"
                     value={formData.policyType}
-                    options={POLICY_TYPE_OPTIONS}
-                    onSelect={(v: string) => handleFieldChange('policyType', v)}
+                    options={policyTypeOptionsFor(formData.policyType)}
+                    onSelect={handlePolicyTypeChange}
                     placeholder="Select Policy Type"
                   />
+                  {ncbVisible && (
+                    <>
+                      <DropdownSelect
+                        label="NCB"
+                        value={formData.ncbStatus || ''}
+                        options={NCB_STATUS_OPTIONS}
+                        onSelect={handleNcbStatusChange}
+                        placeholder="Select NCB"
+                      />
+                      {formData.ncbStatus === NCB_WITH && (
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: -4, marginBottom: 8 }}>
+                          ⚠️ NCB confirmation screenshot required (upload in Documents)
+                        </Text>
+                      )}
+                      {formData.ncbStatus === NCB_WITHOUT && (
+                        <DropdownSelect
+                          label="Without NCB reason *"
+                          value={formData.ncbReason || ''}
+                          options={NCB_REASON_OPTIONS}
+                          onSelect={(v: string) => handleFieldChange('ncbReason', v)}
+                          placeholder="Select reason"
+                        />
+                      )}
+                    </>
+                  )}
                   <DropdownSelect
                     label="Customer Type"
                     value={formData.customerType}
@@ -1688,7 +1871,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     placeholder="Select Policy Expiry Date (DD/MM/YYYY)"
                     format="DD/MM/YYYY"
                   />
-                  {needsCfAndNationalPermit(formData) && (
+                  {needsCfExpiry(formData) && (
                     <DatePickerSelector
                       label="CF Expiry Date"
                       value={formData.cfExpiryDate || ''}
@@ -1706,7 +1889,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       format="DD/MM/YYYY"
                     />
                   )}
-                  {needsCfAndNationalPermit(formData) && (
+                  {needsNationalPermit(formData) && (
                     <DatePickerSelector
                       label="National Permit Expiry Date"
                       value={formData.nationalPermitExpiry || ''}
@@ -1741,7 +1924,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     </View>
                   </View>
                   <FormField label="Approved Rate / Quotation" value={formData.rate} onChange={(v: string) => handleFieldChange('rate', v)} placeholder="e.g. 18500" editable={false} />
-                  <FormField label="Payment Received (₹)" value={formData.rsFromCustomer} onChange={(v: string) => handleFieldChange('rsFromCustomer', v)} placeholder="e.g. 18500" keyboardType="number-pad" />
+                  <FormField label="Rs from Customer (₹)" value={formData.rsFromCustomer} onChange={(v: string) => handleFieldChange('rsFromCustomer', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 18500" keyboardType="number-pad" />
                   <DropdownSelect
                     label="Payment Mode"
                     value={formData.paymentMode}
@@ -1768,7 +1951,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                         format="DD/MM/YYYY"
                       />
                       <Text style={{ fontSize: 11, fontWeight: '700', color: '#1E40AF' }}>
-                        📷 Cheque Photo is required — upload it in the Documents tab.
+                        📷 Upload the Cheque Photo in the Documents tab (if applicable).
                       </Text>
                     </View>
                   )}
@@ -1783,37 +1966,60 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     />
                   )}
 
-                  {isCreditMode(formData.paymentMode) && (
+                  {bakiVisible && (
                     <View style={styles.conditionalCreditCard}>
                       <View style={styles.conditionalCreditHeader}>
                         <Ionicons name="calendar" size={16} color="#7C3AED" />
-                        <Text style={styles.conditionalCreditTitle}>Credit Payment Details</Text>
+                        <Text style={styles.conditionalCreditTitle}>
+                          {isCreditMode(formData.paymentMode) ? 'Credit Payment Details' : 'Payment Received'}
+                        </Text>
                       </View>
 
                       {formData.paymentMode === 'staff_salary' && (
                         <FormField label="Employee" value={formData.staffSalaryUserName || staffName} editable={false} />
                       )}
 
+                      <FormField
+                        label="Note"
+                        value={formData.paymentNote || ''}
+                        onChange={(v: string) => handleFieldChange('paymentNote', v)}
+                        placeholder="Add money from policy to money from customer"
+                        multiline
+                      />
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <FormField
+                            label="Received ₹"
+                            value={formData.receivedAmount || ''}
+                            onChange={(v: string) => handleFieldChange('receivedAmount', v.replace(/[^0-9.]/g, ''))}
+                            placeholder="e.g. 30000"
+                            keyboardType="number-pad"
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <FormField label="Baki ₹" value={bakiValue} editable={false} />
+                        </View>
+                      </View>
+                      {receivedTooHigh && (
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#DC2626', marginTop: -4, marginBottom: 8 }}>
+                          Received can&apos;t be more than Rs from Customer
+                        </Text>
+                      )}
                       <DatePickerSelector
-                        label="Due Date *"
+                        label={Number(bakiValue) > 0 ? 'Due Date *' : 'Due Date'}
                         value={formData.creditDueDate || ''}
                         onChange={(v: string) => handleFieldChange('creditDueDate', v)}
                         placeholder="Select Due Date (DD/MM/YYYY)"
                         format="DD/MM/YYYY"
                       />
-                      <FormField
-                        label="Credit Amount (₹) *"
-                        value={formData.creditAmount || ''}
-                        onChange={(v: string) => handleFieldChange('creditAmount', v.replace(/[^0-9.]/g, ''))}
-                        placeholder="e.g. 18500"
-                        keyboardType="number-pad"
-                      />
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#6D28D9', marginBottom: 8 }}>
-                        ⓘ Needs manager approval before the policy is issued
-                      </Text>
+                      {isCreditMode(formData.paymentMode) && (
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#6D28D9', marginBottom: 8 }}>
+                          ⓘ Needs manager approval before the policy is issued
+                        </Text>
+                      )}
                       {formData.paymentMode === 'staff_salary' && (
                         <Text style={{ fontSize: 11, color: '#6D28D9', marginBottom: 8 }}>
-                          This amount will be added as your upaad and deducted from your salary in the due-date month after manager approval.
+                          The Baki amount will be added as your upaad and deducted from your salary in the due-date month after manager approval.
                         </Text>
                       )}
 
@@ -1879,34 +2085,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                 </View>
 
                 <View style={styles.sectionCard}>
-                  <Text style={styles.sectionCardTitle}>Confirmations & Verifications</Text>
-                  
-                  <DropdownSelect
-                    label="NCB (With NCB?)"
-                    value={formData.ncb}
-                    options={NCB_OPTIONS}
-                    onSelect={(v: string) => {
-                      handleFieldChange('ncb', v);
-                      if (v === 'without ncb') {
-                        handleFieldChange('ncbConfirmation', 'No');
-                      } else {
-                        handleFieldChange('ncbConfirmation', 'Yes');
-                      }
-                    }}
-                    placeholder="Select Yes / No"
-                  />
+                  <Text style={styles.sectionCardTitle}>HP, Inspection & Description</Text>
 
-                  {(!formData.ncb || (!formData.ncb.toLowerCase().includes('without') && formData.ncb.toLowerCase() !== 'no')) && (
-                    <>
-                      <DropdownSelect
-                        label="NCB Confirmation Screenshot"
-                        value={formData.ncbConfirmation}
-                        options={YES_NO_OPTIONS}
-                        onSelect={(v: string) => handleFieldChange('ncbConfirmation', v)}
-                        placeholder="Select Yes / No"
-                      />
-                      <FormField label="IMP Date Message SS" value={formData.impDateMsgSS} onChange={(v: string) => handleFieldChange('impDateMsgSS', v)} placeholder="Yes / No" />
-                      <FormField label="Rate Confirmation SS" value={formData.rateConfirmationSS} onChange={(v: string) => handleFieldChange('rateConfirmationSS', v)} placeholder="YES / NO" />
                       <DropdownSelect
                         label="HP (Hypothecation)"
                         value={hpSelection}
@@ -1933,21 +2113,21 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                           placeholder="Type Bank or Financier Name"
                         />
                       )}
-                      <FormField label="Vehicle Photo" value={formData.vehiclePhoto} onChange={(v: string) => handleFieldChange('vehiclePhoto', v)} placeholder="available / n.a." />
-                      <FormField label="Body Type Matched" value={formData.bodyTypeMatched} onChange={(v: string) => handleFieldChange('bodyTypeMatched', v)} placeholder="matched / n.a." />
-                      <DropdownSelect
-                        label="Inspection"
-                        value={formData.inspectionStatus || 'Not Applicable'}
-                        options={INSPECTION_STATUS_OPTIONS}
-                        onSelect={(v: string) => handleFieldChange('inspectionStatus', v)}
-                        placeholder="Select Inspection Status"
-                      />
+                      {inspectionVisible && (
+                        <DropdownSelect
+                          label="Inspection"
+                          value={formData.inspectionStatus || INSPECTION_NA}
+                          options={INSPECTION_STATUS_OPTION_LIST}
+                          onSelect={(v: string) => handleFieldChange('inspectionStatus', v)}
+                          placeholder="Select Inspection Status"
+                        />
+                      )}
 
-                      {(formData.inspectionStatus === 'Approved' || formData.inspectionStatus === 'Approved on Declaration') && (
+                      {inspectionHighlighted && (
                         <View style={styles.conditionalUploadCard}>
                           <View style={styles.conditionalUploadHeader}>
                             <Ionicons name="document-attach-outline" size={16} color={Colors.primary} />
-                            <Text style={styles.conditionalUploadTitle}>Inspection Report (PDF or Image) *</Text>
+                            <Text style={styles.conditionalUploadTitle}>Upload Inspection Report</Text>
                             {(submission?.documents || []).filter((d: any) => d.category === 'INSPECTION_REPORT').length > 0 && (
                               <View style={styles.badgeSuccess}>
                                 <Ionicons name="checkmark-circle" size={12} color="#059669" />
@@ -1981,17 +2161,18 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                         </View>
                       )}
                       <FormField label="Description / Remarks" value={formData.description} onChange={(v: string) => handleFieldChange('description', v)} placeholder="Special notes..." multiline />
-                    </>
-                  )}
                 </View>
 
                 <Pressable
                   style={[styles.primaryActionBtn, saving && { opacity: 0.7 }]}
-                  onPress={handleSaveDraft}
+                  onPress={async () => {
+                    await handleSaveDraft(true);
+                    setActiveTab('docs');
+                  }}
                   disabled={saving}
                 >
-                  <Ionicons name="save-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.primaryActionBtnText}>{saving ? 'Saving...' : 'Save Draft Details'}</Text>
+                  <Text style={styles.primaryActionBtnText}>{saving ? 'Saving...' : 'Continue'}</Text>
+                  <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
                 </Pressable>
               </View>
             )}
@@ -2007,9 +2188,9 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       <Ionicons name="document-attach" size={24} color="#10B981" />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.compiledTitle}>Consolidated Single PDF</Text>
+                      <Text style={styles.compiledTitle}>Company PDF + Full PDF</Text>
                       <Text style={styles.compiledDesc}>
-                        {submission?.compiledPdfUrl ? 'Compiled and ready for Manager' : 'Upload docs below & convert to Single PDF'}
+                        {submission?.compiledPdfUrl ? 'Compiled and ready for Manager' : 'Upload docs below & convert to PDF'}
                       </Text>
                     </View>
                   </View>
@@ -2025,53 +2206,47 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       ) : (
                         <Ionicons name="sync-outline" size={16} color="#FFFFFF" />
                       )}
-                      <Text style={styles.compileBtnText}>{compiling ? 'Compiling Single PDF...' : 'Convert to Single PDF'}</Text>
+                      <Text style={styles.compileBtnText}>{compiling ? 'Creating PDFs...' : 'Convert to PDF (Company + Full)'}</Text>
                     </Pressable>
 
-                    {submission?.compiledPdfUrl && (
-                      <View style={styles.pdfActionSubRow}>
-                        <Pressable
-                          style={styles.viewPdfBtn}
-                          onPress={() => previewPdf(submission.compiledPdfUrl)}
-                        >
-                          <Ionicons name="eye-outline" size={16} color={Colors.primary} />
-                          <Text style={styles.viewPdfBtnText}>Preview PDF</Text>
-                        </Pressable>
-
-                        <Pressable
-                          style={[styles.downloadPdfBtn, downloadingPdf && { opacity: 0.7 }]}
-                          onPress={() => downloadAndSavePdf(submission.compiledPdfUrl)}
-                          disabled={downloadingPdf}
-                        >
-                          {downloadingPdf ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <>
-                              <Ionicons name="download-outline" size={16} color="#FFFFFF" />
-                              <Text style={styles.downloadPdfBtnText}>Save to Phone</Text>
-                            </>
-                          )}
-                        </Pressable>
-                      </View>
-                    )}
+                    {renderPdfButtons()}
                   </View>
                 </View>
 
-                {/* 7 Required Documents Slots */}
+                {/* Document slots */}
                 <Text style={styles.sectionHeaderTitle}>
-                  Upload {isChequeMode(formData.paymentMode) ? 8 : 7} Required Documents
+                  Upload Documents ({requiredUploaded}/{requiredSlots.length} required)
                 </Text>
 
-                {[...REQUIRED_DOCUMENTS, ...(isChequeMode(formData.paymentMode) ? [CHEQUE_PHOTO_DOCUMENT] : [])].map((reqDoc) => {
-                  const attachedFiles = (submission?.documents || []).filter((d: any) => d.category === reqDoc.key);
+                {docSlots.map((reqDoc, idx) => {
+                  const attachedFiles = allDocs.filter((d: any) => d.category === reqDoc.key);
                   const isUploadingThis = uploadingCategory === reqDoc.key;
 
                   return (
-                    <View key={reqDoc.key} style={[styles.docSlotCard, attachedFiles.length > 0 && styles.docSlotCardUploaded]}>
+                    <View
+                      key={reqDoc.key}
+                      style={[
+                        styles.docSlotCard,
+                        attachedFiles.length > 0 && styles.docSlotCardUploaded,
+                        reqDoc.key === INSPECTION_REPORT_CATEGORY && inspectionHighlighted && attachedFiles.length === 0 && { borderColor: '#F59E0B', backgroundColor: '#FFFBEB' },
+                      ]}
+                    >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: attachedFiles.length > 0 ? 8 : 0 }}>
                         <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={styles.docSlotLabel}>{reqDoc.label}</Text>
-                          <Text style={styles.docSlotDesc}>{reqDoc.desc}</Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <Text style={styles.docSlotLabel}>{idx + 1}. {reqDoc.label}</Text>
+                            {reqDoc.required && (
+                              <View style={{ backgroundColor: '#FEE2E2', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1 }}>
+                                <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>Required</Text>
+                              </View>
+                            )}
+                          </View>
+                          {reqDoc.key === INSPECTION_REPORT_CATEGORY && inspectionHighlighted && (
+                            <Text style={styles.docSlotDesc}>Upload Inspection Report (inspection: {formData.inspectionStatus})</Text>
+                          )}
+                          {reqDoc.key === NCB_CONFIRMATION_CATEGORY && (
+                            <Text style={styles.docSlotDesc}>NCB confirmation screenshot required</Text>
+                          )}
                         </View>
 
                         {attachedFiles.length < 15 && (
@@ -2126,6 +2301,32 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   );
                 })}
 
+                {olderDocs.length > 0 && (
+                  <View style={[styles.docSlotCard, { gap: 6 }]}>
+                    <Text style={styles.docSlotLabel}>Older uploads</Text>
+                    {olderDocs.map((uploaded: any, uIdx: number) => (
+                      <View key={uploaded.id || `old_${uIdx}`} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748B' }} numberOfLines={1}>
+                            {uploaded.categoryLabel || DOCUMENT_CATEGORIES[uploaded.category] || uploaded.category}
+                          </Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }} numberOfLines={1}>
+                            {uploaded.fileName || `${uploaded.category}_${uIdx + 1}`}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                          <Pressable style={{ padding: 6, backgroundColor: '#E0F2FE', borderRadius: 6 }} onPress={() => previewPdf(uploaded.filePath)}>
+                            <Ionicons name="eye-outline" size={14} color="#0369A1" />
+                          </Pressable>
+                          <Pressable style={{ padding: 6, backgroundColor: '#FEE2E2', borderRadius: 6 }} onPress={() => handleDeleteDoc(uploaded.id, uploaded.category)}>
+                            <Ionicons name="trash-outline" size={14} color="#B91C1C" />
+                          </Pressable>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
                 {/* Submit to Manager Button */}
                 <View style={{ marginTop: 20 }}>
                   <Pressable
@@ -2143,7 +2344,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   </Pressable>
                   {!submission?.compiledPdfUrl && (
                     <Text style={styles.helperNotice}>
-                      * You must tap "Convert to Single PDF" before submitting to manager.
+                      * You must tap &quot;Convert to PDF&quot; before submitting to manager.
                     </Text>
                   )}
                 </View>
@@ -2160,24 +2361,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   </Text>
 
                   {submission?.compiledPdfUrl ? (
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                      <Pressable
-                        style={[styles.viewPdfBtn, { flex: 1, justifyContent: 'center' }]}
-                        onPress={() => previewPdf(submission.compiledPdfUrl)}
-                      >
-                        <Ionicons name="eye" size={16} color={Colors.primary} />
-                        <Text style={styles.viewPdfBtnText}>Preview PDF</Text>
-                      </Pressable>
-
-                      <Pressable
-                        style={[styles.downloadPdfBtn, { flex: 1, justifyContent: 'center' }, downloadingPdf && { opacity: 0.7 }]}
-                        onPress={() => downloadAndSavePdf(submission.compiledPdfUrl)}
-                        disabled={downloadingPdf}
-                      >
-                        <Ionicons name="download" size={16} color="#FFFFFF" />
-                        <Text style={styles.downloadPdfBtnText}>Save to Phone</Text>
-                      </Pressable>
-                    </View>
+                    renderPdfButtons()
                   ) : (
                     <View style={styles.warningBox}>
                       <Ionicons name="alert-circle-outline" size={18} color="#D97706" />
@@ -2278,7 +2462,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   );
 }
 
-export const POLICY_TYPE_OPTIONS = POLICY_TYPE_VALUES.map((v) => ({ label: v, value: v }));
+export const POLICY_TYPE_OPTIONS = POLICY_TYPE_OPTION_LIST;
 
 export const CUSTOMER_TYPE_OPTIONS = [
   { label: 'New', value: 'New' },
@@ -2300,11 +2484,7 @@ export const HP_OPTIONS = [
   { label: 'Other', value: 'Other' },
 ];
 
-export const INSPECTION_STATUS_OPTIONS = [
-  { label: 'Not Applicable', value: 'Not Applicable' },
-  { label: 'Approved', value: 'Approved' },
-  { label: 'Approved on Declaration', value: 'Approved on Declaration' },
-];
+export const INSPECTION_STATUS_OPTIONS = INSPECTION_STATUS_OPTION_LIST;
 
 export const PAYMENT_MODE_OPTIONS = [
   { label: '1. Cash', value: 'cash' },
@@ -2319,10 +2499,7 @@ export const PAYMENT_MODE_OPTIONS = [
   { label: "10. NEFT / RTGS to Company's AC", value: 'neft_rtgs_company_ac' },
 ];
 
-export const NCB_OPTIONS = [
-  { label: 'Yes (With NCB)', value: 'with ncb' },
-  { label: 'No (Without NCB)', value: 'without ncb' },
-];
+export const NCB_OPTIONS = NCB_STATUS_OPTIONS;
 
 export const YES_NO_OPTIONS = [
   { label: 'Yes', value: 'Yes' },

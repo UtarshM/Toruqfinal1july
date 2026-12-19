@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,31 +8,129 @@ import {
   TextInput,
   Linking,
   StatusBar,
+  StyleProp,
+  ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Sidebar from '../../src/components/Sidebar';
 import AppFooter from '../../src/components/AppFooter';
 import {
-  GVW_BRACKETS,
-  GCV_RULES,
-  PCV_RULES,
-  TP_GCV_RATES,
-  TP_LMV_RATES,
-  TP_2W_RATES,
-  RTO_LIST,
-  POLICY_DOWNLOAD_LINKS,
-  LMV_ADDON_DICTIONARY,
-  SPECIAL_OPERATIONAL_RULES,
+  DEFAULT_QUOTATION_GUIDE,
+  mergeQuotationGuide,
+  normalizeGuideRows,
   recommendBestInsurers,
+  type QuotationGuideData,
+  type QuotationGuideDataset,
 } from '../../src/data/quotationGuideData';
+import { api } from '../../src/utils/api';
+import RowEditSheet from '../../src/components/quotation-guide/RowEditSheet';
 
 type GuideTab = 'finder' | 'gcv' | 'pcv_lmv' | 'tp_rto' | 'links';
+
+// Last guide loaded from the server (kept in memory while the app runs)
+let cachedGuide: { guide: QuotationGuideData; canEdit: boolean } | null = null;
+
+/** A card that becomes tappable (opens the row editor) while Edit mode is on. */
+function EditableCard({
+  editMode,
+  onEdit,
+  style,
+  children,
+}: {
+  editMode: boolean;
+  onEdit: () => void;
+  style: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  if (!editMode) return <View style={style}>{children}</View>;
+  return (
+    <Pressable style={[style, styles.editableCard]} onPress={onEdit}>
+      <View style={styles.editBadge}>
+        <Ionicons name="create-outline" size={12} color="#002FA7" />
+      </View>
+      {children}
+    </Pressable>
+  );
+}
 
 export default function QuotationGuideScreen() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<GuideTab>('finder');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Guide data: bundled defaults until the latest saved version loads
+  const [guide, setGuide] = useState<QuotationGuideData>(cachedGuide?.guide || DEFAULT_QUOTATION_GUIDE);
+  const [canEdit, setCanEdit] = useState(cachedGuide?.canEdit || false);
+  const [editMode, setEditMode] = useState(false);
+  const [editing, setEditing] = useState<{ dataset: QuotationGuideDataset; row: Record<string, unknown> } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get<{ canEdit?: boolean; datasets?: Record<string, unknown[]> }>('/quotation-guide')
+      .then((res) => {
+        if (!alive) return;
+        const g = mergeQuotationGuide(res?.datasets);
+        cachedGuide = { guide: g, canEdit: !!res?.canEdit };
+        setGuide(g);
+        setCanEdit(!!res?.canEdit);
+      })
+      .catch(() => {
+        // offline / error: keep cached or bundled data
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const openEdit = useCallback((dataset: QuotationGuideDataset, row: object) => {
+    setSaveError('');
+    setEditing({ dataset, row: row as Record<string, unknown> });
+  }, []);
+
+  const saveEdit = useCallback(
+    async (draft: Record<string, unknown>) => {
+      if (!editing) return;
+      const list = guide[editing.dataset] as unknown as Record<string, unknown>[];
+      const idx = list.indexOf(editing.row);
+      if (idx < 0) {
+        setSaveError('This row changed meanwhile. Close and try again.');
+        return;
+      }
+      const rows = list.slice();
+      rows[idx] = normalizeGuideRows(editing.dataset, [draft])[0];
+      setSaving(true);
+      setSaveError('');
+      try {
+        const res = await api.put<{ rows: Record<string, unknown>[] }>('/quotation-guide', { dataset: editing.dataset, rows });
+        const g = mergeQuotationGuide({ ...guide, [editing.dataset]: res?.rows || rows });
+        cachedGuide = { guide: g, canEdit };
+        setGuide(g);
+        setEditing(null);
+      } catch (e) {
+        setSaveError(e instanceof Error ? e.message : 'Save failed');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [editing, guide, canEdit]
+  );
+
+  const {
+    GVW_BRACKETS,
+    GCV_RULES,
+    PCV_RULES,
+    TP_GCV_RATES,
+    TP_LMV_RATES,
+    TP_2W_RATES,
+    RTO_LIST,
+    POLICY_DOWNLOAD_LINKS,
+    LMV_ADDON_DICTIONARY,
+    SPECIAL_OPERATIONAL_RULES,
+  } = guide;
 
   // Smart Finder state
   const [vehicleType, setVehicleType] = useState<'GCV' | 'PCV' | 'LMV' | '3W' | 'TRACTOR' | 'BIKE'>('GCV');
@@ -54,8 +152,8 @@ export default function QuotationGuideScreen() {
       rtoCode: rtoInput.trim().toUpperCase(),
       isTanker,
       isWaterMilk,
-    });
-  }, [vehicleType, gvwBracket, policyType, rtoInput, isTanker, isWaterMilk]);
+    }, guide);
+  }, [vehicleType, gvwBracket, policyType, rtoInput, isTanker, isWaterMilk, guide]);
 
   const filteredGcvRules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -71,7 +169,7 @@ export default function QuotationGuideScreen() {
         r.quoteFrom.toLowerCase().includes(q)
       );
     });
-  }, [gcvFilterBracket, gcvFilterPolicy, searchQuery]);
+  }, [GCV_RULES, gcvFilterBracket, gcvFilterPolicy, searchQuery]);
 
   const filteredRtos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -79,7 +177,7 @@ export default function QuotationGuideScreen() {
     return RTO_LIST.filter(
       (r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [RTO_LIST, searchQuery]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -95,10 +193,29 @@ export default function QuotationGuideScreen() {
           <Text style={styles.headerTitle}>Quotation Guide</Text>
           <Text style={styles.headerSub}>Underwriting Rules, GVW Matrix, RTOs & Portals</Text>
         </View>
-        <View style={styles.badgeAllRoles}>
-          <Text style={styles.badgeAllRolesText}>ALL STAFF</Text>
-        </View>
+        {canEdit ? (
+          <Pressable
+            style={[styles.editToggle, editMode && styles.editToggleActive]}
+            onPress={() => setEditMode((v) => !v)}
+          >
+            <Ionicons name={editMode ? 'checkmark' : 'create-outline'} size={14} color={editMode ? '#FFFFFF' : '#002FA7'} />
+            <Text style={[styles.editToggleText, editMode && { color: '#FFFFFF' }]}>{editMode ? 'Done' : 'Edit'}</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.badgeAllRoles}>
+            <Text style={styles.badgeAllRolesText}>ALL STAFF</Text>
+          </View>
+        )}
       </View>
+
+      {editMode ? (
+        <View style={styles.editNote}>
+          <Ionicons name="information-circle-outline" size={14} color="#1E40AF" />
+          <Text style={styles.editNoteText}>
+            Tap a card to edit its values. Upload sheets from the admin panel.
+          </Text>
+        </View>
+      ) : null}
 
       {/* Top Tabs */}
       <View style={styles.tabBarWrap}>
@@ -206,7 +323,7 @@ export default function QuotationGuideScreen() {
                   <Pressable
                     key={pt.id}
                     style={[styles.selectChip, policyType === pt.id && styles.selectChipActive]}
-                    onPress={() => setPolicyType(pt.id as any)}
+                    onPress={() => setPolicyType(pt.id as typeof policyType)}
                   >
                     <Text style={[styles.selectChipText, policyType === pt.id && styles.selectChipTextActive]}>
                       {pt.label}
@@ -302,11 +419,11 @@ export default function QuotationGuideScreen() {
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Important Operational Rules</Text>
               {SPECIAL_OPERATIONAL_RULES.map((rule, idx) => (
-                <View key={idx} style={styles.opRuleCard}>
+                <EditableCard key={idx} style={styles.opRuleCard} editMode={editMode} onEdit={() => openEdit('SPECIAL_OPERATIONAL_RULES', rule)}>
                   <Text style={styles.opRuleTitle}>{rule.title}</Text>
                   <Text style={styles.opRuleEn}>{rule.detail}</Text>
                   <Text style={styles.opRuleGu}>{rule.gujarati}</Text>
-                </View>
+                </EditableCard>
               ))}
             </View>
           </View>
@@ -348,7 +465,7 @@ export default function QuotationGuideScreen() {
             <Text style={styles.countText}>Showing {filteredGcvRules.length} rules</Text>
 
             {filteredGcvRules.map((r, idx) => (
-              <View key={idx} style={styles.ruleCard}>
+              <EditableCard key={idx} style={styles.ruleCard} editMode={editMode} onEdit={() => openEdit('GCV_RULES', r)}>
                 <View style={styles.ruleCardHeader}>
                   <View style={styles.choicePill}>
                     <Text style={styles.choicePillText}>#{r.choice}</Text>
@@ -365,7 +482,7 @@ export default function QuotationGuideScreen() {
                 {r.modelAndRto ? <Text style={styles.ruleDetail}>Model/RTO: {r.modelAndRto}</Text> : null}
                 {r.remarks ? <Text style={styles.ruleDetail}>Remarks: {r.remarks}</Text> : null}
                 {r.paCover ? <Text style={styles.ruleDetail}>PA Cover: {r.paCover}</Text> : null}
-              </View>
+              </EditableCard>
             ))}
           </View>
         )}
@@ -376,7 +493,7 @@ export default function QuotationGuideScreen() {
             <View style={styles.card}>
               <Text style={styles.cardTitle}>PCV Rules (Taxi, Bus, Auto, School Bus)</Text>
               {PCV_RULES.map((p, i) => (
-                <View key={i} style={styles.ruleCard}>
+                <EditableCard key={i} style={styles.ruleCard} editMode={editMode} onEdit={() => openEdit('PCV_RULES', p)}>
                   <View style={styles.ruleCardHeader}>
                     <View style={styles.choicePill}>
                       <Text style={styles.choicePillText}>#{p.choice}</Text>
@@ -388,19 +505,19 @@ export default function QuotationGuideScreen() {
                   <Text style={styles.ruleMeta}>Inspection: {p.inspection || '—'} • Discount: {p.discount || '—'}</Text>
                   {p.declined ? <Text style={styles.declinedText}>Declined: {p.declined}</Text> : null}
                   {p.remarks ? <Text style={styles.ruleDetail}>Remarks: {p.remarks}</Text> : null}
-                </View>
+                </EditableCard>
               ))}
             </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>LMV Add-on Dictionary</Text>
               {LMV_ADDON_DICTIONARY.map((a, i) => (
-                <View key={i} style={styles.addonRow}>
+                <EditableCard key={i} style={styles.addonRow} editMode={editMode} onEdit={() => openEdit('LMV_ADDON_DICTIONARY', a)}>
                   <Text style={styles.addonName}>{a.addon} ({a.shortForm})</Text>
                   <Text style={styles.addonDesc}>
                     Tata: {a.tata} • Digit: {a.digit} • ICICI: {a.icici} • SBI: {a.sbi} • HDFC: {a.hdfc}
                   </Text>
-                </View>
+                </EditableCard>
               ))}
             </View>
           </View>
@@ -412,42 +529,42 @@ export default function QuotationGuideScreen() {
             <View style={styles.card}>
               <Text style={styles.cardTitle}>TP GCV Rates</Text>
               {TP_GCV_RATES.map((t, i) => (
-                <View key={i} style={styles.tpRow}>
+                <EditableCard key={i} style={styles.tpRow} editMode={editMode} onEdit={() => openEdit('TP_GCV_RATES', t)}>
                   <View style={styles.tpHeader}>
                     <Text style={styles.tpGvw}>{t.gvw}</Text>
                     <Text style={styles.tpPrem}>Std TP: ₹{t.premium}</Text>
                   </View>
                   <Text style={styles.tpComp}>{t.company}</Text>
                   <Text style={styles.tpRate}>{t.rate}</Text>
-                </View>
+                </EditableCard>
               ))}
             </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>TP LMV & 2-Wheeler Rates</Text>
               {TP_LMV_RATES.map((l, i) => (
-                <View key={`lmv-${i}`} style={styles.tpSimpleRow}>
+                <EditableCard key={`lmv-${i}`} style={styles.tpSimpleRow} editMode={editMode} onEdit={() => openEdit('TP_LMV_RATES', l)}>
                   <Text style={styles.tpSimpleLeft}>
                     {l.segment ? `${l.segment} — ` : ''}{l.plan}
                   </Text>
                   <Text style={styles.tpSimpleVal}>₹{l.rate}</Text>
-                </View>
+                </EditableCard>
               ))}
               {TP_2W_RATES.map((b, i) => (
-                <View key={`2w-${i}`} style={styles.tpSimpleRow}>
+                <EditableCard key={`2w-${i}`} style={styles.tpSimpleRow} editMode={editMode} onEdit={() => openEdit('TP_2W_RATES', b)}>
                   <Text style={styles.tpSimpleLeft}>{b.category} ({b.company})</Text>
                   <Text style={styles.tpSimpleVal}>₹{b.rate}</Text>
-                </View>
+                </EditableCard>
               ))}
             </View>
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Gujarat RTO Codes ({filteredRtos.length})</Text>
-              {filteredRtos.map((r) => (
-                <View key={r.code} style={styles.rtoRow}>
+              {filteredRtos.map((r, i) => (
+                <EditableCard key={`${r.code}-${i}`} style={styles.rtoRow} editMode={editMode} onEdit={() => openEdit('RTO_LIST', r)}>
                   <Text style={styles.rtoCode}>{r.code}</Text>
                   <Text style={styles.rtoName}>{r.name}</Text>
-                </View>
+                </EditableCard>
               ))}
             </View>
           </View>
@@ -458,7 +575,7 @@ export default function QuotationGuideScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Policy Download & Portal Links</Text>
             {POLICY_DOWNLOAD_LINKS.map((item, idx) => (
-              <View key={idx} style={styles.linkCard}>
+              <EditableCard key={idx} style={styles.linkCard} editMode={editMode} onEdit={() => openEdit('POLICY_DOWNLOAD_LINKS', item)}>
                 <Text style={styles.linkCompany}>{item.company}</Text>
                 {item.note ? <Text style={styles.linkNote}>{item.note}</Text> : null}
                 <View style={styles.linkBtnRow}>
@@ -477,11 +594,21 @@ export default function QuotationGuideScreen() {
                     <Text style={styles.linkNote}>Secondary: {item.link2}</Text>
                   ) : null}
                 </View>
-              </View>
+              </EditableCard>
             ))}
           </View>
         )}
       </ScrollView>
+
+      <RowEditSheet
+        visible={!!editing}
+        dataset={editing?.dataset || null}
+        row={editing?.row || null}
+        saving={saving}
+        error={saveError}
+        onClose={() => (saving ? undefined : setEditing(null))}
+        onSave={saveEdit}
+      />
 
       <AppFooter active="home" />
     </SafeAreaView>
@@ -512,6 +639,29 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   badgeAllRolesText: { fontSize: 10, fontWeight: '800', color: '#059669' },
+  editToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: '#002FA7',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  editToggleActive: { backgroundColor: '#002FA7' },
+  editToggleText: { fontSize: 12, fontWeight: '800', color: '#002FA7' },
+  editNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  editNoteText: { flex: 1, fontSize: 11, fontWeight: '600', color: '#1E40AF' },
+  editableCard: { borderStyle: 'dashed', borderWidth: 1, borderColor: '#93C5FD' },
+  editBadge: { position: 'absolute', top: 4, right: 4, zIndex: 1 },
   tabBarWrap: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   tabBar: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
   tabChip: {

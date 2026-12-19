@@ -10,7 +10,8 @@ import {
 } from 'lucide-react'
 import { fetchApi } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { formatToDateMonthYear, isCreditPaymentMode, paymentModeLabel } from '@/components/leads/LeadPolicySubmissionModal'
+import { formatToDateMonthYear, isCreditPaymentMode, paymentModeLabel, showsReceivedBaki } from '@/components/leads/LeadPolicySubmissionModal'
+import { normalizeNcbStatus, showsNcbAndInspection, NCB_WITHOUT, computeBaki } from '@/lib/policy-form-options'
 import { formatDateDMY, formatDateTimeDMY } from '@/lib/date-format'
 
 /** Credit-type payment details + manager approval badge (staff salary shows the upaad line). */
@@ -21,8 +22,13 @@ function PaymentApprovalInfo({ sub }: { sub: { status: string; formData: Record<
       <div className="flex flex-col"><span className="text-slate-500">Payment Description:</span> <span className="font-bold text-slate-900 whitespace-pre-wrap">{fd.otherPaymentDescription}</span></div>
     )
   }
-  if (!isCreditPaymentMode(fd.paymentMode)) return null
-  const pendingApproval = !['Documents_Approved', 'Policy_Issued', 'Approved'].includes(sub.status)
+  if (!showsReceivedBaki(fd.paymentMode)) return null
+  const isCredit = isCreditPaymentMode(fd.paymentMode)
+  const pendingApproval = isCredit && !['Documents_Approved', 'Policy_Issued', 'Approved'].includes(sub.status)
+  const hasNewAmounts = fd.receivedAmount !== undefined || fd.bakiAmount !== undefined
+  const baki = hasNewAmounts
+    ? (fd.bakiAmount !== undefined && fd.bakiAmount !== '' ? fd.bakiAmount : String(computeBaki(fd.rsFromCustomer, fd.receivedAmount)))
+    : (fd.creditAmount || '')
   return (
     <div className="space-y-1 bg-rose-50/60 p-2 rounded-lg border border-rose-200">
       {pendingApproval && (
@@ -30,18 +36,49 @@ function PaymentApprovalInfo({ sub }: { sub: { status: string; formData: Record<
           <AlertCircle size={11} /> Credit – manager approval required
         </span>
       )}
+      {fd.paymentNote && (
+        <div className="flex flex-col"><span className="text-purple-700 font-bold">Note:</span> <span className="font-bold text-purple-900 whitespace-pre-wrap">{fd.paymentNote}</span></div>
+      )}
+      {hasNewAmounts && (
+        <div className="flex justify-between">
+          <span className="text-purple-700 font-bold">Received:</span>
+          <span className="font-bold text-purple-900">{fd.receivedAmount ? `₹${fd.receivedAmount}` : '₹0'}</span>
+        </div>
+      )}
+      <div className="flex justify-between">
+        <span className="text-purple-700 font-bold">{hasNewAmounts ? 'Baki:' : 'Credit Amount:'}</span>
+        <span className="font-bold text-purple-900">{baki !== '' ? `₹${baki}` : 'N/A'}</span>
+      </div>
       <div className="flex justify-between">
         <span className="text-purple-700 font-bold">Due Date:</span>
         <span className="font-bold text-purple-900">{formatToDateMonthYear(fd.creditDueDate || fd.dueDate) || 'N/A'}</span>
       </div>
-      <div className="flex justify-between">
-        <span className="text-purple-700 font-bold">Credit Amount:</span>
-        <span className="font-bold text-purple-900">{fd.creditAmount ? `₹${fd.creditAmount}` : 'N/A'}</span>
-      </div>
       {fd.paymentMode === 'staff_salary' && (
-        <div className="font-bold text-purple-900">Upaad: {fd.staffSalaryUserName || 'N/A'} ₹{fd.creditAmount || '0'}</div>
+        <div className="font-bold text-purple-900">Upaad: {fd.staffSalaryUserName || 'N/A'} ₹{baki || '0'}</div>
       )}
     </div>
+  )
+}
+
+/** NCB / Inspection / Rate / Body Type (round-3 policy form fields; falls back to legacy keys). */
+function PolicyExtrasInfo({ fd }: { fd: Record<string, string | undefined> }) {
+  const showNcb = showsNcbAndInspection(fd.policyType) || !!fd.ncbStatus
+  const ncb = normalizeNcbStatus(fd.ncbStatus, fd.ncb)
+  const rows: Array<[string, string]> = []
+  if (showNcb) {
+    rows.push(['NCB', ncb || 'N/A'])
+    if (ncb === NCB_WITHOUT) rows.push(['Without NCB Reason', fd.ncbReason || 'N/A'])
+    rows.push(['Inspection', fd.inspectionStatus || 'N/A'])
+  }
+  if (fd.rateType) rows.push(['Rate', fd.rateType])
+  rows.push(['Body Type', fd.bodyType || 'N/A'])
+  if (fd.nationalPermitExpiry) rows.push(['National Permit Expiry', fd.nationalPermitExpiry])
+  return (
+    <>
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex justify-between"><span className="text-slate-500">{k}:</span> <span className="font-bold text-slate-900">{v}</span></div>
+      ))}
+    </>
   )
 }
 
@@ -58,6 +95,7 @@ interface PolicySubmissionItem {
     formData: any
     documents: any[]
     compiledPdfUrl?: string
+    companyPdfUrl?: string | null
     issuedPolicyPdfUrl?: string
     revertReason?: string
     revertedAt?: string
@@ -324,16 +362,16 @@ export default function ManagerDocumentsPage() {
             <div className="flex justify-between"><span className="text-slate-500">Vehicle Type:</span> <span className="font-bold text-slate-900 text-indigo-700">{sub.formData?.vehicleType || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Category:</span> <span className="font-bold text-slate-900">{sub.formData?.customerCategory || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Policy Expiry Date:</span> <span className="font-bold text-slate-900">{formatToDateMonthYear(sub.formData?.expDate) || 'N/A'}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">NCB Status:</span> <span className="font-bold text-slate-900">{sub.formData?.ncb || 'N/A'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">NCB Status:</span> <span className="font-bold text-slate-900">{normalizeNcbStatus(sub.formData?.ncbStatus, sub.formData?.ncb) || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">HP Details:</span> <span className="font-bold text-slate-900">{sub.formData?.hpDetails || 'N/A'}</span></div>
           </div>
 
           {/* Rates */}
           <div className="space-y-1 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
             <h6 className="text-[9px] font-black text-slate-400 uppercase">Rates & Premium</h6>
-            <div className="flex justify-between"><span className="text-slate-500">Quoted Rate:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Approved Rate:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Rate Confirm Screenshot:</span> <span className="font-bold text-slate-900">{sub.formData?.rateConfirmationSS || 'N/A'}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">Payment Received:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Rs from Customer:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900">{sub.formData?.paymentMode ? paymentModeLabel(sub.formData.paymentMode) : 'N/A'}</span></div>
             <PaymentApprovalInfo sub={sub} />
             <div className="flex justify-between"><span className="text-slate-500">IDV Breakup:</span> <span className="font-bold text-slate-900">{sub.formData?.idvBreakup || 'N/A'}</span></div>
@@ -341,20 +379,8 @@ export default function ManagerDocumentsPage() {
 
           {/* Checklist */}
           <div className="space-y-1 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-            <h6 className="text-[9px] font-black text-slate-400 uppercase">Checklist & Compliance</h6>
-            <div className="flex justify-between"><span className="text-slate-500">NCB Confirmation:</span> <span className="font-bold text-slate-900">{sub.formData?.ncbConfirmation || 'N/A'}</span></div>
-            {(sub.formData?.ncbConfirmation?.toLowerCase() !== 'no' && sub.formData?.ncbConfirmation?.toLowerCase() !== 'without ncb' && sub.formData?.ncb?.toLowerCase() !== 'without ncb' && sub.formData?.ncb?.toLowerCase() !== 'no') && (
-              <>
-                <div className="flex justify-between"><span className="text-slate-500">IMP Date Message SS:</span> <span className="font-bold text-slate-900">{sub.formData?.impDateMsgSS || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Vehicle Photo Matched:</span> <span className="font-bold text-slate-900">{sub.formData?.vehiclePhoto || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Body Type Matched:</span> <span className="font-bold text-slate-900">{sub.formData?.bodyTypeMatched || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Google Form:</span> <span className="font-bold text-slate-900">{sub.formData?.googleFormSubmitted || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">No Jack Cover SS:</span> <span className="font-bold text-slate-900">{sub.formData?.noJackCoverConfirmationSS || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Inspection:</span> <span className="font-bold text-slate-900">{sub.formData?.inspectionStatus || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">mParivahan RC Status:</span> <span className="font-bold text-slate-900">{sub.formData?.mparivahanRcStatus || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Amt Due Date Msg SS:</span> <span className="font-bold text-slate-900">{sub.formData?.amountDueDateMsgSS || 'N/A'}</span></div>
-              </>
-            )}
+            <h6 className="text-[9px] font-black text-slate-400 uppercase">NCB, Inspection & Rate</h6>
+            <PolicyExtrasInfo fd={sub.formData || {}} />
           </div>
 
           {/* Notes */}
@@ -660,7 +686,7 @@ export default function ManagerDocumentsPage() {
                           return (
                             <div className="flex items-center gap-1.5 text-blue-600">
                               <FileText size={13} />
-                              <span>{uniqueCats.size} / 7 Documents Uploaded</span>
+                              <span>{uniqueCats.size} Document Types Uploaded</span>
                             </div>
                           )
                         })()}
@@ -694,27 +720,32 @@ export default function ManagerDocumentsPage() {
                         )}
                       </button>
 
-                      {/* Download/Preview 7-Doc Merged PDF */}
+                      {/* Company PDF + Full PDF (internal) */}
                       {sub.compiledPdfUrl && (
                         <div className="flex items-center gap-1.5">
+                          {sub.companyPdfUrl && (
+                            <a
+                              href={sub.companyPdfUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download={`company_docs_${item.clientName}_${item.vehicleNo}.pdf`}
+                              className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                              title="Documents to send to the insurance company"
+                            >
+                              <Download size={14} />
+                              <span>Company PDF</span>
+                            </a>
+                          )}
                           <a
                             href={sub.compiledPdfUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            download={`docs_bundle_${item.clientName}_${item.vehicleNo}.pdf`}
                             className="px-3.5 py-2.5 bg-slate-900 hover:bg-black text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                            title="Preview merged 7-document customer PDF"
+                            title="All documents (internal)"
                           >
                             <Eye size={14} />
-                            <span>Preview PDF</span>
-                          </a>
-                          <a
-                            href={sub.compiledPdfUrl}
-                            download={`docs_bundle_${item.clientName}_${item.vehicleNo}.pdf`}
-                            className="px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border border-blue-200 shadow-sm cursor-pointer"
-                            title="Download merged 7-document customer PDF"
-                          >
-                            <Download size={14} />
-                            <span>Download PDF</span>
+                            <span>Full PDF (internal)</span>
                           </a>
                         </div>
                       )}
@@ -844,7 +875,7 @@ export default function ManagerDocumentsPage() {
                                 <div className="flex justify-between"><span className="text-slate-500">Vehicle Type:</span> <span className="font-bold text-slate-900 text-indigo-700">{sub.formData?.vehicleType || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Category:</span> <span className="font-bold text-slate-900">{sub.formData?.customerCategory || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Policy Expiry Date:</span> <span className="font-bold text-slate-900">{formatToDateMonthYear(sub.formData?.expDate) || 'N/A'}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">NCB Status:</span> <span className="font-bold text-slate-900">{sub.formData?.ncb || 'N/A'}</span></div>
+                                <div className="flex justify-between"><span className="text-slate-500">NCB Status:</span> <span className="font-bold text-slate-900">{normalizeNcbStatus(sub.formData?.ncbStatus, sub.formData?.ncb) || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">HP Details:</span> <span className="font-bold text-slate-900">{sub.formData?.hpDetails || 'N/A'}</span></div>
                               </div>
                             </div>
@@ -853,9 +884,9 @@ export default function ManagerDocumentsPage() {
                             <div className="space-y-3">
                               <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b pb-1">Rates & Premium</h5>
                               <div className="space-y-2 text-xs">
-                                <div className="flex justify-between"><span className="text-slate-500">Quoted Rate:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
+                                <div className="flex justify-between"><span className="text-slate-500">Approved Rate:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Rate Confirm Screenshot:</span> <span className="font-bold text-slate-900">{sub.formData?.rateConfirmationSS || 'N/A'}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">Payment Received:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
+                                <div className="flex justify-between"><span className="text-slate-500">Rs from Customer:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900">{sub.formData?.paymentMode ? paymentModeLabel(sub.formData.paymentMode) : 'N/A'}</span></div>
                                 <PaymentApprovalInfo sub={sub} />
                                 <div className="flex justify-between"><span className="text-slate-500">IDV Breakup:</span> <span className="font-bold text-slate-900">{sub.formData?.idvBreakup || 'N/A'}</span></div>
@@ -864,21 +895,9 @@ export default function ManagerDocumentsPage() {
 
                             {/* Group 4: Verification Checklist */}
                             <div className="space-y-3">
-                              <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b pb-1">Checklist & Compliance</h5>
+                              <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b pb-1">NCB, Inspection & Rate</h5>
                               <div className="space-y-2 text-xs">
-                                <div className="flex justify-between"><span className="text-slate-500">NCB Confirmation:</span> <span className="font-bold text-slate-900">{sub.formData?.ncbConfirmation || 'N/A'}</span></div>
-                                {(sub.formData?.ncbConfirmation?.toLowerCase() !== 'no' && sub.formData?.ncbConfirmation?.toLowerCase() !== 'without ncb' && sub.formData?.ncb?.toLowerCase() !== 'without ncb' && sub.formData?.ncb?.toLowerCase() !== 'no') && (
-                                  <>
-                                    <div className="flex justify-between"><span className="text-slate-500">IMP Date Message SS:</span> <span className="font-bold text-slate-900">{sub.formData?.impDateMsgSS || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">Vehicle Photo Matched:</span> <span className="font-bold text-slate-900">{sub.formData?.vehiclePhoto || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">Body Type Matched:</span> <span className="font-bold text-slate-900">{sub.formData?.bodyTypeMatched || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">Google Form Submitted:</span> <span className="font-bold text-slate-900">{sub.formData?.googleFormSubmitted || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">No Jack Cover SS:</span> <span className="font-bold text-slate-900">{sub.formData?.noJackCoverConfirmationSS || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">Inspection Status:</span> <span className="font-bold text-slate-900">{sub.formData?.inspectionStatus || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">mParivahan RC Status:</span> <span className="font-bold text-slate-900">{sub.formData?.mparivahanRcStatus || 'N/A'}</span></div>
-                                    <div className="flex justify-between"><span className="text-slate-500">Amt Due Date Msg SS:</span> <span className="font-bold text-slate-900">{sub.formData?.amountDueDateMsgSS || 'N/A'}</span></div>
-                                  </>
-                                )}
+                                <PolicyExtrasInfo fd={sub.formData || {}} />
                               </div>
                             </div>
 

@@ -1,14 +1,99 @@
 // Shared option lists + helpers for the policy submission form.
 // Keep values identical to the mobile app.
 
+export const PT_NORMAL_FULL = 'Normal Full (50%)'
+export const PT_NIL_DEP_100 = 'Nil Dep with 100% IMT 23'
+export const PT_NIL_DEP_50 = 'Nil Dep with 50% IMT 23'
+export const PT_TP_OWNER_PA = 'Third Party with Owner PA'
+export const PT_TP = 'Third Party'
+
 export const POLICY_TYPES = [
-  'Normal Full (50% vadu Confirmation)',
-  'Nil Dep',
-  'Third Party (Third party vadu confirmation)',
-  'Own Damage only',
+  PT_NORMAL_FULL,
+  PT_NIL_DEP_100,
+  PT_NIL_DEP_50,
+  PT_TP_OWNER_PA,
+  PT_TP,
 ] as const
 
-export const DEFAULT_POLICY_TYPE = 'Nil Dep'
+export const DEFAULT_POLICY_TYPE = PT_NIL_DEP_100
+
+/** NCB + Inspection are shown only for Normal Full and both Nil Dep types. */
+export function showsNcbAndInspection(policyType: unknown): boolean {
+  return policyType === PT_NORMAL_FULL || policyType === PT_NIL_DEP_100 || policyType === PT_NIL_DEP_50
+}
+
+export const NCB_WITH = 'With NCB'
+export const NCB_WITHOUT = 'Without NCB'
+export const NCB_STATUSES = [NCB_WITH, NCB_WITHOUT] as const
+export const NCB_REASONS = ['RC Based', 'Claim in PYP', 'Name Transfer in PYP', 'New Name thi Insurance karvo'] as const
+
+/** Map stored ncbStatus / legacy lowercase `ncb` to 'With NCB' | 'Without NCB' | ''. */
+export function normalizeNcbStatus(ncbStatus: unknown, legacyNcb?: unknown): string {
+  for (const v of [ncbStatus, legacyNcb]) {
+    const l = String(v ?? '').trim().toLowerCase()
+    if (!l) continue
+    if (l.startsWith('without') || l === 'no') return NCB_WITHOUT
+    if (l.startsWith('with') || l === 'yes') return NCB_WITH
+  }
+  return ''
+}
+
+export const INSPECTION_NA = 'N.A'
+export const INSPECTION_OPTIONS = [INSPECTION_NA, 'Approved without Declaration', 'Approved on Declaration'] as const
+
+export function normalizeInspectionStatus(value: unknown): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return INSPECTION_NA
+  if ((INSPECTION_OPTIONS as readonly string[]).includes(raw)) return raw
+  const l = raw.toLowerCase()
+  if (l === 'not applicable' || l === 'not required' || l === 'n.a.' || l === 'na') return INSPECTION_NA
+  if (l === 'approved') return 'Approved without Declaration'
+  if (l === 'approved on declaration') return 'Approved on Declaration'
+  return raw
+}
+
+export const RATE_TYPES = ['Torque (Full Policy)', 'Angel (Half Policy)'] as const
+export const RATE_TYPE_SUBS = ['LGV / MGV / HGV', 'Commercial Tractor', 'Taxi / Maxi'] as const
+export function showsRateType(vehicleSub: unknown): boolean {
+  return (RATE_TYPE_SUBS as readonly string[]).includes(String(vehicleSub ?? ''))
+}
+
+export const BODY_TYPES = ['As per RC Book', 'As per Actual Vehicle'] as const
+
+/** Baki = Rs from Customer − Received (never negative). */
+export function computeBaki(rsFromCustomer: unknown, receivedAmount: unknown): number {
+  const total = Number(String(rsFromCustomer ?? '').replace(/[^0-9.]/g, '')) || 0
+  const rec = Number(String(receivedAmount ?? '').replace(/[^0-9.]/g, '')) || 0
+  return Math.max(0, total - rec)
+}
+
+export interface PolicyDocSlot {
+  key: string
+  label: string
+  required: boolean
+}
+
+/** Document slots, in display order. NCB_CONFIRMATION_SS is added when With NCB. */
+export const POLICY_DOCUMENT_SLOTS: readonly PolicyDocSlot[] = [
+  { key: 'RC_BOOK', label: 'RC Book', required: true },
+  { key: 'QUOTATION', label: 'Quotation (If applicable)', required: false },
+  { key: 'PREVIOUS_POLICY', label: 'PYP (If applicable)', required: false },
+  { key: 'PAN_CARD', label: 'Pan Card (not compulsory)', required: false },
+  { key: 'AADHAAR_CARD', label: 'Aadhaar Card', required: true },
+  { key: 'VEHICLE_PHOTO', label: 'Vehicle Photos', required: true },
+  { key: 'GST_CERTIFICATE', label: 'GST Certificate (If applicable)', required: false },
+  { key: 'CONFIRMATION_SS', label: 'Confirmation SS', required: false },
+  { key: 'INSPECTION_REPORT', label: 'Inspection Report (If applicable)', required: false },
+  { key: 'CHEQUE_PHOTO', label: 'Cheque Photo (If applicable)', required: false },
+  { key: 'OTHER_DOCUMENTS', label: 'Other documents (if any)', required: false },
+]
+export const NCB_DOC_SLOT: PolicyDocSlot = { key: 'NCB_CONFIRMATION_SS', label: 'NCB Confirmation SS', required: true }
+
+export function documentSlotsFor(ncbStatus: unknown): PolicyDocSlot[] {
+  const slots = [...POLICY_DOCUMENT_SLOTS]
+  if (ncbStatus === NCB_WITH) slots.push(NCB_DOC_SLOT)
+  return slots
+}
 
 export const FUEL_TYPES = [
   'Only Petrol',
@@ -49,9 +134,14 @@ export function needsGujaratPermit(vehicleClass: unknown, gvw: unknown): boolean
   return vehicleClass === VC_GCV && Number(String(gvw ?? '').replace(/[^0-9.]/g, '')) > 3000
 }
 
-/** CF + National Permit expiry are shown for Commercial Vehicle or GCV. */
+/** CF expiry is shown for Commercial Vehicle or GCV. */
 export function needsCfAndNationalPermit(vehicleClass: unknown): boolean {
   return vehicleClass === VC_COMMERCIAL || vehicleClass === VC_GCV
+}
+
+/** National Permit expiry: only GCV with GVW above 7500 kg. */
+export function needsNationalPermit(vehicleClass: unknown, gvw: unknown): boolean {
+  return vehicleClass === VC_GCV && Number(String(gvw ?? '').replace(/[^0-9.]/g, '')) > 7500
 }
 
 export function normalizePolicyType(value: unknown): string {
@@ -59,10 +149,11 @@ export function normalizePolicyType(value: unknown): string {
   if (!raw) return DEFAULT_POLICY_TYPE
   if ((POLICY_TYPES as readonly string[]).includes(raw)) return raw
   const lower = raw.toLowerCase()
-  if (lower === 'comprehensive') return 'Normal Full (50% vadu Confirmation)'
-  if (lower.includes('nil dep') || lower.includes('zero')) return 'Nil Dep'
-  if (lower === 'tp' || lower === 'third party (tp)' || lower === 'third party') return 'Third Party (Third party vadu confirmation)'
-  if (lower === 'od' || lower === 'own damage (od)' || lower === 'own damage') return 'Own Damage only'
+  if (lower === 'comprehensive' || lower.startsWith('normal full')) return PT_NORMAL_FULL
+  if (lower.includes('nil') && lower.includes('50')) return PT_NIL_DEP_50
+  if (lower.includes('nil dep') || lower.includes('zero') || lower.includes('100')) return PT_NIL_DEP_100
+  if (lower === 'tp' || lower === 'third party (tp)' || lower === 'third party' || lower.startsWith('third party (third party vadu')) return PT_TP
+  // Own Damage and anything unknown: keep the old value (shown as an "(old)" option)
   return raw
 }
 

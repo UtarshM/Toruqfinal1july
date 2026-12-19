@@ -6,14 +6,20 @@ import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 
 export const DOCUMENT_CATEGORIES: Record<string, string> = {
-  IMP_DATE_SS: 'IMP date Message Screenshot',
-  NCB_CONFIRMATION_SS: 'NCB Confirmation Screenshot',
+  RC_BOOK: 'RC Book',
+  QUOTATION: 'Quotation (If applicable)',
+  PREVIOUS_POLICY: 'PYP – Previous Year Policy (If applicable)',
   PAN_CARD: 'Pan Card',
-  PREVIOUS_POLICY: 'Previous Policy (If applicable)',
-  QUOTATION: 'Quotation',
-  RC_BOOK: 'RC book',
-  VEHICLE_PHOTO: 'Vehicle Photo for body type',
-  CHEQUE_PHOTO: 'Cheque Photo'
+  AADHAAR_CARD: 'Aadhaar Card',
+  VEHICLE_PHOTO: 'Vehicle Photos',
+  GST_CERTIFICATE: 'GST Certificate (If applicable)',
+  CONFIRMATION_SS: 'Confirmation Screenshot',
+  NCB_CONFIRMATION_SS: 'NCB Confirmation Screenshot',
+  INSPECTION_REPORT: 'Inspection Report (If applicable)',
+  CHEQUE_PHOTO: 'Cheque Photo (If applicable)',
+  OTHER_DOCUMENTS: 'Other Documents',
+  // legacy
+  IMP_DATE_SS: 'IMP date Message Screenshot',
 }
 
 export async function POST(

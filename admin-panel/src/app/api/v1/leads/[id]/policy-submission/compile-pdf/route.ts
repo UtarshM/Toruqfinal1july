@@ -41,23 +41,20 @@ export async function POST(
 
     // Sort documents by category order so multi-uploads appear grouped together in the merged PDF
     const categoryOrder = [
-      'IMP_DATE_SS',
-      'NCB_CONFIRMATION_SS',
-      'PAN_CARD',
-      'PREVIOUS_POLICY',
-      'QUOTATION',
-      'RC_BOOK',
-      'VEHICLE_PHOTO'
+      'RC_BOOK', 'QUOTATION', 'PREVIOUS_POLICY', 'PAN_CARD', 'AADHAAR_CARD', 'GST_CERTIFICATE',
+      'CHEQUE_PHOTO', 'INSPECTION_REPORT', 'VEHICLE_PHOTO', 'CONFIRMATION_SS', 'NCB_CONFIRMATION_SS',
+      'IMP_DATE_SS', 'OTHER_DOCUMENTS',
     ]
+    // Documents that go to the insurance company (the rest are internal only)
+    const COMPANY_CATEGORIES = ['RC_BOOK', 'QUOTATION', 'PREVIOUS_POLICY', 'PAN_CARD', 'AADHAAR_CARD', 'GST_CERTIFICATE', 'CHEQUE_PHOTO', 'INSPECTION_REPORT']
 
     const documents = [...rawDocuments].sort((a, b) => {
-      const aIdx = categoryOrder.indexOf(a.category)
-      const bIdx = categoryOrder.indexOf(b.category)
-      return aIdx - bIdx
+      const rank = (c: string) => { const i = categoryOrder.indexOf(c); return i === -1 ? 999 : i }
+      return rank(a.category) - rank(b.category)
     })
 
-    const getDocCategoryIndex = (doc: any) => {
-      const categoryDocs = documents.filter(d => d.category === doc.category)
+    const getDocCategoryIndex = (doc: any, list: any[] = documents) => {
+      const categoryDocs = list.filter(d => d.category === doc.category)
       const idx = categoryDocs.findIndex(d => d.id === doc.id)
       return {
         current: idx + 1,
@@ -67,13 +64,14 @@ export async function POST(
 
     const formData = bodyFormData || submission.formData || {}
 
+    const buildBundle = async (docs: any[]) => {
     // 1. Create a new merged PDF document for uploaded document files
     const mergedPdf = await PDFDocument.create()
     const fontBold = await mergedPdf.embedFont(StandardFonts.HelveticaBold)
 
     // 2. Append all uploaded Document Pages (PDFs & Images)
-    for (let dIdx = 0; dIdx < documents.length; dIdx++) {
-      const doc = documents[dIdx]
+    for (let dIdx = 0; dIdx < docs.length; dIdx++) {
+      const doc = docs[dIdx]
       let fileBuffer: Buffer | null = null
 
       try {
@@ -104,7 +102,7 @@ export async function POST(
       }
 
       const isPdf = doc.fileName?.toLowerCase().endsWith('.pdf') || doc.fileType === 'application/pdf'
-      const catInfo = getDocCategoryIndex(doc)
+      const catInfo = getDocCategoryIndex(doc, docs)
 
       if (isPdf) {
         try {
@@ -185,10 +183,32 @@ export async function POST(
       }
     }
 
+      return mergedPdf
+    }
+
+    const mergedPdf = await buildBundle(documents)
+    const companyDocs = documents.filter((d: any) => COMPANY_CATEGORIES.includes(d.category))
+
     // 4. Save consolidated PDF to Supabase Storage
     const compiledFileName = `policy_bundle_${id}_${Date.now()}.pdf`
     const compiledStoragePath = `lead-documents/${id}/${compiledFileName}`
     const pdfBytes = await mergedPdf.save()
+
+    // Company PDF (documents for the insurance company only)
+    let companyPdfUrl: string | null = null
+    let companyStoragePath: string | null = null
+    if (companyDocs.length > 0) {
+      const companyPdf = await buildBundle(companyDocs)
+      companyStoragePath = `lead-documents/${id}/company_documents_${id}_${Date.now()}.pdf`
+      const { error: cErr } = await supabaseAdmin.storage
+        .from('documents')
+        .upload(companyStoragePath, Buffer.from(await companyPdf.save()), { contentType: 'application/pdf', upsert: true })
+      if (!cErr) {
+        companyPdfUrl = supabaseAdmin.storage.from('documents').getPublicUrl(companyStoragePath).data.publicUrl
+      } else {
+        console.error('[compile-pdf] Failed to upload company PDF:', cErr)
+      }
+    }
 
     const { error: uploadError } = await supabaseAdmin.storage
       .from('documents')
@@ -211,6 +231,8 @@ export async function POST(
       ...submission,
       compiledPdfUrl: compiledPublicUrl,
       compiledStoragePath,
+      companyPdfUrl,
+      companyStoragePath,
       compiledAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     }
@@ -228,6 +250,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       compiledPdfUrl: compiledPublicUrl,
+      companyPdfUrl,
       submission: updatedSubmission
     })
   } catch (err: any) {
