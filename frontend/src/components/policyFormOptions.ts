@@ -126,12 +126,13 @@ export const PASSENGER_SUBS = [PCV_3W, PCV_TAXI, PCV_BUS, PCV_SCHOOL_BUS];
 export const GOODS_SUBS = [GCV_3W, GCV_HEAVY, GCV_TRACTOR];
 export const REMAINING_SUBS = ['Agriculture Tractor', 'Trailer / Trolley', 'Ambulance / Hearses'];
 
-/** Dropdown label for a vehicle sub: commercial subs are prefixed with their group (PCV / GCV). */
+/** Dropdown label for a vehicle sub: the plain value (no PCV / GCV prefix). */
 export function vehicleSubLabel(value: string): string {
-  if (PASSENGER_SUBS.includes(value)) return `PCV · ${value}`;
-  if (GOODS_SUBS.includes(value)) return `GCV · ${value}`;
   return value;
 }
+
+/** Goods subs (3W GCV, LGV / MGV / HGV, Commercial Tractor) need a GVW entry. */
+export const isGoodsSub = (sub: any): boolean => GOODS_SUBS.includes(String(sub ?? ''));
 
 const subOpts = (values: string[]): Option[] => values.map((v) => ({ label: vehicleSubLabel(v), value: v }));
 
@@ -196,7 +197,7 @@ export type VehicleSteps = {
 /** True when a Gujarat Permit is compulsory / its expiry should be shown. */
 const gvwNum = (s: Partial<VehicleSteps>) => Number(String(s.gvw ?? '').replace(/,/g, '') || 0);
 
-/** Passenger subs always; goods subs when GVW > 3000 kg (only LGV/MGV/HGV has GVW). */
+/** Passenger subs always; goods subs when GVW > 3000 kg. */
 export function needsGujaratPermit(s: Partial<VehicleSteps>): boolean {
   if (s.vehicleClass !== VC_COMMERCIAL) return false;
   const sub = String(s.vehicleSub ?? '');
@@ -209,9 +210,9 @@ export function needsCfExpiry(s: Partial<VehicleSteps>): boolean {
   return s.vehicleClass === VC_COMMERCIAL;
 }
 
-/** National Permit expiry: only LGV / MGV / HGV with GVW above 7500 kg. */
+/** National Permit expiry: goods subs with GVW 7500 kg and above. */
 export function needsNationalPermit(s: Partial<VehicleSteps>): boolean {
-  return s.vehicleClass === VC_COMMERCIAL && s.vehicleSub === GCV_HEAVY && gvwNum(s) >= 7500;
+  return s.vehicleClass === VC_COMMERCIAL && isGoodsSub(s.vehicleSub) && gvwNum(s) >= 7500;
 }
 
 // ---- Rate ----
@@ -230,6 +231,9 @@ export function buildVehicleType(s: Partial<VehicleSteps>): string {
       const gvw = String(s.gvw ?? '').trim();
       const cls = s.gvwClass || computeGvwClass(gvw);
       if (gvw && cls) parts.push(`${cls} (GVW ${gvw} kg)`);
+    } else if (isGoodsSub(s.vehicleSub)) {
+      const gvw = String(s.gvw ?? '').trim();
+      if (gvw) parts[parts.length - 1] = `${s.vehicleSub} (GVW ${gvw} kg)`;
     }
   }
   return parts.join(' → ');
@@ -268,10 +272,8 @@ export function deriveVehicleSteps(fd: any): VehicleSteps {
   const m = mapLegacyVehicle(s.vehicleClass, s.vehicleSub, String(fd?.vehicleType ?? ''));
   s.vehicleClass = m.vehicleClass;
   s.vehicleSub = m.vehicleSub;
-  if (s.vehicleSub !== GCV_HEAVY) {
-    s.gvw = '';
-    s.gvwClass = '';
-  }
+  if (!isGoodsSub(s.vehicleSub)) s.gvw = '';
+  s.gvwClass = s.vehicleSub === GCV_HEAVY ? computeGvwClass(s.gvw) : '';
   return s;
 }
 
@@ -280,8 +282,8 @@ function deriveVehicleStepsRaw(fd: any): VehicleSteps {
   const v = String(d.vehicleType ?? '');
   const g = String(d.gvw ?? '').trim();
   const make = (vehicleClass: string, vehicleSub: string, gvw = ''): VehicleSteps => {
-    const gv = vehicleSub === GCV_HEAVY ? gvw : '';
-    return { vehicleClass, vehicleSub, gvw: gv, gvwClass: computeGvwClass(gv) };
+    const gv = isGoodsSub(vehicleSub) ? gvw : '';
+    return { vehicleClass, vehicleSub, gvw: gv, gvwClass: vehicleSub === GCV_HEAVY ? computeGvwClass(gv) : '' };
   };
   const cls = String(d.vehicleClass ?? '');
   const sub = String(d.vehicleSub ?? '');
@@ -296,7 +298,7 @@ function deriveVehicleStepsRaw(fd: any): VehicleSteps {
   if (cls === 'Commercial') {
     if (sub === 'GCV') {
       const t = String(d.gcvType ?? '');
-      if (t === GCV_3W) return make(VC_GCV, GCV_3W);
+      if (t === GCV_3W) return make(VC_GCV, GCV_3W, gvwFrom(v, g));
       if (t === GCV_HEAVY) return make(VC_GCV, GCV_HEAVY, gvwFrom(v, g));
       const fromText = subFromText(v);
       return fromText && fromText.vehicleClass === VC_GCV ? make(VC_GCV, fromText.vehicleSub, gvwFrom(v, g)) : make(VC_GCV, '');

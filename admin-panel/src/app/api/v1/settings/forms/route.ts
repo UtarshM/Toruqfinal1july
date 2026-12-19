@@ -75,7 +75,7 @@ export const DEFAULT_FORM_SCHEMAS: Record<string, { name: string; description: s
         'Remaining Vehicles → Ambulance / Hearses',
       ] },
       { id: 'vehicleDescription', label: 'Vehicle Description (make / model / notes)', type: 'textarea', required: false, enabled: true },
-      { id: 'gvw', label: 'GVW (kg) — required for LGV / MGV / HGV (LGV 0–7500, MGV 7501–12000, HGV above 12000)', type: 'number', required: false, enabled: true, placeholder: 'kg' },
+      { id: 'gvw', label: 'GVW (kg) — for goods vehicles', type: 'number', required: false, enabled: true, placeholder: 'kg' },
       { id: 'fuelType', label: 'Fuel Type', type: 'select', required: true, enabled: true, options: ['Only Petrol', 'Petrol + External CNG', 'Inbuilt CNG', 'Diesel', 'Electric'] },
       { id: 'policyType', label: 'Policy Coverage Option', type: 'select', required: true, enabled: true, options: [
         'Normal Full (50%)',
@@ -90,7 +90,7 @@ export const DEFAULT_FORM_SCHEMAS: Record<string, { name: string; description: s
       { id: 'inspectionStatus', label: 'Inspection (Normal Full / Nil Dep only)', type: 'select', required: false, enabled: true, options: ['N.A', 'Approved without Declaration', 'Approved on Declaration'] },
       { id: 'cfExpiryDate', label: 'CF Expiry Date', type: 'date', required: false, enabled: true },
       { id: 'gujaratPermitExpiry', label: 'Gujarat Permit Expiry Date', type: 'date', required: false, enabled: true },
-      { id: 'nationalPermitExpiry', label: 'National Permit Expiry Date (LGV / MGV / HGV 7500 GVW and above)', type: 'date', required: false, enabled: true },
+      { id: 'nationalPermitExpiry', label: 'National Permit Expiry Date (goods vehicles 7500 GVW and above)', type: 'date', required: false, enabled: true },
       { id: 'pucExpiryDate', label: 'PUC Expiry Date', type: 'date', required: false, enabled: true },
       { id: 'expDate', label: 'Policy Expiry Date', type: 'date', required: true, enabled: true },
       { id: 'customerFirstName', label: 'Name', type: 'text', required: false, enabled: true },

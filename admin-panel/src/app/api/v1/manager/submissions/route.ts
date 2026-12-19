@@ -45,7 +45,6 @@ function generateCopyableSummary(formData: any, lead: any): string {
   const customerName = lead?.clientName || 'NA'
   const policyType = d.policyType || 'zero IMT 23 100%'
   const customerType = d.customerType || 'Existing'
-  const customerCat = d.customerCategory || 'OPC-Our Premium Customer'
   const rate = d.rate || 'NA'
   const rateSS = d.rateConfirmationSS || 'YES'
   const rsFromCust = d.rsFromCustomer || 'NA'
@@ -84,7 +83,6 @@ Mobile No 2: ${mob2}
 Policy Type: ${policyType}
 Vehicle Type: ${d.vehicleType || 'LMV - Private Car (CC)'}
 Customer Type: ${customerType}
-Category: ${customerCat}
 Rate: ${rate}
 Rate Confirmation SS: ${rateSS}
 Rs From Customer: ${rsFromCust}
@@ -103,7 +101,6 @@ Mobile No 2: ${mob2}
 Policy Type: ${policyType}
 Vehicle Type: ${d.vehicleType || 'LMV - Private Car (CC)'}
 Customer Type: ${customerType}
-Category: ${customerCat}
 Rate: ${rate}
 Rate Confirmation SS: ${rateSS}
 Rs From Customer: ${rsFromCust}
