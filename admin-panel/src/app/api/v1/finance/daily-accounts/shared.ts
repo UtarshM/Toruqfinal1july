@@ -40,6 +40,20 @@ export async function ensureDailyAccountsTable() {
     `ALTER TABLE "daily_accounts" ALTER COLUMN "entry_date" SET DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date)`,
     `CREATE INDEX IF NOT EXISTS "daily_accounts_created_at_idx" ON "daily_accounts"("created_at" DESC)`,
     `CREATE INDEX IF NOT EXISTS "daily_accounts_entry_date_idx" ON "daily_accounts"("entry_date")`,
+    // Change log: every add / edit / delete with who did it and what changed
+    `CREATE TABLE IF NOT EXISTS "daily_accounts_log" (
+       "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       "entry_id" TEXT NOT NULL,
+       "action" TEXT NOT NULL,
+       "changed_by" TEXT NOT NULL,
+       "changed_by_name" TEXT DEFAULT '',
+       "entry_date" DATE,
+       "before" JSONB,
+       "after" JSONB,
+       "changed_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     )`,
+    `CREATE INDEX IF NOT EXISTS "daily_accounts_log_date_idx" ON "daily_accounts_log"("entry_date", "changed_at" DESC)`,
+    `CREATE INDEX IF NOT EXISTS "daily_accounts_log_entry_idx" ON "daily_accounts_log"("entry_id")`,
   ]
   for (const sql of stmts) {
     await prisma.$executeRawUnsafe(sql).catch((e) => {
@@ -110,3 +124,49 @@ export function normalizeType(v: unknown): 'INCOME' | 'EXPENSE' | null {
 /** SQL expressions shared by list + summary. */
 export const MODE_BUCKET_SQL = `CASE WHEN LOWER(payment_mode) = 'cash' THEN 'cash' WHEN LOWER(payment_mode) = 'online' THEN 'online' ELSE 'other' END`
 export const KIND_SQL = `CASE WHEN UPPER(COALESCE(entry_type, 'INCOME')) = 'EXPENSE' THEN 'expense' ELSE 'income' END`
+
+
+// ───────────── change log ─────────────
+const LOG_FIELDS = ['entry_date', 'entry_type', 'amount', 'payment_mode', 'description', 'note', 'staff_name', 'staff_user_id', 'gadi_number']
+
+/** Current values of one entry (for the change log). */
+export async function snapshotEntry(id: string): Promise<Record<string, unknown> | null> {
+  const rows = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
+    `SELECT to_char(entry_date, 'YYYY-MM-DD') AS entry_date, entry_type, amount::float AS amount, payment_mode,
+            description, note, staff_name, staff_user_id, gadi_number
+       FROM "daily_accounts" WHERE id = $1::uuid`,
+    id
+  )
+  return rows[0] || null
+}
+
+/** Record an add / edit / delete. Never throws (logging must not block the action). */
+export async function logHisabChange(
+  entryId: string,
+  action: 'create' | 'update' | 'delete',
+  ctx: { userId: string; email?: string | null },
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null
+) {
+  try {
+    if (action === 'update' && before && after) {
+      const changed = LOG_FIELDS.some((f) => String(before[f] ?? '') !== String(after[f] ?? ''))
+      if (!changed) return
+    }
+    const u = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { fullName: true } }).catch(() => null)
+    const day = String((after || before || {})['entry_date'] || '') || null
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "daily_accounts_log" (entry_id, action, changed_by, changed_by_name, entry_date, before, after)
+       VALUES ($1, $2, $3, $4, $5::date, $6::jsonb, $7::jsonb)`,
+      entryId,
+      action,
+      ctx.userId,
+      u?.fullName || ctx.email || 'Staff',
+      day,
+      before ? JSON.stringify(before) : null,
+      after ? JSON.stringify(after) : null
+    )
+  } catch (e) {
+    console.warn('[DailyAccounts] change log failed:', (e as Error)?.message)
+  }
+}

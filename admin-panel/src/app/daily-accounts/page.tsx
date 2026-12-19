@@ -4,7 +4,8 @@ import React, { useState, useEffect, useCallback } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { useAuth } from '@/context/AuthContext'
 import { fetchApi } from '@/lib/api'
-import { Receipt, Lock, Plus, Edit3, CheckCircle2, Search, X, Trash2, Download, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Receipt, Lock, Plus, Edit3, CheckCircle2, Search, X, Trash2, Download, ChevronLeft, ChevronRight, History } from 'lucide-react'
+import HisabChangeLog, { HisabEntryHistoryDialog } from '@/components/hisab/HisabChangeLog'
 import HisabSummaryCards, { HisabSummary, inr } from '@/components/hisab/HisabSummaryCards'
 import HisabStaffTable from '@/components/hisab/HisabStaffTable'
 import HisabDateInput, { isoToDmy } from '@/components/hisab/HisabDateInput'
@@ -84,6 +85,9 @@ export default function DailyAccountsPage() {
   const [editing, setEditing] = useState<HisabItem | null>(null)
   const [exporting, setExporting] = useState(false)
   const [staffFilter, setStaffFilter] = useState<{ key: string; label: string } | null>(null)
+  const [logKey, setLogKey] = useState(0)
+  const [historyId, setHistoryId] = useState<string | null>(null)
+  const bumpLog = () => setLogKey((k) => k + 1)
 
   const setDate = (d: string) => {
     setDateState(d)
@@ -155,6 +159,7 @@ export default function DailyAccountsPage() {
     setBanner('')
     await fetchApi(API, { method: 'POST', body: JSON.stringify(toPayload(v)) })
     setBanner('Hisab entry saved.')
+    bumpLog()
     if (v.entryDate !== date) setDate(v.entryDate)
     else load()
   }
@@ -163,6 +168,7 @@ export default function DailyAccountsPage() {
     if (!editing) return
     await fetchApi(API, { method: 'PATCH', body: JSON.stringify({ id: editing.id, ...toPayload(v) }) })
     setEditing(null)
+    bumpLog()
     load()
   }
 
@@ -173,6 +179,7 @@ export default function DailyAccountsPage() {
     if (!ok) return
     try {
       await fetchApi(`${API}?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      bumpLog()
       load()
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Failed to delete entry')
@@ -462,6 +469,14 @@ export default function DailyAccountsPage() {
                               </button>
                               <button
                                 type="button"
+                                onClick={() => setHistoryId(item.id)}
+                                title="History"
+                                className="ml-1.5 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <History size={12} /> History
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleDelete(item)}
                                 aria-label="Delete entry"
                                 className="ml-1.5 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg font-bold inline-flex items-center cursor-pointer"
@@ -504,7 +519,13 @@ export default function DailyAccountsPage() {
                 </div>
               )}
             </div>
+
+            <HisabChangeLog date={date} refreshKey={logKey} />
           </div>
+        )}
+
+        {historyId && (
+          <HisabEntryHistoryDialog entryId={historyId} refreshKey={logKey} onClose={() => setHistoryId(null)} />
         )}
 
         {editing && (
