@@ -1820,13 +1820,19 @@ export interface RecommendationOutput {
   warnings: string[];
 }
 
-export function recommendBestInsurers(input: RecommenderInput): RecommendationOutput {
+export function recommendBestInsurers(
+  input: RecommenderInput,
+  data?: Partial<QuotationGuideData>
+): RecommendationOutput {
+  const brackets = data?.GVW_BRACKETS ?? GVW_BRACKETS;
+  const gcvRules = data?.GCV_RULES ?? GCV_RULES;
+  const opRules = data?.SPECIAL_OPERATIONAL_RULES ?? SPECIAL_OPERATIONAL_RULES;
   const warnings: string[] = [];
   let bracketId = input.gvwBracket || '0-2500';
 
   if (input.exactGvwKg !== undefined && input.exactGvwKg > 0) {
     const kg = input.exactGvwKg;
-    const matched = GVW_BRACKETS.find(b => kg >= b.minKg && kg <= b.maxKg);
+    const matched = brackets.find(b => kg >= b.minKg && kg <= b.maxKg);
     if (matched) {
       bracketId = matched.id;
     } else if (kg > 50000) {
@@ -1854,7 +1860,7 @@ export function recommendBestInsurers(input: RecommenderInput): RecommendationOu
   const makeUpper = (input.make || '').toUpperCase();
 
   // Filter GCV rules
-  let matchingEntries = GCV_RULES.filter(item => {
+  const matchingEntries = gcvRules.filter(item => {
     if (item.gvw !== bracketId) return false;
     if (input.policyType === 'NORMAL' && item.policyType === 'NIL_DEP') return false;
     if (input.policyType === 'NIL_DEP' && item.policyType === 'NORMAL') return false;
@@ -1899,7 +1905,7 @@ export function recommendBestInsurers(input: RecommenderInput): RecommendationOu
   const alternatives = list.filter(item => item !== topPick);
 
   // Relevant active rules
-  const activeRules = SPECIAL_OPERATIONAL_RULES.filter(r => {
+  const activeRules = opRules.filter(r => {
     if (input.isTanker && r.title.includes('Tanker')) return true;
     if (input.ageYears && input.ageYears > 15 && r.title.includes('15 Years')) return true;
     if (input.isWaterMilk && r.title.includes('Water')) return true;
@@ -1914,4 +1920,133 @@ export function recommendBestInsurers(input: RecommenderInput): RecommendationOu
     activeRules,
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// EDITABLE GUIDE LOADER
+// The constants above are the bundled defaults. Super Admin / Managers can
+// replace any dataset from the admin panel; saved rows come from
+// GET /api/v1/quotation-guide and are merged over these defaults.
+// ---------------------------------------------------------------------------
+
+export interface SpecialOperationalRule {
+  title: string;
+  gujarati: string;
+  detail: string;
+  type: string;
+}
+
+export type LMVAddonItem = (typeof LMV_ADDON_DICTIONARY)[number];
+
+export interface QuotationGuideData {
+  GVW_BRACKETS: GVWBracket[];
+  GCV_RULES: GCVRuleItem[];
+  PCV_RULES: PCVRuleItem[];
+  TP_GCV_RATES: TPGCVItem[];
+  TP_LMV_RATES: TPLMVItem[];
+  TP_2W_RATES: TP2WItem[];
+  RTO_LIST: RTOCodeItem[];
+  POLICY_DOWNLOAD_LINKS: PolicyLinkItem[];
+  LMV_ADDON_DICTIONARY: LMVAddonItem[];
+  SPECIAL_OPERATIONAL_RULES: SpecialOperationalRule[];
+}
+
+export type QuotationGuideDataset = keyof QuotationGuideData;
+
+export const DEFAULT_QUOTATION_GUIDE: QuotationGuideData = {
+  GVW_BRACKETS,
+  GCV_RULES,
+  PCV_RULES,
+  TP_GCV_RATES,
+  TP_LMV_RATES,
+  TP_2W_RATES,
+  RTO_LIST,
+  POLICY_DOWNLOAD_LINKS,
+  LMV_ADDON_DICTIONARY,
+  SPECIAL_OPERATIONAL_RULES,
+};
+
+export const QUOTATION_GUIDE_DATASETS: { name: QuotationGuideDataset; label: string }[] = [
+  { name: 'GCV_RULES', label: 'GCV Rules Matrix' },
+  { name: 'GVW_BRACKETS', label: 'GVW Brackets' },
+  { name: 'PCV_RULES', label: 'PCV Rules' },
+  { name: 'TP_GCV_RATES', label: 'TP GCV Rates' },
+  { name: 'TP_LMV_RATES', label: 'TP LMV Rates' },
+  { name: 'TP_2W_RATES', label: 'TP 2-Wheeler Rates' },
+  { name: 'RTO_LIST', label: 'RTO Codes' },
+  { name: 'POLICY_DOWNLOAD_LINKS', label: 'Policy Portal Links' },
+  { name: 'LMV_ADDON_DICTIONARY', label: 'LMV Add-on Dictionary' },
+  { name: 'SPECIAL_OPERATIONAL_RULES', label: 'Special Operational Rules' },
+];
+
+export function isQuotationGuideDataset(name: unknown): name is QuotationGuideDataset {
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(DEFAULT_QUOTATION_GUIDE, name);
+}
+
+export type GuideFieldType = 'string' | 'number' | 'boolean';
+
+/** Column names + value types of a dataset, taken from its bundled default rows. */
+export function datasetFields(name: QuotationGuideDataset): { key: string; type: GuideFieldType }[] {
+  const out = new Map<string, GuideFieldType>();
+  for (const row of DEFAULT_QUOTATION_GUIDE[name] as unknown as Record<string, unknown>[]) {
+    for (const [k, v] of Object.entries(row)) {
+      if (out.has(k)) continue;
+      out.set(k, typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : 'string');
+    }
+  }
+  return Array.from(out, ([key, type]) => ({ key, type }));
+}
+
+/** Converts a raw value (from a cell edit or a sheet) to the column's type. Returns undefined when it cannot. */
+export function coerceGuideValue(value: unknown, type: GuideFieldType): string | number | boolean | undefined {
+  if (type === 'number') {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+    const t = String(value ?? '').replace(/[,₹\s]/g, '');
+    if (t === '') return 0;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (type === 'boolean') {
+    if (typeof value === 'boolean') return value;
+    const t = String(value ?? '').trim().toLowerCase();
+    if (['true', 'yes', 'y', '1'].includes(t)) return true;
+    if (['false', 'no', 'n', '0', ''].includes(t)) return false;
+    return undefined;
+  }
+  return value === null || value === undefined ? '' : String(value);
+}
+
+/**
+ * Makes rows safe to render: every default column exists with the right type
+ * (missing → '' / 0 / false), extra columns are kept as strings.
+ */
+export function normalizeGuideRows(name: QuotationGuideDataset, rows: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(rows)) return [];
+  const fields = datasetFields(name);
+  return rows
+    .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+    .map((r) => {
+      const src = r as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const f of fields) {
+        const v = coerceGuideValue(src[f.key], f.type);
+        out[f.key] = v === undefined ? (f.type === 'number' ? 0 : f.type === 'boolean' ? false : '') : v;
+      }
+      for (const [k, v] of Object.entries(src)) {
+        if (!(k in out)) out[k] = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : v;
+      }
+      return out;
+    });
+}
+
+/** Saved datasets (from the API) merged over the bundled defaults. */
+export function mergeQuotationGuide(saved?: Partial<Record<string, unknown>> | null): QuotationGuideData {
+  const out = { ...DEFAULT_QUOTATION_GUIDE } as Record<QuotationGuideDataset, unknown>;
+  if (saved && typeof saved === 'object') {
+    for (const ds of QUOTATION_GUIDE_DATASETS) {
+      const rows = saved[ds.name];
+      if (Array.isArray(rows)) out[ds.name] = normalizeGuideRows(ds.name, rows);
+    }
+  }
+  return out as unknown as QuotationGuideData;
 }

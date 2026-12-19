@@ -1,29 +1,77 @@
 "use client"
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useCallback } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import {
-  BookOpen, Sparkles, Truck, Car, MapPin, ExternalLink, Search, AlertTriangle, CheckCircle2
+  BookOpen, Sparkles, Truck, Car, MapPin, ExternalLink, Search, AlertTriangle, CheckCircle2, Pencil
 } from 'lucide-react'
 import {
-  GVW_BRACKETS,
-  GCV_RULES,
-  PCV_RULES,
-  TP_GCV_RATES,
-  TP_LMV_RATES,
-  TP_2W_RATES,
-  RTO_LIST,
-  POLICY_DOWNLOAD_LINKS,
-  LMV_ADDON_DICTIONARY,
-  SPECIAL_OPERATIONAL_RULES,
+  DEFAULT_QUOTATION_GUIDE,
+  mergeQuotationGuide,
   recommendBestInsurers,
+  type QuotationGuideData,
+  type QuotationGuideDataset,
 } from '@/lib/quotationGuideData'
+import { fetchApi } from '@/lib/api'
+import QuotationGuideEditor from '@/components/quotation-guide/QuotationGuideEditor'
 
-type GuideTab = 'finder' | 'gcv' | 'pcv_lmv' | 'tp_rto' | 'links'
+type GuideTab = 'finder' | 'gcv' | 'pcv_lmv' | 'tp_rto' | 'links' | 'edit'
+
+// Last loaded guide, kept across page visits in this tab
+let cachedGuide: { guide: QuotationGuideData; canEdit: boolean; updatedAt: Record<string, string> } | null = null
 
 export default function QuotationGuidePage() {
   const [activeTab, setActiveTab] = useState<GuideTab>('finder')
   const [searchQuery, setSearchQuery] = useState('')
+
+  // Guide data: bundled defaults until the saved version loads from the server
+  const [guide, setGuide] = useState<QuotationGuideData>(cachedGuide?.guide || DEFAULT_QUOTATION_GUIDE)
+  const [canEdit, setCanEdit] = useState(cachedGuide?.canEdit || false)
+  const [updatedAt, setUpdatedAt] = useState<Record<string, string>>(cachedGuide?.updatedAt || {})
+  const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    fetchApi('/api/v1/quotation-guide')
+      .then((res) => {
+        if (!alive) return
+        const g = mergeQuotationGuide(res?.datasets)
+        setGuide(g)
+        setCanEdit(!!res?.canEdit)
+        setUpdatedAt(res?.updatedAt || {})
+        setLoadError('')
+        cachedGuide = { guide: g, canEdit: !!res?.canEdit, updatedAt: res?.updatedAt || {} }
+      })
+      .catch((e) => {
+        if (alive) setLoadError(e?.message || 'Could not load latest guide')
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const handleDatasetChanged = useCallback((dataset: QuotationGuideDataset, rows: Record<string, unknown>[], at: string | null) => {
+    const g = mergeQuotationGuide({ ...guide, [dataset]: rows })
+    const next = { ...updatedAt }
+    if (at) next[dataset] = at
+    else delete next[dataset]
+    setGuide(g)
+    setUpdatedAt(next)
+    cachedGuide = { guide: g, canEdit, updatedAt: next }
+  }, [guide, updatedAt, canEdit])
+
+  const {
+    GVW_BRACKETS,
+    GCV_RULES,
+    PCV_RULES,
+    TP_GCV_RATES,
+    TP_LMV_RATES,
+    TP_2W_RATES,
+    RTO_LIST,
+    POLICY_DOWNLOAD_LINKS,
+    LMV_ADDON_DICTIONARY,
+    SPECIAL_OPERATIONAL_RULES,
+  } = guide
 
   // Smart Finder state
   const [vehicleType, setVehicleType] = useState<'GCV' | 'PCV' | 'LMV' | '3W' | 'TRACTOR' | 'BIKE'>('GCV')
@@ -45,8 +93,8 @@ export default function QuotationGuidePage() {
       rtoCode: rtoInput.trim().toUpperCase(),
       isTanker,
       isWaterMilk,
-    })
-  }, [vehicleType, gvwBracket, policyType, rtoInput, isTanker, isWaterMilk])
+    }, guide)
+  }, [vehicleType, gvwBracket, policyType, rtoInput, isTanker, isWaterMilk, guide])
 
   const filteredGcvRules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -62,7 +110,7 @@ export default function QuotationGuidePage() {
         r.quoteFrom.toLowerCase().includes(q)
       )
     })
-  }, [gcvFilterBracket, gcvFilterPolicy, searchQuery])
+  }, [GCV_RULES, gcvFilterBracket, gcvFilterPolicy, searchQuery])
 
   const filteredRtos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -70,7 +118,7 @@ export default function QuotationGuidePage() {
     return RTO_LIST.filter(
       (r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)
     )
-  }, [searchQuery])
+  }, [RTO_LIST, searchQuery])
 
   return (
     <AdminLayout>
@@ -89,9 +137,15 @@ export default function QuotationGuidePage() {
             </div>
           </div>
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 self-start sm:self-auto">
-            All Roles Access
+            {canEdit ? 'You can edit' : 'All Roles Access'}
           </span>
         </div>
+
+        {loadError && (
+          <div className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Showing the built-in guide — {loadError}
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -101,6 +155,7 @@ export default function QuotationGuidePage() {
             { key: 'pcv_lmv', label: 'PCV & LMV Guide', icon: Car },
             { key: 'tp_rto', label: 'TP Rates & RTOs', icon: MapPin },
             { key: 'links', label: 'Policy Portal Links', icon: ExternalLink },
+            ...(canEdit ? [{ key: 'edit', label: 'Edit guide', icon: Pencil }] : []),
           ].map((t) => {
             const Icon = t.icon
             const active = activeTab === t.key
@@ -200,7 +255,7 @@ export default function QuotationGuidePage() {
                     <button
                       key={pt.id}
                       type="button"
-                      onClick={() => setPolicyType(pt.id as any)}
+                      onClick={() => setPolicyType(pt.id as typeof policyType)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
                         policyType === pt.id
                           ? 'bg-blue-700 text-white border-blue-700'
@@ -438,8 +493,8 @@ export default function QuotationGuidePage() {
             <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2 h-fit">
               <h2 className="text-sm font-black text-slate-900">Gujarat RTO Codes ({filteredRtos.length})</h2>
               <div className="divide-y divide-slate-100 max-h-[650px] overflow-y-auto">
-                {filteredRtos.map((r) => (
-                  <div key={r.code} className="flex items-center gap-3 py-2 text-xs">
+                {filteredRtos.map((r, i) => (
+                  <div key={`${r.code}-${i}`} className="flex items-center gap-3 py-2 text-xs">
                     <span className="font-black text-blue-700 w-16">{r.code}</span>
                     <span className="font-semibold text-slate-800">{r.name}</span>
                   </div>
@@ -447,6 +502,11 @@ export default function QuotationGuidePage() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB 6: EDIT GUIDE (Super Admin / Manager) */}
+        {activeTab === 'edit' && canEdit && (
+          <QuotationGuideEditor guide={guide} updatedAt={updatedAt} onChanged={handleDatasetChanged} />
         )}
 
         {/* TAB 5: PORTAL LINKS */}

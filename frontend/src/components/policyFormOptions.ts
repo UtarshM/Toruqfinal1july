@@ -5,32 +5,94 @@ export type Option = { label: string; value: string };
 
 const opts = (values: string[]): Option[] => values.map((v) => ({ label: v, value: v }));
 
-export const POLICY_TYPE_NORMAL_FULL = 'Normal Full (50% vadu Confirmation)';
-export const POLICY_TYPE_NIL_DEP = 'Nil Dep';
-export const POLICY_TYPE_THIRD_PARTY = 'Third Party (Third party vadu confirmation)';
-export const POLICY_TYPE_OWN_DAMAGE = 'Own Damage only';
+export const POLICY_TYPE_NORMAL_FULL = 'Normal Full (50%)';
+export const POLICY_TYPE_NIL_DEP_100 = 'Nil Dep with 100% IMT 23';
+export const POLICY_TYPE_NIL_DEP_50 = 'Nil Dep with 50% IMT 23';
+export const POLICY_TYPE_TP_OWNER_PA = 'Third Party with Owner PA';
+export const POLICY_TYPE_THIRD_PARTY = 'Third Party';
+/** @deprecated kept for older imports; same as the 100% Nil Dep option. */
+export const POLICY_TYPE_NIL_DEP = POLICY_TYPE_NIL_DEP_100;
 
 export const POLICY_TYPE_VALUES = [
   POLICY_TYPE_NORMAL_FULL,
-  POLICY_TYPE_NIL_DEP,
+  POLICY_TYPE_NIL_DEP_100,
+  POLICY_TYPE_NIL_DEP_50,
+  POLICY_TYPE_TP_OWNER_PA,
   POLICY_TYPE_THIRD_PARTY,
-  POLICY_TYPE_OWN_DAMAGE,
 ];
 
-export const DEFAULT_POLICY_TYPE = POLICY_TYPE_NIL_DEP;
+export const POLICY_TYPE_OPTIONS: Option[] = opts(POLICY_TYPE_VALUES);
 
-/** Map legacy saved policy type values to the current option values. */
+export const DEFAULT_POLICY_TYPE = POLICY_TYPE_NIL_DEP_100;
+
+/**
+ * Map legacy saved policy type values to the current option values.
+ * Own Damage values are kept as-is (shown as an extra "(old)" option) so data isn't lost.
+ */
 export function normalizePolicyType(raw: any): string {
   const s = String(raw ?? '').trim();
   if (!s) return '';
   if (POLICY_TYPE_VALUES.includes(s)) return s;
   const lower = s.toLowerCase();
-  if (lower.includes('nil dep') || lower.includes('zero')) return POLICY_TYPE_NIL_DEP;
   if (lower === 'comprehensive' || lower.startsWith('normal full')) return POLICY_TYPE_NORMAL_FULL;
+  if (lower.includes('nil') && lower.includes('50')) return POLICY_TYPE_NIL_DEP_50;
+  if (lower.includes('nil dep') || lower.includes('zero') || lower.includes('100')) return POLICY_TYPE_NIL_DEP_100;
+  if (lower.includes('owner pa')) return POLICY_TYPE_TP_OWNER_PA;
   if (lower === 'tp' || lower === 'third party (tp)' || lower.startsWith('third party')) return POLICY_TYPE_THIRD_PARTY;
-  if (lower === 'od' || lower === 'own damage (od)' || lower.startsWith('own damage')) return POLICY_TYPE_OWN_DAMAGE;
   return s;
 }
+
+/** Policy type options plus the saved value as an "(old)" option when it isn't one of the current ones. */
+export function policyTypeOptionsFor(current: any): Option[] {
+  const v = String(current ?? '').trim();
+  if (!v || POLICY_TYPE_VALUES.includes(v)) return POLICY_TYPE_OPTIONS;
+  return [...POLICY_TYPE_OPTIONS, { label: `${v} (old)`, value: v }];
+}
+
+const NCB_INSPECTION_POLICY_TYPES = [POLICY_TYPE_NORMAL_FULL, POLICY_TYPE_NIL_DEP_100, POLICY_TYPE_NIL_DEP_50];
+/** NCB applies only to Normal Full and the two Nil Dep types. */
+export const showsNcb = (policyType: any) => NCB_INSPECTION_POLICY_TYPES.includes(String(policyType ?? ''));
+/** Inspection applies only to Normal Full and the two Nil Dep types. */
+export const showsInspection = (policyType: any) => NCB_INSPECTION_POLICY_TYPES.includes(String(policyType ?? ''));
+
+// ---- NCB ----
+export const NCB_WITH = 'With NCB';
+export const NCB_WITHOUT = 'Without NCB';
+export const NCB_STATUS_OPTIONS: Option[] = opts([NCB_WITH, NCB_WITHOUT]);
+export const NCB_REASON_OPTIONS: Option[] = opts([
+  'RC Based',
+  'Claim in PYP',
+  'Name Transfer in PYP',
+  'New Name thi Insurance karvo',
+]);
+
+/** ncbStatus from saved data, falling back to the legacy lowercase `ncb` key. */
+export function normalizeNcbStatus(fd: any): string {
+  const st = String(fd?.ncbStatus ?? '').trim();
+  if (st === NCB_WITH || st === NCB_WITHOUT) return st;
+  const legacy = String(fd?.ncb ?? '').trim().toLowerCase();
+  if (legacy === 'with ncb' || legacy === 'yes') return NCB_WITH;
+  if (legacy === 'without ncb' || legacy === 'no') return NCB_WITHOUT;
+  return '';
+}
+
+// ---- Inspection ----
+export const INSPECTION_NA = 'N.A';
+export const INSPECTION_STATUS_OPTIONS: Option[] = opts([
+  INSPECTION_NA,
+  'Approved without Declaration',
+  'Approved on Declaration',
+]);
+
+export function normalizeInspectionStatus(raw: any): string {
+  const s = String(raw ?? '').trim();
+  if (!s || s === 'Not Applicable' || s === 'Not Required' || s.toLowerCase() === 'n.a' || s.toLowerCase() === 'n.a.') return INSPECTION_NA;
+  if (s === 'Approved') return 'Approved without Declaration';
+  return s;
+}
+
+// ---- Body type ----
+export const BODY_TYPE_OPTIONS: Option[] = opts(['As per RC Book', 'As per Actual Vehicle']);
 
 export const FUEL_TYPE_OPTIONS: Option[] = opts([
   'Only Petrol',
@@ -88,10 +150,21 @@ export function needsGujaratPermit(s: Partial<VehicleSteps>): boolean {
   return s.vehicleClass === VC_GCV && Number(String(s.gvw ?? '').replace(/,/g, '') || 0) > 3000;
 }
 
-/** CF + National Permit expiry apply to Commercial Vehicle and GCV. */
-export function needsCfAndNationalPermit(s: Partial<VehicleSteps>): boolean {
+/** CF expiry applies to Commercial Vehicle and GCV. */
+export function needsCfExpiry(s: Partial<VehicleSteps>): boolean {
   return s.vehicleClass === VC_COMMERCIAL || s.vehicleClass === VC_GCV;
 }
+
+/** National Permit expiry: only GCV with GVW above 7500 kg. */
+export function needsNationalPermit(s: Partial<VehicleSteps>): boolean {
+  return s.vehicleClass === VC_GCV && Number(String(s.gvw ?? '').replace(/,/g, '') || 0) > 7500;
+}
+
+// ---- Rate ----
+export const RATE_TYPE_OPTIONS: Option[] = opts(['Torque (Full Policy)', 'Angel (Half Policy)']);
+const RATE_TYPE_SUBS = [GCV_HEAVY, 'Commercial Tractor', 'Taxi / Maxi'];
+/** Rate (Torque / Angel) applies only to LGV/MGV/HGV, Commercial Tractor and Taxi / Maxi. */
+export const showsRateType = (vehicleSub: any) => RATE_TYPE_SUBS.includes(String(vehicleSub ?? ''));
 
 /** Combined string, e.g. 'GCV - Goods Carrying / Loading Vehicle → LGV / MGV / HGV → MGV (GVW 9000 kg)'. */
 export function buildVehicleType(s: Partial<VehicleSteps>): string {
@@ -192,5 +265,58 @@ export const CHEQUE_PAYMENT_MODES = ['customer_cheque', 'cheque_torque_ac'];
 export const isCreditMode = (m: any) => CREDIT_PAYMENT_MODES.includes(String(m ?? '').toLowerCase());
 export const isChequeMode = (m: any) => CHEQUE_PAYMENT_MODES.includes(String(m ?? '').toLowerCase());
 
-/** Document category for the cheque photo (required for cheque payment modes). */
+/** Received / Baki box: credit-type modes and Cheque to Torque. */
+export const showsReceivedBaki = (m: any) => isCreditMode(m) || String(m ?? '').toLowerCase() === 'cheque_torque_ac';
+
+const toNum = (v: any) => {
+  const n = Number(String(v ?? '').replace(/,/g, '').trim() || 0);
+  return Number.isFinite(n) ? n : 0;
+};
+export const amountNumber = toNum;
+
+/** Baki = max(0, Rs from Customer − Received). */
+export function computeBaki(rsFromCustomer: any, receivedAmount: any): number {
+  return Math.max(0, toNum(rsFromCustomer) - toNum(receivedAmount));
+}
+
+// ---- Documents ----
+/** Document category for the cheque photo (optional). */
 export const CHEQUE_PHOTO_CATEGORY = 'CHEQUE_PHOTO';
+export const NCB_CONFIRMATION_CATEGORY = 'NCB_CONFIRMATION_SS';
+export const INSPECTION_REPORT_CATEGORY = 'INSPECTION_REPORT';
+
+export type PolicyDocSlot = { key: string; label: string; required: boolean };
+
+export const POLICY_DOCUMENTS: PolicyDocSlot[] = [
+  { key: 'RC_BOOK', label: 'RC Book', required: true },
+  { key: 'QUOTATION', label: 'Quotation (If applicable)', required: false },
+  { key: 'PREVIOUS_POLICY', label: 'PYP (If applicable)', required: false },
+  { key: 'PAN_CARD', label: 'Pan Card (not compulsory)', required: false },
+  { key: 'AADHAAR_CARD', label: 'Aadhaar Card', required: true },
+  { key: 'VEHICLE_PHOTO', label: 'Vehicle Photos', required: true },
+  { key: 'GST_CERTIFICATE', label: 'GST Certificate (If applicable)', required: false },
+  { key: 'CONFIRMATION_SS', label: 'Confirmation SS', required: false },
+  { key: INSPECTION_REPORT_CATEGORY, label: 'Inspection Report (If applicable)', required: false },
+  { key: CHEQUE_PHOTO_CATEGORY, label: 'Cheque Photo (If applicable)', required: false },
+  { key: 'OTHER_DOCUMENTS', label: 'Other documents (if any)', required: false },
+];
+
+export const NCB_CONFIRMATION_DOC: PolicyDocSlot = { key: NCB_CONFIRMATION_CATEGORY, label: 'NCB Confirmation SS', required: true };
+
+/** Document slots for the current form: the 11 fixed slots plus NCB Confirmation SS when With NCB. */
+export function documentSlotsFor(fd: any): PolicyDocSlot[] {
+  const withNcb = showsNcb(fd?.policyType) && fd?.ncbStatus === NCB_WITH;
+  return withNcb ? [...POLICY_DOCUMENTS, NCB_CONFIRMATION_DOC] : POLICY_DOCUMENTS;
+}
+
+/** Categories that go into the Company PDF. */
+export const COMPANY_PDF_CATEGORIES = [
+  'RC_BOOK',
+  'QUOTATION',
+  'PREVIOUS_POLICY',
+  'PAN_CARD',
+  'AADHAAR_CARD',
+  'GST_CERTIFICATE',
+  CHEQUE_PHOTO_CATEGORY,
+  INSPECTION_REPORT_CATEGORY,
+];

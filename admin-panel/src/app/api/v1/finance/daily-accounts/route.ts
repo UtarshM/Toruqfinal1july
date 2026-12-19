@@ -1,219 +1,294 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
+import {
+  ensureDailyAccountsTable,
+  canViewOrEditDailyAccounts,
+  todayIST,
+  parseDateParam,
+  normalizeMode,
+  normalizeType,
+  MODE_BUCKET_SQL,
+  KIND_SQL,
+} from './shared'
 
-let tableEnsured = false
-async function ensureDailyAccountsTable() {
-  if (tableEnsured) return
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "daily_accounts" (
-      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      "gadi_number" TEXT NOT NULL,
-      "note" TEXT DEFAULT '',
-      "description" TEXT DEFAULT '',
-      "amount" NUMERIC(12, 2) NOT NULL DEFAULT 0,
-      "payment_mode" TEXT NOT NULL,
-      "created_by" TEXT NOT NULL,
-      "created_by_name" TEXT DEFAULT '',
-      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )
-  `)
-  await prisma.$executeRawUnsafe(
-    `CREATE INDEX IF NOT EXISTS "daily_accounts_created_at_idx" ON "daily_accounts"("created_at" DESC)`
-  ).catch(() => {})
-  tableEnsured = true
+const MAX_AMOUNT = 1_000_000_000
+const forbidden = (action: string) =>
+  NextResponse.json(
+    { error: `Forbidden: Only Super Admin, Admin, Manager, and Accountant can ${action} Daily Accounts.` },
+    { status: 403 }
+  )
+
+function str(v: unknown, max = 500) {
+  return String(v ?? '').trim().slice(0, max)
 }
 
-function canViewOrEditDailyAccounts(context: { role: string; email?: string | null }) {
-  const roleUpper = (context.role || '').toUpperCase()
-  const isSuperAdmin =
-    roleUpper === 'SUPER ADMIN' ||
-    roleUpper === 'SUPER_ADMIN' ||
-    roleUpper.includes('SUPER') ||
-    (context.email || '').toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
-  const isAccountant =
-    roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE')
-  return isSuperAdmin || isManager || isAccountant
-}
-
-const VALID_MODES = ['Online', 'Cash', 'Check'] as const
-
+/**
+ * GET /api/v1/finance/daily-accounts?date=YYYY-MM-DD&page=1&pageSize=50&search=&mode=
+ * Lists entries for one IST date (default today), filtered + paginated in SQL.
+ */
 export async function GET(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-  // Strict privacy: Only Super Admin, Manager, and Accountant can view/read
-  if (!canViewOrEditDailyAccounts(context)) {
-    return NextResponse.json(
-      { error: 'Forbidden: Only Super Admin, Manager, and Accountant can view Daily Accounts.' },
-      { status: 403 }
-    )
-  }
+  if (!canViewOrEditDailyAccounts(context)) return forbidden('view')
 
   try {
     await ensureDailyAccountsTable()
     const { searchParams } = new URL(req.url)
-    const mode = searchParams.get('mode')
-    const search = (searchParams.get('search') || '').trim().toLowerCase()
+    const rawDate = searchParams.get('date')
+    const date = rawDate ? parseDateParam(rawDate) : todayIST()
+    if (!date) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 })
 
-    const rows: any[] = await prisma.$queryRawUnsafe(`
-      SELECT
-        id::text,
-        gadi_number AS "gadiNumber",
-        note,
-        description,
-        amount::float8 AS amount,
-        payment_mode AS "paymentMode",
-        created_by AS "createdBy",
-        created_by_name AS "createdByName",
-        created_at AS "createdAt",
-        updated_at AS "updatedAt"
-      FROM "daily_accounts"
-      ORDER BY created_at DESC
-      LIMIT 300
-    `)
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
+    const pageSize = Math.min(500, Math.max(1, parseInt(searchParams.get('pageSize') || '50', 10) || 50))
+    const search = str(searchParams.get('search'), 100)
+    const modeParam = searchParams.get('mode')
+    const mode = modeParam && modeParam !== 'ALL' ? normalizeMode(modeParam) : null
+    const typeParam = searchParams.get('type')
+    const type = typeParam && typeParam !== 'ALL' ? normalizeType(typeParam) : null
 
-    const filtered = rows.filter((r) => {
-      if (mode && mode !== 'ALL' && r.paymentMode !== mode) return false
-      if (!search) return true
-      return (
-        (r.gadiNumber || '').toLowerCase().includes(search) ||
-        (r.note || '').toLowerCase().includes(search) ||
-        (r.description || '').toLowerCase().includes(search) ||
-        (r.createdByName || '').toLowerCase().includes(search)
+    const where: string[] = ['entry_date = $1::date']
+    const params: unknown[] = [date]
+    if (mode) {
+      params.push(mode.toLowerCase())
+      where.push(`${MODE_BUCKET_SQL} = $${params.length}`)
+    }
+    if (type) {
+      params.push(type.toLowerCase())
+      where.push(`${KIND_SQL} = $${params.length}`)
+    }
+    if (search) {
+      params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
+      const p = `$${params.length}`
+      where.push(
+        `(COALESCE(description,'') ILIKE ${p} OR COALESCE(note,'') ILIKE ${p} OR COALESCE(staff_name,'') ILIKE ${p}
+          OR COALESCE(gadi_number,'') ILIKE ${p} OR COALESCE(created_by_name,'') ILIKE ${p})`
       )
-    })
+    }
+    const whereSql = where.join(' AND ')
 
-    const totals = filtered.reduce(
-      (acc, r) => {
-        const amt = Number(r.amount) || 0
-        acc.total += amt
-        if (r.paymentMode === 'Online') acc.online += amt
-        else if (r.paymentMode === 'Cash') acc.cash += amt
-        else if (r.paymentMode === 'Check') acc.check += amt
-        return acc
+    const [rows, agg] = await Promise.all([
+      prisma.$queryRawUnsafe<Record<string, unknown>[]>(
+        `
+        SELECT
+          id::text,
+          to_char(entry_date, 'YYYY-MM-DD') AS "entryDate",
+          CASE WHEN UPPER(COALESCE(entry_type,'INCOME')) = 'EXPENSE' THEN 'EXPENSE' ELSE 'INCOME' END AS "entryType",
+          amount::float8 AS amount,
+          COALESCE(description, '') AS description,
+          COALESCE(note, '') AS note,
+          COALESCE(gadi_number, '') AS "gadiNumber",
+          COALESCE(staff_name, '') AS "staffName",
+          staff_user_id AS "staffUserId",
+          CASE WHEN LOWER(payment_mode) = 'cash' THEN 'Cash'
+               WHEN LOWER(payment_mode) = 'online' THEN 'Online'
+               ELSE 'Other' END AS "paymentMode",
+          created_by AS "createdBy",
+          COALESCE(created_by_name, '') AS "createdByName",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM "daily_accounts"
+        WHERE ${whereSql}
+        ORDER BY created_at DESC
+        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
+        `,
+        ...params
+      ),
+      prisma.$queryRawUnsafe<Record<string, unknown>[]>(
+        `
+        SELECT
+          COUNT(*)::int AS count,
+          COALESCE(SUM(CASE WHEN ${KIND_SQL} = 'income' THEN amount ELSE 0 END), 0)::float8 AS income,
+          COALESCE(SUM(CASE WHEN ${KIND_SQL} = 'expense' THEN amount ELSE 0 END), 0)::float8 AS expense,
+          COALESCE(SUM(CASE WHEN ${KIND_SQL} = 'income' AND ${MODE_BUCKET_SQL} = 'cash' THEN amount ELSE 0 END), 0)::float8 AS cash,
+          COALESCE(SUM(CASE WHEN ${KIND_SQL} = 'income' AND ${MODE_BUCKET_SQL} = 'online' THEN amount ELSE 0 END), 0)::float8 AS online,
+          COALESCE(SUM(CASE WHEN ${KIND_SQL} = 'income' AND ${MODE_BUCKET_SQL} = 'other' THEN amount ELSE 0 END), 0)::float8 AS other
+        FROM "daily_accounts"
+        WHERE ${whereSql}
+        `,
+        ...params
+      ),
+    ])
+
+    const a = agg[0] || {}
+    const total = Number(a.count) || 0
+    return NextResponse.json({
+      date,
+      items: rows,
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      // Legacy shape (older app builds): income totals of the filtered set.
+      totals: {
+        total: Number(a.income) || 0,
+        cash: Number(a.cash) || 0,
+        online: Number(a.online) || 0,
+        check: Number(a.other) || 0,
+        income: Number(a.income) || 0,
+        expense: Number(a.expense) || 0,
       },
-      { total: 0, online: 0, cash: 0, check: 0 }
-    )
-
-    return NextResponse.json({ items: filtered, totals })
-  } catch (err: any) {
+    })
+  } catch (err) {
     console.error('[DailyAccounts GET] Error:', err)
-    return NextResponse.json({ error: err?.message || 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Internal Server Error" }, { status: 500 })
   }
 }
 
+/** POST — create an entry. Any authenticated staff may submit (unchanged rule). */
 export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {
     await ensureDailyAccountsTable()
-    const body = await req.json()
-    const gadiNumber = String(body.gadiNumber || '').trim().toUpperCase()
-    const note = String(body.note || '').trim()
-    const description = String(body.description || '').trim()
-    const amount = Number(body.amount)
-    const paymentMode = String(body.paymentMode || '').trim()
+    const body = await req.json().catch(() => ({}))
 
-    if (!gadiNumber) {
-      return NextResponse.json({ error: 'Gadi Number is required.' }, { status: 400 })
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
+    const entryDate = body.entryDate ? parseDateParam(body.entryDate) : todayIST()
+    if (!entryDate) return NextResponse.json({ error: 'Date must be YYYY-MM-DD.' }, { status: 400 })
+    if (entryDate > todayIST()) return NextResponse.json({ error: 'Date cannot be in the future.' }, { status: 400 })
+
+    // Legacy clients don't send entryType: they were recording payments received.
+    const entryType = body.entryType === undefined ? 'INCOME' : normalizeType(body.entryType)
+    if (!entryType) return NextResponse.json({ error: 'Type must be Income or Expense.' }, { status: 400 })
+
+    const amount = Math.round(Number(body.amount) * 100) / 100
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) {
       return NextResponse.json({ error: 'Valid positive Amount is required.' }, { status: 400 })
     }
-    if (!VALID_MODES.includes(paymentMode as any)) {
-      return NextResponse.json({ error: 'Payment Mode must be Online, Cash, or Check.' }, { status: 400 })
+    const paymentMode = normalizeMode(body.paymentMode)
+    if (!paymentMode) {
+      return NextResponse.json({ error: 'Payment Mode must be Cash, Online, or Other.' }, { status: 400 })
     }
 
-    const userRecord = await prisma.user.findUnique({
-      where: { id: context.userId },
-      select: { fullName: true, email: true },
-    }).catch(() => null)
+    const description = str(body.description, 1000)
+    const note = str(body.note, 500)
+    const gadiNumber = str(body.gadiNumber, 30).toUpperCase()
+    const staffName = str(body.staffName, 120)
+    const staffUserId = str(body.staffUserId, 64) || null
 
+    const userRecord = await prisma.user
+      .findUnique({ where: { id: context.userId }, select: { fullName: true } })
+      .catch(() => null)
     const createdByName = userRecord?.fullName || context.email || 'Staff'
 
-    const inserted: any[] = await prisma.$queryRawUnsafe(
+    const inserted = await prisma.$queryRawUnsafe<{ id: string }[]>(
       `
-      INSERT INTO "daily_accounts" (gadi_number, note, description, amount, payment_mode, created_by, created_by_name)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      INSERT INTO "daily_accounts"
+        (entry_date, entry_type, amount, description, note, gadi_number, staff_name, staff_user_id,
+         payment_mode, created_by, created_by_name)
+      VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING id::text
       `,
-      gadiNumber,
-      note,
-      description,
+      entryDate,
+      entryType,
       amount,
+      description,
+      note,
+      gadiNumber,
+      staffName,
+      staffUserId,
       paymentMode,
       context.userId,
       createdByName
     )
 
-    return NextResponse.json({
-      success: true,
-      id: inserted?.[0]?.id,
-      message: 'Daily account entry submitted successfully.',
-    })
-  } catch (err: any) {
+    return NextResponse.json({ success: true, id: inserted?.[0]?.id, message: 'Hisab entry saved.' })
+  } catch (err) {
     console.error('[DailyAccounts POST] Error:', err)
-    return NextResponse.json({ error: err?.message || 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Internal Server Error" }, { status: 500 })
   }
 }
 
+/** PATCH — update only the fields that are sent (legacy clients send the old shape). */
 export async function PATCH(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-  // Strict privacy: Only Super Admin, Manager, and Accountant can edit
-  if (!canViewOrEditDailyAccounts(context)) {
-    return NextResponse.json(
-      { error: 'Forbidden: Only Super Admin, Manager, and Accountant can edit Daily Accounts.' },
-      { status: 403 }
-    )
-  }
+  if (!canViewOrEditDailyAccounts(context)) return forbidden('edit')
 
   try {
     await ensureDailyAccountsTable()
-    const body = await req.json()
-    const id = String(body.id || '').trim()
-    const gadiNumber = String(body.gadiNumber || '').trim().toUpperCase()
-    const note = String(body.note || '').trim()
-    const description = String(body.description || '').trim()
-    const amount = Number(body.amount)
-    const paymentMode = String(body.paymentMode || '').trim()
+    const body = await req.json().catch(() => ({}))
+    const id = str(body.id, 64)
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Entry ID is required.' }, { status: 400 })
 
-    if (!id) return NextResponse.json({ error: 'Entry ID is required.' }, { status: 400 })
-    if (!gadiNumber) return NextResponse.json({ error: 'Gadi Number is required.' }, { status: 400 })
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return NextResponse.json({ error: 'Valid positive Amount is required.' }, { status: 400 })
-    }
-    if (!VALID_MODES.includes(paymentMode as any)) {
-      return NextResponse.json({ error: 'Payment Mode must be Online, Cash, or Check.' }, { status: 400 })
+    const sets: string[] = []
+    const params: unknown[] = []
+    const set = (col: string, val: unknown, cast = '') => {
+      params.push(val)
+      sets.push(`${col} = $${params.length}${cast}`)
     }
 
-    await prisma.$executeRawUnsafe(
-      `
-      UPDATE "daily_accounts"
-      SET gadi_number = $1,
-          note = $2,
-          description = $3,
-          amount = $4,
-          payment_mode = $5,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id = $6::uuid
-      `,
-      gadiNumber,
-      note,
-      description,
-      amount,
-      paymentMode,
-      id
+    if (body.entryDate !== undefined) {
+      const d = parseDateParam(body.entryDate)
+      if (!d) return NextResponse.json({ error: 'Date must be YYYY-MM-DD.' }, { status: 400 })
+      if (d > todayIST()) return NextResponse.json({ error: 'Date cannot be in the future.' }, { status: 400 })
+      set('entry_date', d, '::date')
+    }
+    if (body.entryType !== undefined) {
+      const t = normalizeType(body.entryType)
+      if (!t) return NextResponse.json({ error: 'Type must be Income or Expense.' }, { status: 400 })
+      set('entry_type', t)
+    }
+    if (body.amount !== undefined) {
+      const amount = Math.round(Number(body.amount) * 100) / 100
+      if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) {
+        return NextResponse.json({ error: 'Valid positive Amount is required.' }, { status: 400 })
+      }
+      set('amount', amount)
+    }
+    if (body.paymentMode !== undefined) {
+      const m = normalizeMode(body.paymentMode)
+      if (!m) return NextResponse.json({ error: 'Payment Mode must be Cash, Online, or Other.' }, { status: 400 })
+      set('payment_mode', m)
+    }
+    if (body.description !== undefined) set('description', str(body.description, 1000))
+    if (body.note !== undefined) set('note', str(body.note, 500))
+    if (body.gadiNumber !== undefined) set('gadi_number', str(body.gadiNumber, 30).toUpperCase())
+    if (body.staffName !== undefined) set('staff_name', str(body.staffName, 120))
+    if (body.staffUserId !== undefined) set('staff_user_id', str(body.staffUserId, 64) || null)
+
+    if (sets.length === 0) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 })
+
+    params.push(id)
+    const updated = await prisma.$executeRawUnsafe(
+      `UPDATE "daily_accounts" SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${params.length}::uuid`,
+      ...params
     )
+    if (!updated) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
 
-    return NextResponse.json({ success: true, message: 'Daily account entry updated.' })
-  } catch (err: any) {
+    return NextResponse.json({ success: true, message: 'Hisab entry updated.' })
+  } catch (err) {
     console.error('[DailyAccounts PATCH] Error:', err)
-    return NextResponse.json({ error: err?.message || 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Internal Server Error" }, { status: 500 })
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  return PATCH(req)
+}
+
+/** DELETE ?id=<uuid> */
+export async function DELETE(req: NextRequest) {
+  const { context, error } = await validateAuth(req)
+  if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!canViewOrEditDailyAccounts(context)) return forbidden('delete')
+
+  try {
+    await ensureDailyAccountsTable()
+    const { searchParams } = new URL(req.url)
+    let id = str(searchParams.get('id'), 64)
+    if (!id) {
+      const body = await req.json().catch(() => ({}))
+      id = str(body?.id, 64)
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Entry ID is required.' }, { status: 400 })
+
+    const deleted = await prisma.$executeRawUnsafe(`DELETE FROM "daily_accounts" WHERE id = $1::uuid`, id)
+    if (!deleted) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    return NextResponse.json({ success: true, message: 'Hisab entry deleted.' })
+  } catch (err) {
+    console.error('[DailyAccounts DELETE] Error:', err)
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Internal Server Error" }, { status: 500 })
   }
 }

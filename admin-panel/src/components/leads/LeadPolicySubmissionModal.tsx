@@ -23,6 +23,23 @@ import {
   deriveVehicleSteps,
   needsGujaratPermit as needsGujaratPermitFor,
   needsCfAndNationalPermit,
+  needsNationalPermit as needsNationalPermitFor,
+  showsNcbAndInspection,
+  NCB_STATUSES,
+  NCB_WITH,
+  NCB_WITHOUT,
+  NCB_REASONS,
+  normalizeNcbStatus,
+  INSPECTION_NA,
+  INSPECTION_OPTIONS,
+  normalizeInspectionStatus,
+  RATE_TYPES,
+  showsRateType,
+  BODY_TYPES,
+  computeBaki,
+  POLICY_DOCUMENT_SLOTS,
+  NCB_DOC_SLOT,
+  documentSlotsFor,
 } from '@/lib/policy-form-options'
 
 interface DocumentEntry {
@@ -43,20 +60,21 @@ interface LeadPolicySubmissionProps {
   onUpdated?: () => void
 }
 
-export const REQUIRED_DOCUMENTS = [
-  { key: 'IMP_DATE_SS', label: '1. IMP Date Message Screenshot', desc: 'Screenshot of important date communication' },
-  { key: 'NCB_CONFIRMATION_SS', label: '2. NCB Confirmation Screenshot', desc: 'Proof of No Claim Bonus confirmation' },
-  { key: 'PAN_CARD', label: '3. Pan Card', desc: 'Client PAN card copy / photo' },
-  { key: 'PREVIOUS_POLICY', label: '4. Previous Policy (If applicable)', desc: 'Prior policy document copy' },
-  { key: 'QUOTATION', label: '5. Quotation', desc: 'Generated insurance quotation PDF/image' },
-  { key: 'RC_BOOK', label: '6. RC Book', desc: 'Vehicle Registration Certificate (Front & Back)' },
-  { key: 'VEHICLE_PHOTO', label: '7. Vehicle Photo for Body Type', desc: 'Live vehicle photo confirming body type match' },
-  { key: 'NO_JACK_COVER_SS', label: '8. No Jack Cover Screenshot (If applicable)', desc: 'Screenshot of no jack cover notice' },
-  { key: 'NO_TOWING_SS', label: '9. No Towing Screenshot (If applicable)', desc: 'Screenshot of no towing cover notice' },
-  { key: 'BODY_TYPE_SS', label: '10. Body Type Mismatch Screenshot (If applicable)', desc: 'Screenshot of body type notice' },
-  { key: 'CHEQUE_SS', label: '11. Customer Cheque Screenshot (If applicable)', desc: 'Screenshot of cheque confirmation terms' },
-  { key: 'CHEQUE_PHOTO', label: 'Cheque Photo', desc: 'Photo of the cheque (required for Customer Cheque / Cheque to Torque)' },
-]
+// Document slots (order + compulsory flags) come from policy-form-options — same as mobile.
+export const REQUIRED_DOCUMENTS = [...POLICY_DOCUMENT_SLOTS, NCB_DOC_SLOT]
+
+// Labels for older upload categories that are no longer slots
+const LEGACY_DOC_LABELS: Record<string, string> = {
+  IMP_DATE_SS: 'IMP Date Message Screenshot',
+  NO_JACK_COVER_SS: 'No Jack Cover Screenshot',
+  NO_TOWING_SS: 'No Towing Screenshot',
+  BODY_TYPE_SS: 'Body Type Mismatch Screenshot',
+  CHEQUE_SS: 'Customer Cheque Screenshot',
+  AMOUNT_DUE_DATE_SS: 'Amount & Due Date Confirmation Screenshot',
+}
+
+export const docCategoryLabel = (category: string): string =>
+  REQUIRED_DOCUMENTS.find(d => d.key === category)?.label || LEGACY_DOC_LABELS[category] || category
 
 export const CHEQUE_PAYMENT_MODES = ['customer_cheque', 'cheque_torque_ac'] as const
 export const CREDIT_PAYMENT_MODES = ['credit', 'staff_salary', 'policy_api_ne_payment_levu', 'link_ready_rakhvi'] as const
@@ -65,6 +83,15 @@ export const isCreditPaymentMode = (mode: unknown): boolean =>
   (CREDIT_PAYMENT_MODES as readonly string[]).includes(String(mode ?? '').toLowerCase())
 export const isChequePaymentMode = (mode: unknown): boolean =>
   (CHEQUE_PAYMENT_MODES as readonly string[]).includes(String(mode ?? '').toLowerCase())
+/** Credit-type modes and Cheque to Torque show the Note / Received / Baki / Due Date box. */
+export const showsReceivedBaki = (mode: unknown): boolean =>
+  isCreditPaymentMode(mode) || String(mode ?? '').toLowerCase() === 'cheque_torque_ac'
+
+const toAmount = (v: unknown): number => Number(String(v ?? '').replace(/[^0-9.]/g, '')) || 0
+/** Received entered and larger than Rs from Customer. */
+function receivedTooHigh(fd: { rsFromCustomer?: unknown; receivedAmount?: unknown }): boolean {
+  return String(fd.receivedAmount ?? '').trim() !== '' && toAmount(fd.receivedAmount) > toAmount(fd.rsFromCustomer)
+}
 
 export const VEHICLE_TYPE_OPTIONS = VEHICLE_TYPE_COMBINED
 
@@ -188,7 +215,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     description: '',
     otherWorks: '',
     paymentMode: 'cash',
+    ncbStatus: NCB_WITH,
     ncb: 'with ncb',
+    ncbReason: '',
+    rateType: '',
+    bodyType: '',
+    paymentNote: '',
+    receivedAmount: '',
+    bakiAmount: '',
     expDate: lead?.expiryDate ? formatToDateMonthYear(lead.expiryDate) : '',
     mobileNo1: lead?.clientPhone || '',
     mobileNo2: '',
@@ -200,18 +234,9 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     staffSalaryUserId: '',
     staffSalaryUserName: '',
     otherPaymentDescription: '',
-    ncbConfirmation: 'Yes',
-    impDateMsgSS: 'Yes',
     hpDetails: 'As per RC',
-    vehiclePhoto: 'n.a.',
-    bodyTypeMatched: 'n.a.',
-    googleFormSubmitted: 'YES',
-    noJackCoverConfirmationSS: 'N.A.',
-    idvBreakup: '',
-    newName: '',
     dueDate: '',
-    inspectionStatus: 'Not Applicable',
-    mparivahanRcStatus: '',
+    inspectionStatus: INSPECTION_NA,
     amountDueDateMsgSS: '',
     creditPaymentMsg: '',
     // 7 Customer Confirmation Template fields
@@ -250,20 +275,29 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     add('City', formData.customerCity)
     add('Vehicle No', formData.regNo || L?.vehicleNo)
     add('Vehicle Category', formData.vehicleType)
+    if (showsRateType(formData.vehicleSub)) add('Rate', formData.rateType)
+    add('Body Type', formData.bodyType)
     add('Fuel Type', formData.fuelType)
     add('Policy Type', formData.policyType || DEFAULT_POLICY_TYPE)
+    if (showsNcbAndInspection(formData.policyType)) {
+      add('NCB', formData.ncbStatus)
+      if (formData.ncbStatus === NCB_WITHOUT) add('Without NCB Reason', formData.ncbReason)
+      add('Inspection', formData.inspectionStatus)
+    }
     add('Insurance Company', formData.insCompany)
     add('Policy Expiry Date', formatToDateMonthYear(formData.expDate))
     if (needsCfAndNationalPermit(formData.vehicleClass)) add('CF Expiry Date', formData.cfExpiryDate)
     if (needsGujaratPermitFor(formData.vehicleClass, formData.gvw)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry)
-    if (needsCfAndNationalPermit(formData.vehicleClass)) add('National Permit Expiry Date', formData.nationalPermitExpiry)
+    if (needsNationalPermitFor(formData.vehicleClass, formData.gvw)) add('National Permit Expiry Date', formData.nationalPermitExpiry)
     add('PUC Expiry Date', formData.pucExpiryDate)
-    if (formData.rate) add('Premium', `₹${formData.rate}`)
-    if (formData.rsFromCustomer) add('Payment Received', `₹${formData.rsFromCustomer}`)
+    if (formData.rate) add('Approved Rate', `₹${formData.rate}`)
+    if (formData.rsFromCustomer) add('Rs from Customer', `₹${formData.rsFromCustomer}`)
     add('Payment Mode', paymentModeLabel(formData.paymentMode))
-    if (isCreditPaymentMode(formData.paymentMode)) {
-      add('Credit Due Date', formData.creditDueDate)
-      if (formData.creditAmount) add('Credit Amount', `₹${formData.creditAmount}`)
+    if (showsReceivedBaki(formData.paymentMode)) {
+      add('Received', formData.receivedAmount ? `₹${formData.receivedAmount}` : '')
+      const baki = computeBaki(formData.rsFromCustomer, formData.receivedAmount)
+      add('Baki', `₹${baki}`)
+      if (baki > 0) add('Due Date', formData.creditDueDate)
     }
     return lines.join('\n')
   }
@@ -324,14 +358,25 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             // Migrate older credit keys (dueDate / dueAmount) into creditDueDate / creditAmount
             creditDueDate: formatToDateMonthYear(fd.creditDueDate || (isCredit ? fd.dueDate : '')) || '',
             creditAmount: fd.creditAmount || (isCredit ? (fd.dueAmount || '') : ''),
-            otherPaymentDescription: fd.otherPaymentDescription || fd.paymentNote || '',
+            otherPaymentDescription: fd.otherPaymentDescription || (fd.paymentMode === 'other' ? (fd.paymentNote || '') : ''),
+            paymentNote: fd.paymentMode === 'other' ? '' : (fd.paymentNote || ''),
+            // Older credit entries had only creditAmount — derive Received from Rs from Customer − credit
+            receivedAmount: fd.receivedAmount !== undefined && fd.receivedAmount !== null
+              ? String(fd.receivedAmount)
+              : ((fd.creditAmount || fd.dueAmount) && fd.rsFromCustomer
+                ? String(Math.max(0, (Number(String(fd.rsFromCustomer).replace(/[^0-9.]/g, '')) || 0) - (Number(String(fd.creditAmount || fd.dueAmount).replace(/[^0-9.]/g, '')) || 0)))
+                : ''),
+            ncbStatus: showsNcbAndInspection(normalizePolicyType(fd.policyType)) ? normalizeNcbStatus(fd.ncbStatus, fd.ncb) : '',
+            ncbReason: fd.ncbReason || '',
+            rateType: showsRateType(steps.vehicleSub) ? (fd.rateType || '') : '',
+            bodyType: fd.bodyType || '',
             staffSalaryUserId: L?.assignedTo || fd.staffSalaryUserId || '',
             staffSalaryUserName: assigneeName || fd.staffSalaryUserName || '',
             fuelType: fd.fuelType || '',
             policyCount: res.submission.formData.policyCount !== undefined ? Number(res.submission.formData.policyCount) : 1.0,
             hpDetails: loadedHp || 'As per RC',
             dueDate: formatToDateMonthYear(res.submission.formData.dueDate) || '',
-            inspectionStatus: res.submission.formData.inspectionStatus === 'Not Required' ? 'Not Applicable' : (res.submission.formData.inspectionStatus || 'Not Applicable'),
+            inspectionStatus: normalizeInspectionStatus(fd.inspectionStatus),
             expDate: formatToDateMonthYear(fd.expDate) || leadExp,
             regNo: res.submission.formData.regNo || lead?.vehicleNo || '',
             mobileNo1: res.submission.formData.mobileNo1 || lead?.clientPhone || '',
@@ -367,19 +412,33 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const buildSavePayload = () => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { gcvType: _legacyGcvType, chequeNo: _legacyChequeNo, ...rest } = formData
-    const isCredit = isCreditPaymentMode(formData.paymentMode)
+    const hasBox = showsReceivedBaki(formData.paymentMode)
     const isStaff = formData.paymentMode === 'staff_salary'
+    const baki = hasBox ? computeBaki(formData.rsFromCustomer, formData.receivedAmount) : 0
+    const showNcb = showsNcbAndInspection(formData.policyType)
+    const ncbStatus = showNcb ? (formData.ncbStatus || '') : ''
+    const showNp = needsNationalPermitFor(formData.vehicleClass, formData.gvw)
     return {
       ...rest,
       vehicleType: buildVehicleType(formData) || formData.vehicleType,
       gvw: formData.vehicleSub === GCV_HEAVY ? formData.gvw : '',
       gvwClass: formData.vehicleSub === GCV_HEAVY ? (gvwClassOf(formData.gvw)?.cls || '') : '',
       gujaratPermitExpiryDate: formData.gujaratPermitExpiry || '',
-      nationalPermitExpiryDate: formData.nationalPermitExpiry || '',
-      creditDueDate: isCredit ? (formData.creditDueDate || '') : '',
-      creditAmount: isCredit ? (formData.creditAmount || '') : '',
+      nationalPermitExpiry: showNp ? (formData.nationalPermitExpiry || '') : '',
+      nationalPermitExpiryDate: showNp ? (formData.nationalPermitExpiry || '') : '',
+      rateType: showsRateType(formData.vehicleSub) ? (formData.rateType || '') : '',
+      ncbStatus,
+      ncb: ncbStatus ? ncbStatus.toLowerCase() : '',
+      ncbReason: ncbStatus === NCB_WITHOUT ? (formData.ncbReason || '') : '',
+      inspectionStatus: showNcb ? (formData.inspectionStatus || INSPECTION_NA) : INSPECTION_NA,
+      paymentNote: hasBox ? (formData.paymentNote || '') : '',
+      receivedAmount: hasBox ? (formData.receivedAmount || '') : '',
+      bakiAmount: hasBox ? String(baki) : '',
+      creditDueDate: hasBox && baki > 0 ? (formData.creditDueDate || '') : '',
+      // server uses creditAmount for approval / upaad
+      creditAmount: hasBox ? String(baki) : '',
       // keep legacy readers (manager view / older apps) in sync
-      dueDate: isCredit ? (formData.creditDueDate || '') : (formData.dueDate || ''),
+      dueDate: hasBox && baki > 0 ? (formData.creditDueDate || '') : (hasBox ? '' : (formData.dueDate || '')),
       staffSalaryUserId: isStaff ? (formData.staffSalaryUserId || '') : '',
       staffSalaryUserName: isStaff ? (formData.staffSalaryUserName || '') : '',
       otherPaymentDescription: formData.paymentMode === 'other' ? (formData.otherPaymentDescription || '') : '',
@@ -391,19 +450,22 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const getMissingForSubmit = (): string[] => {
     const missing: string[] = []
     if (formData.vehicleSub === GCV_HEAVY && !gvwClassOf(formData.gvw)) missing.push('GVW (kg) for LGV / MGV / HGV')
-    if (isCreditPaymentMode(formData.paymentMode)) {
-      if (!String(formData.creditDueDate || '').trim()) missing.push('Credit Due Date')
-      if (!String(formData.creditAmount || '').trim()) missing.push('Credit Amount (₹)')
+    if (showsReceivedBaki(formData.paymentMode)) {
+      if (receivedTooHigh(formData)) missing.push("Received can't be more than Rs from Customer")
+      if (computeBaki(formData.rsFromCustomer, formData.receivedAmount) > 0 && !String(formData.creditDueDate || '').trim()) missing.push('Due Date (Baki is pending)')
       if (formData.paymentMode === 'staff_salary' && !formData.staffSalaryUserId) missing.push('Employee (lead has no assigned salesperson)')
     }
-    if (isChequePaymentMode(formData.paymentMode) && getCategoryDocs('CHEQUE_PHOTO').length === 0) {
-      missing.push('Cheque Photo (upload in Documents tab)')
+    if (showsNcbAndInspection(formData.policyType) && formData.ncbStatus === NCB_WITHOUT && !formData.ncbReason) {
+      missing.push('Without NCB reason')
+    }
+    for (const slot of documentSlotsFor(showsNcbAndInspection(formData.policyType) ? formData.ncbStatus : '')) {
+      if (slot.required && getCategoryDocs(slot.key).length === 0) missing.push(`${slot.label} (upload in Documents tab)`)
     }
     return missing
   }
 
   // Save Form Draft
-  const handleSaveDraft = async () => {
+  const handleSaveDraft = async (silent = false): Promise<boolean> => {
     setSaving(true)
     try {
       const res = await fetchApi(`/api/v1/leads/${leadId}/policy-submission`, {
@@ -413,13 +475,20 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       if (res?.submission) {
         setSubmission(res.submission)
       }
-      alert('Policy details draft saved successfully!')
+      if (!silent) alert('Policy details draft saved successfully!')
       if (onUpdated) onUpdated()
+      return true
     } catch (err: any) {
       alert(err.message || 'Failed to save draft')
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  // Form tab "Continue": save the draft, then go to Documents
+  const handleContinue = async () => {
+    if (await handleSaveDraft(true)) setActiveTab('documents')
   }
 
   // Handle Document Upload
@@ -447,7 +516,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
         const docEntry = {
           id: `doc_${Date.now()}`,
           category,
-          categoryLabel: REQUIRED_DOCUMENTS.find(d => d.key === category)?.label || category,
+          categoryLabel: docCategoryLabel(category),
           fileName: file.name,
           savedFileName: fileName,
           filePath: publicUrl,
@@ -524,7 +593,9 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       if (res?.submission) {
         setSubmission(res.submission)
       }
-      alert('All uploaded document attachments (RC, Previous Policy, PAN, Quotation, etc.) successfully merged into a single consolidated PDF! The 25-field form details are available separately as copyable text.')
+      alert(res?.submission?.companyPdfUrl || res?.companyPdfUrl
+        ? 'Two PDFs are ready: Company PDF (to send to the insurance company) and Full PDF (internal, all documents).'
+        : 'Full PDF (internal) is ready. No company documents (RC, Quotation, PYP, PAN, Aadhaar, GST, Cheque, Inspection) were uploaded, so there is no Company PDF.')
       if (onUpdated) onUpdated()
     } catch (err: any) {
       alert(err.message || 'Failed to merge documents into single PDF')
@@ -536,7 +607,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   // Submit to Manager
   const handleSubmitToManager = async () => {
     if (!submission?.compiledPdfUrl) {
-      alert('Please click "Merge Documents into PDF" first to combine all uploaded files before sending to your Manager.')
+      alert('Please click "Create PDFs" first to combine the uploaded files before sending to your Manager.')
       return
     }
 
@@ -572,68 +643,56 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
   // Generate copyable text format
   const generateFormattedText = () => {
-    const isWithoutNcb =
-      formData.ncbConfirmation?.toLowerCase() === 'no' ||
-      formData.ncbConfirmation?.toLowerCase() === 'without ncb' ||
-      formData.ncb?.toLowerCase() === 'without ncb' ||
-      formData.ncb?.toLowerCase() === 'no'
     const L = fullLead || lead
-    const isCredit = isCreditPaymentMode(formData.paymentMode)
     const customerName = [formData.customerFirstName, formData.customerSurname].map((x: string) => (x || '').trim()).filter(Boolean).join(' ') || L?.clientName || ''
+    const showNcb = showsNcbAndInspection(formData.policyType)
 
     const lines: string[] = [
       `*Customer Name:* ${customerName}`,
       `*City:* ${formData.customerCity || ''}`,
       `*Policy Type:* ${formData.policyType || DEFAULT_POLICY_TYPE}`,
       `*Vehicle Category:* ${formData.vehicleType || ''}`,
-      `*Fuel Type:* ${formData.fuelType || ''}`,
     ]
+    if (showsRateType(formData.vehicleSub)) lines.push(`*Rate:* ${formData.rateType || ''}`)
+    lines.push(
+      `*Body Type:* ${formData.bodyType || ''}`,
+      `*Fuel Type:* ${formData.fuelType || ''}`,
+    )
     if (needsCfAndNationalPermit(formData.vehicleClass)) lines.push(`*CF Expiry Date:* ${formData.cfExpiryDate || ''}`)
     if (needsGujaratPermitFor(formData.vehicleClass, formData.gvw)) lines.push(`*Gujarat Permit Expiry Date:* ${formData.gujaratPermitExpiry || ''}`)
-    if (needsCfAndNationalPermit(formData.vehicleClass)) lines.push(`*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}`)
+    if (needsNationalPermitFor(formData.vehicleClass, formData.gvw)) lines.push(`*National Permit Expiry Date:* ${formData.nationalPermitExpiry || ''}`)
     lines.push(
       `*PUC Expiry Date:* ${formData.pucExpiryDate || ''}`,
       `*Customer Type:* ${formData.customerType || 'Existing'}`,
       `*Customer Category:* ${formData.customerCategory || 'OPC-Our Premium Customer'}`,
       `*Policy Count:* ${formData.policyCount ?? 1.0}`,
       `*Reg No:* ${formData.regNo || L?.vehicleNo || ''}`,
-      `*Rate:* ${formData.rate || ''}`,
+      `*Approved Rate / Quotation:* ${formData.rate || ''}`,
+      `*Rs from Customer (₹):* ${formData.rsFromCustomer || ''}`,
       `*Rate Confirmation SS:* ${formData.rateConfirmationSS || 'YES'}`,
-      `*Payment Received (₹):* ${formData.rsFromCustomer || ''}`,
-      `*Description:* ${formData.description || ''}`,
       `*Other Works:* ${formData.otherWorks || ''}`,
       `*Payment mode*:- ${paymentModeLabel(formData.paymentMode || 'cash')}`,
     )
-    if (isCredit) {
-      lines.push(`*Credit Due Date:* ${formData.creditDueDate || ''}`, `*Credit Amount (₹):* ${formData.creditAmount || ''}`)
+    if (showsReceivedBaki(formData.paymentMode)) {
+      const baki = computeBaki(formData.rsFromCustomer, formData.receivedAmount)
+      if (formData.paymentNote) lines.push(`*Note:* ${formData.paymentNote}`)
+      lines.push(`*Received (₹):* ${formData.receivedAmount || ''}`, `*Baki (₹):* ${baki}`)
+      if (baki > 0) lines.push(`*Due Date:* ${formData.creditDueDate || ''}`)
     }
     if (formData.paymentMode === 'staff_salary') lines.push(`*Upaad Employee:* ${formData.staffSalaryUserName || ''}`)
     if (formData.paymentMode === 'other') lines.push(`*Payment Description:* ${formData.otherPaymentDescription || ''}`)
+    if (showNcb) {
+      lines.push(`*NCB:* ${formData.ncbStatus || ''}`)
+      if (formData.ncbStatus === NCB_WITHOUT) lines.push(`*Without NCB Reason:* ${formData.ncbReason || ''}`)
+    }
     lines.push(
-      `*NCB:* ${formData.ncb || (isWithoutNcb ? 'without ncb' : 'with ncb')}`,
       `*Policy Expiry Date:* ${formatToDateMonthYear(formData.expDate)}`,
       `*Mobile No. 1:* ${formData.mobileNo1 || L?.clientPhone || ''}`,
       `*Mobile No. 2:* ${formData.mobileNo2 || ''}`,
-    )
-    if (isWithoutNcb) {
-      lines.push(`*NCB Confirmation:* ${formData.ncbConfirmation || 'No'}`)
-      return lines.join('\n')
-    }
-    lines.push(
-      `*NCB Confirmation:* ${formData.ncbConfirmation || 'Yes'}`,
-      `*Imp Date msg SS:* ${formData.impDateMsgSS || 'Yes'}`,
       `*HP Details*:- ${formData.hpDetails || 'As per RC'}`,
-      `*Vehicle Photo:* ${formData.vehiclePhoto || 'n.a.'}`,
-      `*Body Type Matched:* ${formData.bodyTypeMatched || 'n.a.'}`,
-      `*Google Form Submitted:* ${formData.googleFormSubmitted || 'YES'}`,
-      '',
-      `*No-Jack Cover Confirmation SS:* ${formData.noJackCoverConfirmationSS || 'N.A.'}`,
-      `*IDV Break up:* ${formData.idvBreakup || ''}`,
-      `*New name:* ${formData.newName || ''}`,
-      `*Inspection status:* ${formData.inspectionStatus || 'Not Applicable'}`,
-      `*Mparivahan RC / RC Status:* ${formData.mparivahanRcStatus || ''}`,
-      `*Amount and Due Date confirmation msg SS:* ${formData.amountDueDateMsgSS || (isCredit ? 'Uploaded' : 'N.A.')}`,
     )
+    if (showNcb) lines.push(`*Inspection status:* ${formData.inspectionStatus || INSPECTION_NA}`)
+    lines.push(`*Description:* ${formData.description || ''}`)
     return lines.join('\n')
   }
 
@@ -659,6 +718,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       const info = next.vehicleSub === GCV_HEAVY ? gvwClassOf(next.gvw) : null
       return {
         ...next,
+        rateType: showsRateType(next.vehicleSub) ? next.rateType : '',
         gvwClass: info?.cls || '',
         vehicleType: buildVehicleType(next),
       }
@@ -666,9 +726,16 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   }
   const gvwInfo = formData.vehicleSub === GCV_HEAVY ? gvwClassOf(formData.gvw) : null
   const needsGujaratPermit = needsGujaratPermitFor(formData.vehicleClass, formData.gvw)
-  const showCfAndNationalPermit = needsCfAndNationalPermit(formData.vehicleClass)
+  const showCf = needsCfAndNationalPermit(formData.vehicleClass)
+  const showNationalPermit = needsNationalPermitFor(formData.vehicleClass, formData.gvw)
+  const showRateType = showsRateType(formData.vehicleSub)
+  const showNcbInspection = showsNcbAndInspection(formData.policyType)
   const isCreditMode = isCreditPaymentMode(formData.paymentMode)
   const isChequeMode = isChequePaymentMode(formData.paymentMode)
+  const showAmountBox = showsReceivedBaki(formData.paymentMode)
+  const bakiNow = computeBaki(formData.rsFromCustomer, formData.receivedAmount)
+  const receivedError = showAmountBox && receivedTooHigh(formData)
+  const inspectionActive = showNcbInspection && (formData.inspectionStatus || INSPECTION_NA) !== INSPECTION_NA
   const inputCls = 'w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500'
 
   const renderDateField = (label: string, key: string) => (
@@ -700,7 +767,120 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
   const uniqueUploadedCategories = new Set((submission?.documents || []).map((d: any) => d.category))
   const uploadedCount = uniqueUploadedCategories.size
+  const docSlots = documentSlotsFor(showNcbInspection ? formData.ncbStatus : '')
+  const requiredSlots = docSlots.filter(d => d.required)
+  const requiredUploaded = requiredSlots.filter(d => uniqueUploadedCategories.has(d.key)).length
+  const olderCategories = Array.from(uniqueUploadedCategories as Set<string>).filter(c => !docSlots.some(d => d.key === c))
   const status = submission?.status || 'Draft'
+
+  const renderDocCard = (key: string, label: string, required: boolean, highlight: boolean, allowUpload: boolean) => {
+    const attachedFiles = getCategoryDocs(key)
+    const isUploading = uploadingCategory === key
+    return (
+      <div
+        key={key}
+        className={`p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 ${
+          attachedFiles.length > 0
+            ? 'bg-emerald-50/40 border-emerald-200 shadow-sm'
+            : highlight
+              ? 'bg-amber-50/70 border-amber-300'
+              : required
+                ? 'bg-rose-50/30 border-rose-200'
+                : 'bg-slate-50/70 border-slate-200/80 hover:border-slate-300'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h5 className="text-xs font-black text-slate-900 truncate flex items-center gap-1.5">
+            {label}
+            {required && (
+              <span className="px-1.5 py-0.5 bg-rose-600 text-white rounded text-[9px] font-black uppercase">Required</span>
+            )}
+          </h5>
+          {attachedFiles.length > 0 ? (
+            <span className="px-2 py-0.5 bg-emerald-500 text-white rounded text-[10px] font-black flex items-center gap-1 shrink-0">
+              <Check size={11} /> {attachedFiles.length} Attached
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 bg-slate-200 text-slate-600 rounded text-[10px] font-bold shrink-0">
+              Empty
+            </span>
+          )}
+        </div>
+
+        {attachedFiles.length > 0 && (
+          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+            {attachedFiles.map((attached: any) => (
+              <div key={attached.id} className="bg-white p-2 rounded-xl border border-emerald-100 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex items-center gap-1.5">
+                  <FileText size={14} className="text-emerald-600 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-slate-800 truncate" title={attached.fileName}>
+                      {attached.fileName}
+                    </p>
+                    <span className="text-[9px] text-slate-400 block leading-tight">
+                      {(attached.fileSize / 1024).toFixed(0)} KB • {new Date(attached.uploadedAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <a
+                    href={attached.filePath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors cursor-pointer"
+                    title="Preview document"
+                  >
+                    <Eye size={12} />
+                  </a>
+                  <button
+                    onClick={() => handleDeleteDoc(attached.id, key)}
+                    className="p-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-md transition-colors cursor-pointer"
+                    title="Delete document"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {allowUpload && attachedFiles.length < 15 && (
+          <div>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              ref={el => { fileInputRefs.current[key] = el }}
+              className="hidden"
+              onChange={e => {
+                const file = e.target.files?.[0]
+                if (file) handleUploadFile(key, file)
+                e.target.value = ''
+              }}
+            />
+            <button
+              onClick={() => fileInputRefs.current[key]?.click()}
+              disabled={isUploading}
+              className="w-full py-2.5 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 border-dashed rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-50"
+            >
+              {isUploading ? (
+                <>
+                  <RefreshCw size={14} className="animate-spin text-blue-600" />
+                  <span>Uploading file...</span>
+                </>
+              ) : (
+                <>
+                  <UploadCloud size={15} className="text-blue-600" />
+                  <span>{attachedFiles.length > 0 ? 'Upload Additional File' : 'Upload Photo / File'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-5">
@@ -796,7 +976,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             >
               <span>2. Upload Documents & Merged PDF</span>
               <span className="px-1.5 py-0.2 bg-blue-100 text-blue-700 text-[10px] rounded-full font-bold">
-                {uploadedCount}/7
+                {requiredUploaded}/{requiredSlots.length}
               </span>
             </button>
             <button
@@ -812,15 +992,25 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
           {submission?.compiledPdfUrl && (
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                <CheckCircle2 size={13} /> Merged Documents PDF Ready
+                <CheckCircle2 size={13} /> PDFs Ready
               </span>
+              {submission.companyPdfUrl && (
+                <a
+                  href={submission.companyPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                >
+                  <Download size={12} /> Company PDF
+                </a>
+              )}
               <a
                 href={submission.compiledPdfUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-3 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-xs font-bold transition-all flex items-center gap-1"
               >
-                <Eye size={12} /> View Merged PDF
+                <Download size={12} /> Full PDF (internal)
               </a>
             </div>
           )}
@@ -848,11 +1038,21 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">Policy Type *</label>
                     <select
                       value={formData.policyType || DEFAULT_POLICY_TYPE}
-                      onChange={e => setFormData({ ...formData, policyType: e.target.value })}
+                      onChange={e => {
+                        const pt = e.target.value
+                        const show = showsNcbAndInspection(pt)
+                        setFormData({
+                          ...formData,
+                          policyType: pt,
+                          ncbStatus: show ? formData.ncbStatus : '',
+                          ncbReason: show ? formData.ncbReason : '',
+                          inspectionStatus: show ? (formData.inspectionStatus || INSPECTION_NA) : INSPECTION_NA,
+                        })
+                      }}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       {!(POLICY_TYPE_OPTIONS as readonly string[]).includes(formData.policyType || DEFAULT_POLICY_TYPE) && (
-                        <option value={formData.policyType}>{formData.policyType}</option>
+                        <option value={formData.policyType}>{formData.policyType} (old)</option>
                       )}
                       {POLICY_TYPE_OPTIONS.map((pt) => (
                         <option key={pt} value={pt}>{pt}</option>
@@ -904,6 +1104,18 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                         )}
                       </div>
                     )}
+                    {showRateType && (
+                      <select
+                        value={formData.rateType || ''}
+                        onChange={e => setFormData({ ...formData, rateType: e.target.value })}
+                        className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Select rate...</option>
+                        {RATE_TYPES.map((rt) => (
+                          <option key={rt} value={rt}>{rt}</option>
+                        ))}
+                      </select>
+                    )}
                     {needsGujaratPermit && (
                       <p className="mt-2 text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex items-center gap-1">
                         <AlertCircle size={12} /> Gujarat Permit Compulsory
@@ -921,6 +1133,20 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                       <option value="">Select fuel type...</option>
                       {FUEL_TYPES.map((ft) => (
                         <option key={ft} value={ft}>{ft}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Body Type</label>
+                    <select
+                      value={formData.bodyType || ''}
+                      onChange={e => setFormData({ ...formData, bodyType: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Select body type...</option>
+                      {BODY_TYPES.map((bt) => (
+                        <option key={bt} value={bt}>{bt}</option>
                       ))}
                     </select>
                   </div>
@@ -1017,29 +1243,51 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                     </div>
                   </div>
 
-                  {showCfAndNationalPermit && renderDateField('CF Expiry Date', 'cfExpiryDate')}
+                  {showCf && renderDateField('CF Expiry Date', 'cfExpiryDate')}
                   {needsGujaratPermit && renderDateField('Gujarat Permit Expiry Date', 'gujaratPermitExpiry')}
-                  {showCfAndNationalPermit && renderDateField('National Permit Expiry Date', 'nationalPermitExpiry')}
+                  {showNationalPermit && renderDateField('National Permit Expiry Date', 'nationalPermitExpiry')}
                   {renderDateField('PUC Expiry Date', 'pucExpiryDate')}
 
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">NCB</label>
-                    <select
-                      value={formData.ncb}
-                      onChange={e => {
-                        const val = e.target.value;
-                        setFormData({
-                          ...formData,
-                          ncb: val,
-                          ncbConfirmation: val === 'without ncb' ? 'No' : (formData.ncbConfirmation || 'Yes')
-                        });
-                      }}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="with ncb">With NCB (Yes)</option>
-                      <option value="without ncb">Without NCB (No)</option>
-                    </select>
-                  </div>
+                  {showNcbInspection && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">NCB *</label>
+                      <select
+                        value={formData.ncbStatus || ''}
+                        onChange={e => {
+                          const val = e.target.value
+                          setFormData({
+                            ...formData,
+                            ncbStatus: val,
+                            ncb: val.toLowerCase(),
+                            ncbReason: val === NCB_WITHOUT ? formData.ncbReason : '',
+                          })
+                        }}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Select NCB...</option>
+                        {NCB_STATUSES.map((n) => (
+                          <option key={n} value={n}>{n}</option>
+                        ))}
+                      </select>
+                      {formData.ncbStatus === NCB_WITH && (
+                        <p className={`mt-1.5 text-[10px] font-bold ${getCategoryDocs('NCB_CONFIRMATION_SS').length > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {getCategoryDocs('NCB_CONFIRMATION_SS').length > 0 ? 'NCB confirmation screenshot uploaded' : 'NCB confirmation screenshot required'}
+                        </p>
+                      )}
+                      {formData.ncbStatus === NCB_WITHOUT && (
+                        <select
+                          value={formData.ncbReason || ''}
+                          onChange={e => setFormData({ ...formData, ncbReason: e.target.value })}
+                          className="mt-2 w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                          <option value="">Select reason *</option>
+                          {NCB_REASONS.map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
 
                   <div className="sm:col-span-2 md:col-span-3 space-y-3">
                     <div className="grid grid-cols-2 gap-3.5">
@@ -1098,44 +1346,6 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                     </div>
                   </div>
 
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">HP (Hypothecation)</label>
-                    <select
-                      value={hpSelection}
-                      onChange={e => {
-                        const v = e.target.value
-                        setHpSelection(v)
-                        if (v === 'As per RC') {
-                          setFormData({ ...formData, hpDetails: 'As per RC' })
-                        } else if (v === 'NO HP') {
-                          setFormData({ ...formData, hpDetails: 'NO HP' })
-                        } else {
-                          // Other selected - if it was previously As per RC or NO HP, clear for typing
-                          if (!formData.hpDetails || formData.hpDetails.toLowerCase() === 'as per rc' || formData.hpDetails.toUpperCase() === 'NO HP') {
-                            setFormData({ ...formData, hpDetails: '' })
-                          }
-                        }
-                      }}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="As per RC">As per RC</option>
-                      <option value="NO HP">NO HP</option>
-                      <option value="Other">Other - Manual type</option>
-                    </select>
-
-                    {hpSelection === 'Other' && (
-                      <div className="mt-2">
-                        <input
-                          type="text"
-                          placeholder="Type HP / Bank details manually..."
-                          value={formData.hpDetails && formData.hpDetails.toLowerCase() !== 'as per rc' && formData.hpDetails.toUpperCase() !== 'NO HP' ? formData.hpDetails : ''}
-                          onChange={e => setFormData({ ...formData, hpDetails: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                          autoFocus
-                        />
-                      </div>
-                    )}
-                  </div>
                 </div>
               </div>
 
@@ -1145,16 +1355,29 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                   <Shield size={15} className="text-emerald-600" />
                   Premium & Financials
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Rate (Net Rate) *</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 6168"
-                      value={formData.rate}
-                      onChange={e => setFormData({ ...formData, rate: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Approved Rate / Quotation (₹) *</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 6168"
+                        value={formData.rate}
+                        onChange={e => setFormData({ ...formData, rate: e.target.value })}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Rs from Customer (₹) *</label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="e.g. 7000"
+                        value={formData.rsFromCustomer}
+                        onChange={e => setFormData({ ...formData, rsFromCustomer: e.target.value })}
+                        className={inputCls}
+                      />
+                    </div>
                   </div>
 
                   <div>
@@ -1162,7 +1385,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                     <select
                       value={formData.rateConfirmationSS}
                       onChange={e => setFormData({ ...formData, rateConfirmationSS: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     >
                       <option value="YES">YES</option>
                       <option value="NO">NO</option>
@@ -1171,22 +1394,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Payment Received (₹) *</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 7000"
-                      value={formData.rsFromCustomer}
-                      onChange={e => setFormData({ ...formData, rsFromCustomer: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <div>
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">Payment Mode</label>
                     <select
                       value={formData.paymentMode}
                       onChange={e => setFormData({ ...formData, paymentMode: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     >
                       {PAYMENT_MODE_OPTIONS.map(pm => (
                         <option key={pm.value} value={pm.value}>{pm.label}</option>
@@ -1197,7 +1409,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="number"
-                            placeholder="Deposit Amount (₹) *"
+                            placeholder="Deposit Amount (₹)"
                             value={formData.chequeDepositAmount || ''}
                             onChange={e => setFormData({ ...formData, chequeDepositAmount: e.target.value })}
                             className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
@@ -1209,10 +1421,10 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                             className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
                           />
                         </div>
-                        <p className={`text-[10px] font-bold ${getCategoryDocs('CHEQUE_PHOTO').length > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <p className="text-[10px] font-bold text-slate-600">
                           {getCategoryDocs('CHEQUE_PHOTO').length > 0
                             ? 'Cheque Photo uploaded'
-                            : 'Cheque Photo required — upload it in the Documents tab'}
+                            : 'Upload the cheque photo in the Documents tab (if applicable)'}
                         </p>
                       </div>
                     )}
@@ -1224,39 +1436,65 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           placeholder="Cashback jama hoy / bijo koi hisab hoy etc..."
                           value={formData.otherPaymentDescription || ''}
                           onChange={e => setFormData({ ...formData, otherPaymentDescription: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                          className={inputCls}
                         />
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Credit-type Payment Fields (Due Date + Amount, manager approval) */}
-                {isCreditMode && (
+                {/* Note / Received / Baki / Due Date (credit-type modes + Cheque to Torque) */}
+                {showAmountBox && (
                   <div className="bg-purple-50/80 border border-purple-200 rounded-2xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-black text-purple-900 uppercase tracking-wide">
                         <Calendar size={15} className="text-purple-600" />
-                        Credit Payment Details
+                        Received & Baki
                       </div>
-                      <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5 flex items-center gap-1">
-                        <AlertCircle size={11} /> Needs manager approval before the policy is issued
-                      </span>
+                      {isCreditMode && (
+                        <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5 flex items-center gap-1">
+                          <AlertCircle size={11} /> Needs manager approval before the policy is issued
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Note</label>
+                      <input
+                        type="text"
+                        placeholder="Add money from policy to money from customer"
+                        value={formData.paymentNote || ''}
+                        onChange={e => setFormData({ ...formData, paymentNote: e.target.value })}
+                        className={inputCls}
+                      />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-                      {renderDateField('Due Date *', 'creditDueDate')}
                       <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Credit Amount (₹) *</label>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Received (₹)</label>
                         <input
                           type="number"
                           min={0}
-                          placeholder="e.g. 48000"
-                          value={formData.creditAmount || ''}
-                          onChange={e => setFormData({ ...formData, creditAmount: e.target.value })}
-                          className={inputCls}
+                          placeholder="e.g. 30000"
+                          value={formData.receivedAmount || ''}
+                          onChange={e => setFormData({ ...formData, receivedAmount: e.target.value })}
+                          className={`${inputCls} ${receivedError ? 'border-rose-400 ring-1 ring-rose-300' : ''}`}
+                        />
+                        {receivedError && (
+                          <p className="mt-1 text-[10px] font-bold text-rose-600">Received can&apos;t be more than Rs from Customer</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Baki (₹)</label>
+                        <input
+                          type="text"
+                          readOnly
+                          value={bakiNow}
+                          className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-black text-slate-800 cursor-not-allowed"
                         />
                       </div>
-                      {formData.paymentMode === 'staff_salary' && (
+                      {renderDateField(bakiNow > 0 ? 'Due Date *' : 'Due Date', 'creditDueDate')}
+                    </div>
+                    {formData.paymentMode === 'staff_salary' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
                           <label className="text-[11px] font-bold text-slate-600 block mb-1">Employee</label>
                           <input
@@ -1266,59 +1504,59 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                             className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 cursor-not-allowed"
                           />
                         </div>
-                      )}
-                    </div>
-                    {formData.paymentMode === 'staff_salary' && (
-                      <p className="text-[11px] font-bold text-purple-800">
-                        Added as the employee&apos;s upaad after manager approval and deducted from salary in the due-date month.
-                      </p>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Upload Amount & Due Date Confirmation Screenshot */}
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                          Amount & Due Date Confirmation Screenshot *
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="file"
-                            id="amount_due_ss_file_input"
-                            accept="application/pdf,image/*"
-                            className="hidden"
-                            onChange={e => {
-                              const file = e.target.files?.[0]
-                              if (file) {
-                                handleUploadFile('AMOUNT_DUE_DATE_SS', file)
-                                setFormData({ ...formData, amountDueDateMsgSS: 'Yes (Uploaded)' })
-                                e.target.value = ''
-                              }
-                            }}
-                          />
-                          <label
-                            htmlFor="amount_due_ss_file_input"
-                            className="cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-purple-300 text-purple-900 px-3 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors flex-1 justify-center"
-                          >
-                            <Upload size={13} />
-                            {uploadingCategory === 'AMOUNT_DUE_DATE_SS' ? 'Uploading...' : 'Upload Confirmation Screenshot (PDF / Image)'}
-                          </label>
-                        </div>
-
-                        {getCategoryDocs('AMOUNT_DUE_DATE_SS').map((doc: any) => (
-                          <div key={doc.id || doc.filePath} className="flex items-center justify-between bg-white border border-purple-200 rounded-lg px-2.5 py-1.5 mt-2 text-xs">
-                            <a href={doc.filePath} target="_blank" rel="noreferrer" className="text-purple-700 font-bold hover:underline truncate max-w-[220px] flex items-center gap-1">
-                              <ExternalLink size={12} /> {doc.fileName || 'Confirmation_SS.jpg'}
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDoc(doc.id, 'AMOUNT_DUE_DATE_SS')}
-                              className="text-red-500 hover:text-red-700 font-bold text-xs ml-2 cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        ))}
+                        <p className="text-[11px] font-bold text-purple-800 self-end">
+                          Upaad ₹{bakiNow} is added for this employee after manager approval and deducted from salary in the due-date month.
+                        </p>
                       </div>
-                    </div>
+                    )}
+                    {isCreditMode && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {/* Upload Amount & Due Date Confirmation Screenshot */}
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                            Amount & Due Date Confirmation Screenshot
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="file"
+                              id="amount_due_ss_file_input"
+                              accept="application/pdf,image/*"
+                              className="hidden"
+                              onChange={e => {
+                                const file = e.target.files?.[0]
+                                if (file) {
+                                  handleUploadFile('AMOUNT_DUE_DATE_SS', file)
+                                  setFormData({ ...formData, amountDueDateMsgSS: 'Yes (Uploaded)' })
+                                  e.target.value = ''
+                                }
+                              }}
+                            />
+                            <label
+                              htmlFor="amount_due_ss_file_input"
+                              className="cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-purple-300 text-purple-900 px-3 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors flex-1 justify-center"
+                            >
+                              <Upload size={13} />
+                              {uploadingCategory === 'AMOUNT_DUE_DATE_SS' ? 'Uploading...' : 'Upload Confirmation Screenshot (PDF / Image)'}
+                            </label>
+                          </div>
+
+                          {getCategoryDocs('AMOUNT_DUE_DATE_SS').map((doc: any) => (
+                            <div key={doc.id || doc.filePath} className="flex items-center justify-between bg-white border border-purple-200 rounded-lg px-2.5 py-1.5 mt-2 text-xs">
+                              <a href={doc.filePath} target="_blank" rel="noreferrer" className="text-purple-700 font-bold hover:underline truncate max-w-[220px] flex items-center gap-1">
+                                <ExternalLink size={12} /> {doc.fileName || 'Confirmation_SS.jpg'}
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDoc(doc.id, 'AMOUNT_DUE_DATE_SS')}
+                                className="text-red-500 hover:text-red-700 font-bold text-xs ml-2 cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1361,17 +1599,6 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Description</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 0 dep + rsa + key replacement"
-                      value={formData.description}
-                      onChange={e => setFormData({ ...formData, description: e.target.value })}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <div>
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">Other Works</label>
                     <input
                       type="text"
@@ -1384,319 +1611,160 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                 </div>
               </div>
 
-              {/* Section 3: Confirmations & SS Checks */}
+              {/* Section 3: HP, Inspection & Description */}
               <div className="bg-slate-50/80 p-5 rounded-2xl border border-slate-100 space-y-4">
                 <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-blue-600" />
-                  Confirmations & Verification Flags
+                  <FileText size={15} className="text-blue-600" />
+                  HP, Inspection & Description
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">NCB Confirmation (With NCB?) *</label>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">HP (Hypothecation)</label>
                     <select
-                      value={formData.ncbConfirmation || (formData.ncb?.toLowerCase().includes('without') ? 'No' : 'Yes')}
+                      value={hpSelection}
                       onChange={e => {
-                        const val = e.target.value;
-                        setFormData({
-                          ...formData,
-                          ncbConfirmation: val,
-                          ncb: val === 'No' ? 'without ncb' : 'with ncb'
-                        });
+                        const v = e.target.value
+                        setHpSelection(v)
+                        if (v === 'As per RC') {
+                          setFormData({ ...formData, hpDetails: 'As per RC' })
+                        } else if (v === 'NO HP') {
+                          setFormData({ ...formData, hpDetails: 'NO HP' })
+                        } else {
+                          // Other selected - if it was previously As per RC or NO HP, clear for typing
+                          if (!formData.hpDetails || formData.hpDetails.toLowerCase() === 'as per rc' || formData.hpDetails.toUpperCase() === 'NO HP') {
+                            setFormData({ ...formData, hpDetails: '' })
+                          }
+                        }
                       }}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="Yes">Yes (With NCB)</option>
-                      <option value="No">No (Without NCB)</option>
+                      <option value="As per RC">As per RC</option>
+                      <option value="NO HP">NO HP</option>
+                      <option value="Other">Other - Manual type</option>
                     </select>
+
+                    {hpSelection === 'Other' && (
+                      <div className="mt-2">
+                        <input
+                          type="text"
+                          placeholder="Type HP / Bank details manually..."
+                          value={formData.hpDetails && formData.hpDetails.toLowerCase() !== 'as per rc' && formData.hpDetails.toUpperCase() !== 'NO HP' ? formData.hpDetails : ''}
+                          onChange={e => setFormData({ ...formData, hpDetails: e.target.value })}
+                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                          autoFocus
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  {(formData.ncbConfirmation?.toLowerCase() !== 'no' && formData.ncbConfirmation?.toLowerCase() !== 'without ncb' && formData.ncb?.toLowerCase() !== 'without ncb') && (
-                    <>
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Imp Date Msg SS</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Yes"
-                          value={formData.impDateMsgSS}
-                          onChange={e => setFormData({ ...formData, impDateMsgSS: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Vehicle Photo</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. YES / n.a."
-                          value={formData.vehiclePhoto}
-                          onChange={e => setFormData({ ...formData, vehiclePhoto: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Body Type Matched</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. YES / n.a."
-                          value={formData.bodyTypeMatched}
-                          onChange={e => setFormData({ ...formData, bodyTypeMatched: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Google Form Submitted</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. YES"
-                          value={formData.googleFormSubmitted}
-                          onChange={e => setFormData({ ...formData, googleFormSubmitted: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">No-Jack Cover SS</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. N.A. / YES"
-                          value={formData.noJackCoverConfirmationSS}
-                          onChange={e => setFormData({ ...formData, noJackCoverConfirmationSS: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">IDV Break up</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. IDV value details"
-                          value={formData.idvBreakup}
-                          onChange={e => setFormData({ ...formData, idvBreakup: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">New Name (Endorsement)</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Name if ownership transfer"
-                          value={formData.newName}
-                          onChange={e => setFormData({ ...formData, newName: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Inspection *</label>
-                        <select
-                          value={formData.inspectionStatus || 'Not Applicable'}
-                          onChange={e => setFormData({ ...formData, inspectionStatus: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        >
-                          <option value="Not Applicable">Not Applicable</option>
-                          <option value="Approved">Approved</option>
-                          <option value="Approved on Declaration">Approved on Declaration</option>
-                        </select>
-
-                        {/* Upload option for Approved & Approved on Declaration */}
-                        {(formData.inspectionStatus === 'Approved' || formData.inspectionStatus === 'Approved on Declaration') && (
-                          <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 mt-2.5">
-                            <div className="flex items-center justify-between mb-1.5">
-                              <label className="text-[11px] font-bold text-amber-900 flex items-center gap-1.5">
-                                <FileText size={13} className="text-amber-600" />
-                                Inspection Report (PDF or Image) *
-                              </label>
-                              {getCategoryDocs('INSPECTION_REPORT').length > 0 && (
-                                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                  <CheckCircle2 size={11} /> Uploaded ({getCategoryDocs('INSPECTION_REPORT').length})
-                                </span>
-                              )}
-                            </div>
-                            
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="file"
-                                id="inspection_report_file_input"
-                                accept="application/pdf,image/*"
-                                className="hidden"
-                                onChange={e => {
-                                  const file = e.target.files?.[0]
-                                  if (file) {
-                                    handleUploadFile('INSPECTION_REPORT', file)
-                                    e.target.value = ''
-                                  }
-                                }}
-                              />
-                              <label
-                                htmlFor="inspection_report_file_input"
-                                className="cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-amber-300 text-amber-900 px-3 py-1.5 rounded-lg text-xs font-bold shadow-2xs transition-colors"
-                              >
-                                <Upload size={13} />
-                                {uploadingCategory === 'INSPECTION_REPORT' ? 'Uploading...' : 'Upload Inspection Report (PDF / Image)'}
-                              </label>
-                            </div>
-
-                            {getCategoryDocs('INSPECTION_REPORT').map((doc: any) => (
-                              <div key={doc.id || doc.filePath} className="flex items-center justify-between bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2 text-xs">
-                                <a href={doc.filePath} target="_blank" rel="noreferrer" className="text-blue-600 font-bold hover:underline truncate max-w-[280px] flex items-center gap-1">
-                                  <ExternalLink size={12} /> {doc.fileName || 'Inspection_Report.pdf'}
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteDoc(doc.id, 'INSPECTION_REPORT')}
-                                  className="text-red-500 hover:text-red-700 font-bold text-xs ml-2 cursor-pointer"
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                            ))}
-                          </div>
+                  {showNcbInspection && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Inspection *</label>
+                      <select
+                        value={formData.inspectionStatus || INSPECTION_NA}
+                        onChange={e => setFormData({ ...formData, inspectionStatus: e.target.value })}
+                        className={inputCls}
+                      >
+                        {!(INSPECTION_OPTIONS as readonly string[]).includes(formData.inspectionStatus || INSPECTION_NA) && (
+                          <option value={formData.inspectionStatus}>{formData.inspectionStatus} (old)</option>
                         )}
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">Mparivahan RC Status (Juni policy na hoy to)</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Verified on Mparivahan"
-                          value={formData.mparivahanRcStatus}
-                          onChange={e => setFormData({ ...formData, mparivahanRcStatus: e.target.value })}
-                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-                    </>
+                        {INSPECTION_OPTIONS.map((io) => (
+                          <option key={io} value={io}>{io}</option>
+                        ))}
+                      </select>
+                      {inspectionActive && (
+                        <p className={`mt-1.5 text-[10px] font-bold flex items-center gap-1 ${getCategoryDocs('INSPECTION_REPORT').length > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          <FileText size={11} />
+                          {getCategoryDocs('INSPECTION_REPORT').length > 0
+                            ? `Inspection Report uploaded (${getCategoryDocs('INSPECTION_REPORT').length})`
+                            : 'Upload Inspection Report in the Documents tab'}
+                        </p>
+                      )}
+                    </div>
                   )}
+
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Description</label>
+                    <textarea
+                      rows={3}
+                      placeholder="e.g. 0 dep + rsa + key replacement"
+                      value={formData.description || ''}
+                      onChange={e => setFormData({ ...formData, description: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
                 </div>
+              </div>
+
+              {/* Single end-of-form action */}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleContinue}
+                  disabled={saving}
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-black shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <span>{saving ? 'Saving...' : 'Continue'}</span>
+                  <ArrowRight size={16} />
+                </button>
               </div>
 
             </div>
           ) : activeTab === 'documents' ? (
-            /* TAB 2: 7 DOCUMENT CATEGORIES UPLOADER */
+            /* TAB 2: DOCUMENT UPLOADER + TWO PDFs */
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-sm font-black text-slate-900">Upload 7 Required Documents</h4>
+                  <h4 className="text-sm font-black text-slate-900">Upload Documents</h4>
                   <p className="text-xs text-slate-500 font-medium">
-                    Upload images (PNG, JPG) or PDFs for each category. Click "Convert to Single PDF" when done.
+                    Only documents marked Required must be uploaded. Click &quot;Create PDFs&quot; when done to get the Company PDF and the Full PDF.
                   </p>
                 </div>
                 <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-xl text-xs font-black border border-blue-200">
-                  {uploadedCount} of {REQUIRED_DOCUMENTS.length} Uploaded
+                  Required: {requiredUploaded} / {requiredSlots.length} uploaded
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {REQUIRED_DOCUMENTS.filter(d => d.key !== 'CHEQUE_PHOTO' || isChequeMode || getCategoryDocs('CHEQUE_PHOTO').length > 0).map((reqDoc) => {
-                  const attachedFiles = getCategoryDocs(reqDoc.key)
-                  const isUploading = uploadingCategory === reqDoc.key
-
-                  return (
-                    <div
-                      key={reqDoc.key}
-                      className={`p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 ${
-                        attachedFiles.length > 0
-                          ? 'bg-emerald-50/40 border-emerald-200 shadow-sm'
-                          : 'bg-slate-50/70 border-slate-200/80 hover:border-slate-300'
-                      }`}
+              {submission?.compiledPdfUrl && (
+                <div className="flex flex-wrap items-center gap-2 bg-emerald-50/60 border border-emerald-200 rounded-2xl p-3">
+                  <span className="text-xs font-black text-emerald-800 flex items-center gap-1 mr-auto">
+                    <CheckCircle2 size={14} /> PDFs ready
+                  </span>
+                  {submission.companyPdfUrl ? (
+                    <a
+                      href={submission.companyPdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h5 className="text-xs font-black text-slate-900 truncate">
-                            {reqDoc.label}
-                            {reqDoc.key === 'CHEQUE_PHOTO' && isChequeMode && <span className="text-rose-600"> *</span>}
-                          </h5>
-                          {attachedFiles.length > 0 ? (
-                            <span className="px-2 py-0.5 bg-emerald-500 text-white rounded text-[10px] font-black flex items-center gap-1">
-                              <Check size={11} /> {attachedFiles.length} Attached
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 bg-slate-200 text-slate-600 rounded text-[10px] font-bold">
-                              Empty
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-                          {reqDoc.desc}
-                        </p>
-                      </div>
+                      <Download size={13} /> Company PDF
+                    </a>
+                  ) : (
+                    <span className="text-[11px] font-bold text-slate-500">No Company PDF (no company documents uploaded)</span>
+                  )}
+                  <a
+                    href={submission.compiledPdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Download size={13} /> Full PDF (internal)
+                  </a>
+                </div>
+              )}
 
-                      {attachedFiles.length > 0 && (
-                        <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                          {attachedFiles.map((attached: any) => (
-                            <div key={attached.id} className="bg-white p-2 rounded-xl border border-emerald-100 flex items-center justify-between gap-2">
-                              <div className="min-w-0 flex items-center gap-1.5">
-                                <FileText size={14} className="text-emerald-600 shrink-0" />
-                                <div className="min-w-0">
-                                  <p className="text-[11px] font-bold text-slate-800 truncate" title={attached.fileName}>
-                                    {attached.fileName}
-                                  </p>
-                                  <span className="text-[9px] text-slate-400 block leading-tight">
-                                    {(attached.fileSize / 1024).toFixed(0)} KB • {new Date(attached.uploadedAt).toLocaleTimeString()}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1 shrink-0">
-                                <a
-                                  href={attached.filePath}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="p-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors cursor-pointer"
-                                  title="Preview document"
-                                >
-                                  <Eye size={12} />
-                                </a>
-                                <button
-                                  onClick={() => handleDeleteDoc(attached.id, reqDoc.key)}
-                                  className="p-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-md transition-colors cursor-pointer"
-                                  title="Delete document"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {attachedFiles.length < 15 && (
-                        <div>
-                          <input
-                            type="file"
-                            accept="image/*,application/pdf"
-                            ref={el => { fileInputRefs.current[reqDoc.key] = el }}
-                            className="hidden"
-                            onChange={e => {
-                              const file = e.target.files?.[0]
-                              if (file) handleUploadFile(reqDoc.key, file)
-                            }}
-                          />
-                          <button
-                            onClick={() => fileInputRefs.current[reqDoc.key]?.click()}
-                            disabled={isUploading}
-                            className="w-full py-2.5 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 border-dashed rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-50"
-                          >
-                            {isUploading ? (
-                              <>
-                                <RefreshCw size={14} className="animate-spin text-blue-600" />
-                                <span>Uploading file...</span>
-                              </>
-                            ) : (
-                              <>
-                                <UploadCloud size={15} className="text-blue-600" />
-                                <span>{attachedFiles.length > 0 ? 'Upload Additional File' : 'Upload Screenshot / File'}</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {docSlots.map((slot) => renderDocCard(slot.key, slot.label, slot.required, slot.key === 'INSPECTION_REPORT' && inspectionActive, true))}
               </div>
+
+              {olderCategories.length > 0 && (
+                <div className="space-y-2">
+                  <h5 className="text-xs font-black text-slate-600 uppercase tracking-wider">Older uploads</h5>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {olderCategories.map((cat) => renderDocCard(cat, docCategoryLabel(cat), false, false, false))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             /* TAB 3: WHATSAPP FORMATTED PREVIEW */
@@ -1731,13 +1799,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
           <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
             <span>Status: <strong className="text-slate-900">{status}</strong></span>
             {uploadedCount > 0 && <span>• {uploadedCount} Docs Attached</span>}
-            {submission?.compiledPdfUrl && <span className="text-emerald-600">• Merged Documents PDF Ready</span>}
+            {submission?.compiledPdfUrl && <span className="text-emerald-600">• PDFs Ready</span>}
           </div>
 
+          {activeTab !== 'form' && (
           <div className="flex flex-wrap items-center gap-2">
             {/* 1. Save Form Draft */}
             <button
-              onClick={handleSaveDraft}
+              onClick={() => handleSaveDraft()}
               disabled={saving}
               className="px-4 py-2.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
             >
@@ -1748,11 +1817,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
             <button
               onClick={handleCompilePdf}
               disabled={compiling || uploadedCount === 0}
-              title={uploadedCount === 0 ? 'Upload documents first' : 'Merge all uploaded document files into one PDF'}
+              title={uploadedCount === 0 ? 'Upload documents first' : 'Create the Company PDF and the Full PDF (internal)'}
               className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Sparkles size={14} className={compiling ? 'animate-spin' : ''} />
-              <span>{compiling ? 'Merging Documents...' : 'Merge Documents into PDF'}</span>
+              <span>{compiling ? 'Creating PDFs...' : 'Create PDFs'}</span>
             </button>
 
             {/* 3. Send to Manager */}
@@ -1769,6 +1838,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
               <span>{status === 'Pending_Review' ? 'Submitted to Manager' : 'Send to Manager'}</span>
             </button>
           </div>
+          )}
         </div>
 
       </div>

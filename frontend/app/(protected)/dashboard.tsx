@@ -27,6 +27,7 @@ import HomePunchCard from '../../src/components/hr/HomePunchCard';
 import HomeBanners from '../../src/components/home/HomeBanners';
 import WorkspaceSection from '../../src/components/home/WorkspaceSection';
 import ScoreboardSection from '../../src/components/home/ScoreboardSection';
+import HisabSummaryCard from '../../src/components/home/HisabSummaryCard';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -365,6 +366,9 @@ export default function DashboardScreen() {
           <Text style={styles.hrSectionTitle} accessibilityRole="header">{'HR & Attendance'}</Text>
         </View>
         <HomePunchCard key={`punch-${punchKey}`} />
+
+        {/* 5. TODAY'S HISAB (Manager / Admin only) */}
+        {(isAdmin || isManager) && <HisabSummaryCard refreshKey={homeRefreshKey} />}
 
         <View style={{ height: 96 }} />
       </ScrollView>

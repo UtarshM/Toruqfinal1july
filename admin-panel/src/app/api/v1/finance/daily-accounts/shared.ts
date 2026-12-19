@@ -1,0 +1,98 @@
+// Shared helpers for the Hisab (daily accounts) API routes.
+// Colocated non-route module: route.ts files may only export HTTP handlers.
+import prisma from '@/lib/prisma'
+
+let tableEnsured = false
+
+/**
+ * Creates the raw `daily_accounts` table if missing and upgrades older installs
+ * (gadi-payment ledger) to the Hisab shape. Every statement is idempotent.
+ *
+ * Old rows: no entry_type -> treated as INCOME (they were payments received),
+ * entry_date backfilled from created_at in IST, payment_mode 'Check' -> Other bucket.
+ */
+export async function ensureDailyAccountsTable() {
+  if (tableEnsured) return
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "daily_accounts" (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "gadi_number" TEXT DEFAULT '',
+      "note" TEXT DEFAULT '',
+      "description" TEXT DEFAULT '',
+      "amount" NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      "payment_mode" TEXT NOT NULL,
+      "created_by" TEXT NOT NULL,
+      "created_by_name" TEXT DEFAULT '',
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `)
+  const stmts = [
+    `ALTER TABLE "daily_accounts" ALTER COLUMN "gadi_number" DROP NOT NULL`,
+    `ALTER TABLE "daily_accounts" ALTER COLUMN "gadi_number" SET DEFAULT ''`,
+    `ALTER TABLE "daily_accounts" ADD COLUMN IF NOT EXISTS "entry_type" TEXT NOT NULL DEFAULT 'INCOME'`,
+    `ALTER TABLE "daily_accounts" ADD COLUMN IF NOT EXISTS "entry_date" DATE`,
+    `ALTER TABLE "daily_accounts" ADD COLUMN IF NOT EXISTS "staff_name" TEXT DEFAULT ''`,
+    `ALTER TABLE "daily_accounts" ADD COLUMN IF NOT EXISTS "staff_user_id" TEXT`,
+    `UPDATE "daily_accounts"
+       SET "entry_date" = ((("created_at" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'))::date
+     WHERE "entry_date" IS NULL`,
+    `ALTER TABLE "daily_accounts" ALTER COLUMN "entry_date" SET DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date)`,
+    `CREATE INDEX IF NOT EXISTS "daily_accounts_created_at_idx" ON "daily_accounts"("created_at" DESC)`,
+    `CREATE INDEX IF NOT EXISTS "daily_accounts_entry_date_idx" ON "daily_accounts"("entry_date")`,
+  ]
+  for (const sql of stmts) {
+    await prisma.$executeRawUnsafe(sql).catch((e) => {
+      console.warn('[DailyAccounts] schema upgrade step failed:', e?.message)
+    })
+  }
+  tableEnsured = true
+}
+
+export function canViewOrEditDailyAccounts(context: { role: string; email?: string | null }) {
+  const roleUpper = (context.role || '').toUpperCase()
+  const isSuperAdmin =
+    roleUpper === 'SUPER ADMIN' ||
+    roleUpper === 'SUPER_ADMIN' ||
+    roleUpper.includes('SUPER') ||
+    (context.email || '').toLowerCase() === 'torqueautoadvisor@gmail.com'
+  const isAdmin = roleUpper === 'ADMIN' || roleUpper.includes('ADMIN')
+  const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
+  const isAccountant =
+    roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE')
+  return isSuperAdmin || isAdmin || isManager || isAccountant
+}
+
+/** Today's date in IST as YYYY-MM-DD. */
+export function todayIST(): string {
+  return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+/** Returns the date string if it is a real YYYY-MM-DD calendar date, else null. */
+export function parseDateParam(v: unknown): string | null {
+  const s = String(v ?? '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const d = new Date(`${s}T00:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) return null
+  return s
+}
+
+/** Normalises a payment mode to Cash / Online / Other (legacy 'Check' -> Other). */
+export function normalizeMode(v: unknown): 'Cash' | 'Online' | 'Other' | null {
+  const s = String(v ?? '').trim().toLowerCase()
+  if (s === 'cash') return 'Cash'
+  if (s === 'online') return 'Online'
+  if (s === 'other' || s === 'check' || s === 'cheque') return 'Other'
+  return null
+}
+
+export function normalizeType(v: unknown): 'INCOME' | 'EXPENSE' | null {
+  const s = String(v ?? '').trim().toUpperCase()
+  if (s === 'INCOME') return 'INCOME'
+  if (s === 'EXPENSE') return 'EXPENSE'
+  return null
+}
+
+/** SQL expressions shared by list + summary. */
+export const MODE_BUCKET_SQL = `CASE WHEN LOWER(payment_mode) = 'cash' THEN 'cash' WHEN LOWER(payment_mode) = 'online' THEN 'online' ELSE 'other' END`
+export const KIND_SQL = `CASE WHEN UPPER(COALESCE(entry_type, 'INCOME')) = 'EXPENSE' THEN 'expense' ELSE 'income' END`
