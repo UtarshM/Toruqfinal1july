@@ -720,7 +720,7 @@ export default function AttendoAttendancePanel() {
                   <th className="py-2.5 px-3 min-w-[120px] border-r border-slate-200">Roles</th>
                   {datesMeta.map((d) => (
                     <th key={d.date} className="py-2.5 px-2 text-center min-w-[90px] whitespace-nowrap">
-                      <div className="font-bold text-slate-700">{d.date.slice(5)}</div>
+                      <div className="font-bold text-slate-700">{`${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`}</div>
                       <div className="text-[10px] font-normal text-slate-400">{d.day.slice(0, 3)}</div>
                     </th>
                   ))}

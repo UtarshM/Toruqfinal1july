@@ -30,7 +30,7 @@ const addDays = (s: string, n: number) => {
   return ymd(d);
 };
 const weekday = (s: string) => parseYmd(s).toLocaleDateString('en-IN', { weekday: 'short' });
-const dayMonth = (s: string) => parseYmd(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const dayMonth = (s: string) => { const d = parseYmd(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const shortName = (name?: string) => {
   const n = String(name || '').trim();
   if (!n) return '—';

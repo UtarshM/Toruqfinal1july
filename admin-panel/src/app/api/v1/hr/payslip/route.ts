@@ -70,6 +70,7 @@ export async function GET(req: NextRequest) {
         fullDays: snap.fullDays ?? null,
         halfDays: snap.halfDays ?? null,
         absentDays: snap.absentDays ?? null,
+        notJoinedDays: snap.notJoinedDays ? snap.notJoinedDays : null,
         leaves: snap.leaves ?? null,
         unpaidLeaves: snap.unpaidLeaves ?? null,
         weekOffs: snap.weekOffs ?? null,

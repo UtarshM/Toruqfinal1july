@@ -438,7 +438,7 @@ function RosterGrid({ shiftsVersion }: { shiftsVersion: number }) {
             <div className="flex items-center gap-1">
               <button className={btnGhost} onClick={() => shiftWeek(-1)} aria-label="Previous week">‹ Prev</button>
               <span className="text-[11px] font-bold text-gray-600 px-2 whitespace-nowrap">
-                {data?.dates?.[0] || from} → {data?.dates?.[data.dates.length - 1] || addDays(from, 6)}
+                {String(data?.dates?.[0] || from).split('-').reverse().join('/')} → {String(data?.dates?.[data.dates.length - 1] || addDays(from, 6)).split('-').reverse().join('/')}
               </span>
               <button className={btnGhost} onClick={() => shiftWeek(1)} aria-label="Next week">Next ›</button>
             </div>
