@@ -73,6 +73,36 @@ export async function POST(req: NextRequest) {
     }
     if (!reason) return NextResponse.json({ error: 'Please enter a reason.' }, { status: 400 })
 
+    // Admin / HR can log an advance or loan directly against an employee (already approved),
+    // the way Attendo's "Log Advances" works. Anyone else can only request for themselves.
+    const targetId = body.userId ? String(body.userId) : ''
+    if (targetId && targetId !== context.userId) {
+      if (!roleOf(context).hrAdmin) return NextResponse.json({ error: 'Only Super Admin / HR can add an advance for someone else' }, { status: 403 })
+      const emp = await prisma.user.findUnique({ where: { id: targetId }, select: { fullName: true, email: true } })
+      if (!emp) return NextResponse.json({ error: 'Employee not found' }, { status: 404 })
+      const m = kind === 'loan' ? months : Math.min(3, Math.max(1, Number(body.months) || 1))
+      const startMonth = isValidYm(String(body.startMonth || '')) ? String(body.startMonth) : new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7)
+      const emi = Number(body.emiAmount) > 0 ? Math.round(Number(body.emiAmount)) : Math.round(amount / m)
+      const empName = emp.fullName || emp.email
+      const rows: any[] = await prisma.$queryRawUnsafe(
+        `INSERT INTO hr_advances (user_id, user_name, kind, amount, reason, months, status, emi_amount, start_month, approved_by, approved_at, remarks)
+         VALUES ($1, $2, $3, $4, $5, $6, 'approved', $7, $8, $9, NOW(), $10) RETURNING *, id::text AS id`,
+        targetId, empName, kind, amount, reason, m, emi, startMonth, context.userId, 'Added by HR'
+      )
+      await Promise.race([
+        notify({
+          userId: targetId,
+          title: kind === 'loan' ? '💰 Loan added' : '💸 Salary advance (Upaad) added',
+          body: `₹${amount} added by HR. ₹${emi}/month will be deducted from salary starting ${startMonth.split('-').reverse().join('/')}.`,
+          type: 'info',
+          entityType: 'hr_advance',
+          entityId: rows[0]?.id,
+        }).catch(() => {}),
+        new Promise((r) => setTimeout(r, 1200)),
+      ])
+      return NextResponse.json({ success: true, item: shape(rows[0]) })
+    }
+
     const pending: any[] = await prisma.$queryRawUnsafe(
       `SELECT 1 FROM hr_advances WHERE user_id = $1 AND status = 'pending' LIMIT 1`,
       context.userId
@@ -179,7 +209,7 @@ export async function PATCH(req: NextRequest) {
         title: action === 'approve' ? '✅ Advance approved' : '❌ Advance rejected',
         body:
           action === 'approve'
-            ? `Your ${cur.kind} of ₹${item.amount} is approved. ₹${item.emiAmount}/month will be deducted from salary starting ${item.startMonth}.`
+            ? `Your ${cur.kind} of ₹${item.amount} is approved. ₹${item.emiAmount}/month will be deducted from salary starting ${String(item.startMonth || '').split('-').reverse().join('/')}.`
             : `Your ${cur.kind} request was rejected.${remarks ? ` Note: ${remarks}` : ''}`,
         type: action === 'approve' ? 'success' : 'error',
         entityType: 'hr_advance',

@@ -42,6 +42,9 @@ export default function AdvancesTab() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [approving, setApproving] = useState<{ item: Advance; amount: string; months: string; startMonth: string } | null>(null)
   const [rejecting, setRejecting] = useState<{ item: Advance; remarks: string } | null>(null)
+  const [adding, setAdding] = useState<{ userId: string; kind: 'advance' | 'loan'; amount: string; months: string; startMonth: string; reason: string } | null>(null)
+  const [employees, setEmployees] = useState<{ userId: string; fullName: string }[]>([])
+  const [saving, setSaving] = useState(false)
 
   const load = useCallback(() => {
     return fetchApi('/api/v1/hr/advances?all=1')
@@ -59,6 +62,37 @@ export default function AdvancesTab() {
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    if (!adding || employees.length) return
+    fetchApi('/api/v1/hr/salary-structure')
+      .then((res) => setEmployees((res?.items || []).map((i: any) => ({ userId: i.userId, fullName: i.fullName }))))
+      .catch(() => {})
+  }, [adding, employees.length])
+
+  const addMax = adding?.kind === 'loan' ? 24 : 3
+  const addAmount = Number(adding?.amount || 0)
+  const addMonths = Number(adding?.months || 0)
+  const addValid = !!adding && !!adding.userId && addAmount > 0 && Number.isInteger(addMonths) && addMonths >= 1 && addMonths <= addMax && /^\d{4}-\d{2}$/.test(adding.startMonth) && !!adding.reason.trim()
+
+  const submitAdd = async () => {
+    if (!adding || !addValid) return
+    setSaving(true)
+    setError('')
+    try {
+      await fetchApi('/api/v1/hr/advances', {
+        method: 'POST',
+        body: JSON.stringify({ userId: adding.userId, kind: adding.kind, amount: addAmount, months: addMonths, startMonth: adding.startMonth, reason: adding.reason.trim() }),
+      })
+      setAdding(null)
+      setFilter('approved')
+      await load()
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const filtered = useMemo(() => (filter === 'all' ? items : items.filter((i) => i.status === filter)), [items, filter])
   const pendingCount = items.filter((i) => i.status === 'pending').length
@@ -133,7 +167,15 @@ export default function AdvancesTab() {
               { value: 'all', label: 'All' },
             ]}
           />
-          <span className="text-xs font-bold text-gray-500">{filtered.length} record{filtered.length === 1 ? '' : 's'}</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-bold text-gray-500">{filtered.length} record{filtered.length === 1 ? '' : 's'}</span>
+            <button
+              className={btnPrimary}
+              onClick={() => setAdding({ userId: '', kind: 'advance', amount: '', months: '1', startMonth: nextMonth(), reason: '' })}
+            >
+              + Add Upaad / Loan
+            </button>
+          </div>
         </PanelHeader>
         <ErrorBanner message={error} onClose={() => setError('')} />
         <div className="overflow-x-auto">
@@ -176,7 +218,7 @@ export default function AdvancesTab() {
                         {a.status === 'approved' || a.status === 'closed' ? (
                           <div className="space-y-1">
                             <div className="text-[11px] text-gray-500 font-medium">
-                              {a.months ? `${a.months} × ${fmtMoney(a.emiAmount)}` : ''}{a.startMonth ? ` from ${a.startMonth}` : ''}
+                              {a.months ? `${a.months} × ${fmtMoney(a.emiAmount)}` : ''}{a.startMonth ? ` from ${a.startMonth.split('-').reverse().join('/')}` : ''}
                             </div>
                             <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
                               <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
@@ -241,6 +283,52 @@ export default function AdvancesTab() {
             <button className={btnGhost} onClick={() => setApproving(null)}>Cancel</button>
             <button className={btnPrimary} disabled={!apValid || busyId === approving.item.id} onClick={submitApprove}>
               {busyId === approving.item.id ? 'Approving...' : 'Approve'}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {adding && (
+        <Modal title="Add Upaad (advance) / Loan" onClose={() => setAdding(null)}>
+          <p className="text-xs text-gray-500">Added by HR is approved straight away. The monthly amount is cut from salary from the start month.</p>
+          <Field label="Employee">
+            <select value={adding.userId} onChange={(e) => setAdding({ ...adding, userId: e.target.value })} className={`${inputCls} w-full`}>
+              <option value="">{employees.length ? 'Select employee' : 'Loading...'}</option>
+              {employees.map((e) => (
+                <option key={e.userId} value={e.userId}>{e.fullName}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Type">
+            <select
+              value={adding.kind}
+              onChange={(e) => setAdding({ ...adding, kind: e.target.value as 'advance' | 'loan', months: e.target.value === 'loan' ? '6' : '1' })}
+              className={`${inputCls} w-full`}
+            >
+              <option value="advance">Upaad (salary advance)</option>
+              <option value="loan">Loan</option>
+            </select>
+          </Field>
+          <Field label="Amount (₹)">
+            <input type="number" min={1} inputMode="numeric" value={adding.amount} onChange={(e) => setAdding({ ...adding, amount: e.target.value })} className={`${inputCls} w-full`} />
+          </Field>
+          <Field label={`Months (1–${addMax})`}>
+            <input type="number" min={1} max={addMax} step={1} inputMode="numeric" value={adding.months} onChange={(e) => setAdding({ ...adding, months: e.target.value })} className={`${inputCls} w-full`} />
+          </Field>
+          <Field label="Deduct from month">
+            <input type="month" value={adding.startMonth} onChange={(e) => setAdding({ ...adding, startMonth: e.target.value })} className={`${inputCls} w-full`} />
+          </Field>
+          <Field label="Reason">
+            <input type="text" value={adding.reason} onChange={(e) => setAdding({ ...adding, reason: e.target.value })} placeholder="e.g. Medical, family function" className={`${inputCls} w-full`} />
+          </Field>
+          <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl text-xs font-bold text-blue-700">
+            {addValid ? `${fmtMoney(Math.round(addAmount / addMonths))} / month for ${addMonths} month${addMonths > 1 ? 's' : ''}` : 'Fill in employee, amount, months and reason'}
+          </div>
+          {error && <p className="text-xs font-bold text-rose-600">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button className={btnGhost} onClick={() => setAdding(null)}>Cancel</button>
+            <button className={btnPrimary} disabled={!addValid || saving} onClick={submitAdd}>
+              {saving ? 'Saving...' : 'Add'}
             </button>
           </div>
         </Modal>

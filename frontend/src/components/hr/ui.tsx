@@ -34,13 +34,13 @@ export const isYmd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new 
 
 export const isHm = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
-/** Format an ISO / YYYY-MM-DD date as "12 Dec 2026" without timezone drift. */
+/** Format an ISO / YYYY-MM-DD date as DD/MM/YYYY without timezone drift. */
 export const fmtDate = (v?: string | null) => {
   if (!v) return '—';
   const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(v);
   if (isNaN(d.getTime())) return String(v);
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
 
 const STATUS: Record<string, { color: string; label: string }> = {

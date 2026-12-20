@@ -121,14 +121,13 @@ export default function DatePickerSelector({
 
   const getDisplayText = () => {
     if (!value) return placeholder;
-    if (format === 'DD/MM/YYYY') {
-      const parsed = parseDateValue(value);
-      if (parsed) {
-        const dd = String(parsed.getDate()).padStart(2, '0');
-        const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-        const yyyy = parsed.getFullYear();
-        return `${dd}/${mm}/${yyyy}`;
-      }
+    // Always show DD/MM/YYYY, whatever format the screen stores the value in
+    const parsed = parseDateValue(value);
+    if (parsed) {
+      const dd = String(parsed.getDate()).padStart(2, '0');
+      const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+      const yyyy = parsed.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
     }
     return value;
   };

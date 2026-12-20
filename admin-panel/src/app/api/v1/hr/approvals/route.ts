@@ -7,6 +7,8 @@ import { ensureHrFeatureTables, roleOf } from '@/lib/hr-features'
 import { ensureHrSwipesTable } from '@/lib/hr-swipes'
 import { lockedMessage } from '@/lib/hr-payroll'
 
+const dmy = (v: unknown) => { const t = v instanceof Date ? v.toISOString() : String(v ?? ''); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10).split('-').reverse().join('/') : t }
+
 export const dynamic = 'force-dynamic'
 
 /**
@@ -71,7 +73,7 @@ export async function GET(req: NextRequest) {
         userId: l.userId,
         userName: l.user?.fullName || 'Employee',
         title: `${l.type} leave · ${l.days} day(s)`,
-        details: `${l.startDate.toISOString().slice(0, 10)} → ${l.endDate.toISOString().slice(0, 10)}${l.reason ? ` · ${l.reason}` : ''}`,
+        details: `${dmy(l.startDate.toISOString())} → ${dmy(l.endDate.toISOString())}${l.reason ? ` · ${l.reason}` : ''}`,
         status: l.status,
         level: lvl(l.status),
         createdAt: l.createdAt,
@@ -82,7 +84,7 @@ export async function GET(req: NextRequest) {
         userId: o.user_id,
         userName: o.user_name,
         title: o.kind === 'outdoor_lunch' ? 'Outdoor lunch' : 'Out door duty',
-        details: `${o.request_date} ${o.from_time}–${o.to_time} · ${o.place}${o.purpose ? ` · ${o.purpose}` : ''}`,
+        details: `${dmy(o.request_date)} ${o.from_time}–${o.to_time} · ${o.place}${o.purpose ? ` · ${o.purpose}` : ''}`,
         status: o.status,
         level: lvl(o.status),
         createdAt: o.created_at,
@@ -107,7 +109,7 @@ export async function GET(req: NextRequest) {
         userId: c.user_id,
         userName: c.user_name,
         title: `Missed ${String(c.swipe_type).replace('_', ' ')}`,
-        details: `${c.request_date} at ${c.swipe_time} · ${c.reason}`,
+        details: `${dmy(c.request_date)} at ${c.swipe_time} · ${c.reason}`,
         status: c.status,
         level: lvl(c.status),
         createdAt: c.created_at,

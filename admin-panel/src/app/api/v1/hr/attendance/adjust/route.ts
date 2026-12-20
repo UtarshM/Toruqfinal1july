@@ -71,9 +71,17 @@ export async function POST(req: NextRequest) {
       results.push(record)
     }
 
+    if (results.length === 0) {
+      return NextResponse.json(
+        { error: 'Nothing saved. Use a valid date and one of: FD, HD, A, WO, L1, H.' },
+        { status: 400 }
+      )
+    }
+
     return NextResponse.json({
       success: true,
       updatedCount: results.length,
+      skipped: adjustments.length - results.length,
     })
   } catch (err: any) {
     console.error('Bulk attendance adjustment error:', err)

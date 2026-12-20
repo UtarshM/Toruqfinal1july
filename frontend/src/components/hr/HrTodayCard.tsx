@@ -127,7 +127,7 @@ export default function HrTodayCard({ onOpenApprovals }: { onOpenApprovals?: () 
               setOpen(true);
             }}
             style={({ pressed }) => [
-              { width: '31.5%', backgroundColor: t.color + '12', borderRadius: 14, padding: 10, gap: 4 },
+              { flexBasis: '30%', flexGrow: 1, minWidth: 90, backgroundColor: t.color + '12', borderRadius: 14, padding: 10, gap: 4 },
               pressed && { opacity: 0.7 },
             ]}
             accessibilityRole="button"

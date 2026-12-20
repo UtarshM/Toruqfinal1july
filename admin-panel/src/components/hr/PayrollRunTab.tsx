@@ -27,7 +27,8 @@ type PayrollRow = {
   unpaidLeaves: number
   holidays: number
   workedHours: number
-  overtimeHours: number
+  overtimeHours: string | number
+  notJoinedDays?: number
   missingPunchOutDays: number
   attendanceDeduction: number
   advanceDeduction: number
@@ -77,6 +78,7 @@ const ATT_LABELS: [string, string][] = [
   ['fullDays', 'Full days'],
   ['halfDays', 'Half days'],
   ['absentDays', 'Absent'],
+  ['notJoinedDays', 'Before joining'],
   ['leaves', 'Paid leave'],
   ['unpaidLeaves', 'Unpaid leave'],
   ['weekOffs', 'Week offs'],
@@ -371,8 +373,9 @@ export default function PayrollRunTab() {
                         <td className="px-6 py-3 text-right text-xs text-gray-600">
                           <span className="text-rose-600 font-semibold">{n(r.absentDays)}</span> / {n(r.leaves)}
                           {n(r.unpaidLeaves) > 0 && <span className="text-rose-500"> (+{r.unpaidLeaves} LWP)</span>}
+                          {n(r.notJoinedDays) > 0 && <div className="text-[10px] text-gray-400">{r.notJoinedDays} day(s) before joining</div>}
                         </td>
-                        <td className="px-6 py-3 text-right text-xs text-gray-600">{n(r.overtimeHours)}</td>
+                        <td className="px-6 py-3 text-right text-xs text-gray-600">{typeof r.overtimeHours === 'string' ? r.overtimeHours : `${n(r.overtimeHours)}h`}</td>
                         <td className="px-6 py-3 text-right text-xs font-semibold text-gray-700">{fmtMoney(r.baseSalary)}</td>
                         <td className="px-6 py-3 text-right">
                           <button

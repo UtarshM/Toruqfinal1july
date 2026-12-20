@@ -18,6 +18,17 @@ import {
 let ensured = false
 export async function ensurePayrollTables() {
   if (ensured) return
+  // The shift table used to be created only by the attendance-settings screen; create it here too
+  // so the Shifts screen works on a fresh database.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS hr_shift_templates (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
+      start_time TEXT NOT NULL DEFAULT '09:30', end_time TEXT NOT NULL DEFAULT '18:00',
+      is_open_shift BOOLEAN NOT NULL DEFAULT FALSE, grace_minutes INT NOT NULL DEFAULT 15,
+      is_default BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS hr_employee_shifts (
+      user_id UUID PRIMARY KEY, shift_id UUID NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
   await prisma.$executeRawUnsafe(`ALTER TABLE IF EXISTS hr_shift_templates ADD COLUMN IF NOT EXISTS break_minutes INT NOT NULL DEFAULT 0`).catch(() => {})
   await prisma.$executeRawUnsafe(`ALTER TABLE IF EXISTS hr_shift_templates ADD COLUMN IF NOT EXISTS work_days TEXT NOT NULL DEFAULT '1,2,3,4,5,6'`).catch(() => {})
   const existing: any[] = await prisma.$queryRawUnsafe(
@@ -99,6 +110,7 @@ export interface PayrollRow {
   fullDays: number
   halfDays: number
   absentDays: number
+  notJoinedDays: number
   weekOffs: number
   leaves: number
   unpaidLeaves: number
@@ -135,7 +147,7 @@ export async function computePayroll(monthStr: string, opts: { onlyUserId?: stri
   const [users, salaries, swipesRaw, attendanceRaw, leavesRaw, rulesRows] = await Promise.all([
     prisma.user.findMany({
       where: { isActive: true, ...(only ? { id: only } : {}) },
-      select: { id: true, fullName: true, email: true, role: { select: { name: true } } },
+      select: { id: true, fullName: true, email: true, joiningDate: true, role: { select: { name: true } } },
       orderBy: { fullName: 'asc' },
     }),
     prisma.salary.findMany({ where: { month, year, ...(only ? { userId: only } : {}) } }),
@@ -232,11 +244,14 @@ export async function computePayroll(monthStr: string, opts: { onlyUserId?: stri
 
   const rows: PayrollRow[] = users.map((u, idx) => {
     let fullDays = 0, halfDays = 0, absentDays = 0, weekOffs = 0, leaves = 0, holidays = 0
-    let overtimeMins = 0, missingPunchOutDays = 0, unpaidLeaves = 0, workedMins = 0
+    let overtimeMins = 0, missingPunchOutDays = 0, unpaidLeaves = 0, workedMins = 0, notJoinedDays = 0
+    const joinedOn = u.joiningDate ? new Date(u.joiningDate).toISOString().slice(0, 10) : ''
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${ym}-${String(d).padStart(2, '0')}`
       if (dateStr > todayIST) continue
+      // Days before the joining date are not worked and not paid, but they are not "absent" either
+      if (joinedOn && dateStr < joinedOn) { notJoinedDays++; continue }
       const k = `${u.id}|${dateStr}`
       const manual = manualMap.get(k)
       const daySwipes = swipeMap.get(k) || []
@@ -298,7 +313,7 @@ export async function computePayroll(monthStr: string, opts: { onlyUserId?: stri
         ? Math.round(workedHours * num(st?.hourly_rate))
         : gross > 0 ? gross : sal?.baseAmount ?? fallbackMap.get(u.id) ?? 0
     const perDay = payType === 'monthly' && baseSalary > 0 ? baseSalary / daysInMonth : 0
-    const attendanceDeduction = payType === 'monthly' ? Math.round((absentDays + unpaidLeaves + halfDays * 0.5) * perDay) : 0
+    const attendanceDeduction = payType === 'monthly' ? Math.round((absentDays + notJoinedDays + unpaidLeaves + halfDays * 0.5) * perDay) : 0
     const advanceDeduction = advances.filter((a) => a.user_id === u.id).reduce((s, a) => s + deductionForMonth(a, ym), 0)
     const fixedDeduction = Math.round(num(st?.fixed_deduction))
     const myArrears = arrears.filter((a) => String(a.user_id) === u.id)
@@ -322,7 +337,7 @@ export async function computePayroll(monthStr: string, opts: { onlyUserId?: stri
         special: num(st?.special), otherAllowance: num(st?.other_allowance),
       },
       payableDays: fullDays + halfDays * 0.5 + weekOffs + leaves + holidays,
-      fullDays, halfDays, absentDays, weekOffs, leaves, unpaidLeaves, holidays,
+      fullDays, halfDays, absentDays, notJoinedDays, weekOffs, leaves, unpaidLeaves, holidays,
       workedHours,
       overtimeHours: `${Math.floor(overtimeMins / 60)}h ${Math.round(overtimeMins % 60)}m`,
       missingPunchOutDays,

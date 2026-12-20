@@ -104,7 +104,7 @@ export function GeoTrackingTab() {
       ) : tracks.length === 0 ? (
         <div className="py-10 text-center border border-dashed border-slate-200 rounded-xl">
           <MapPin size={24} className="mx-auto text-slate-300 mb-2" />
-          <p className="text-xs font-semibold text-slate-500">No GPS pings recorded on {date}.</p>
+          <p className="text-xs font-semibold text-slate-500">No GPS pings recorded on {date.split('-').reverse().join('/')}.</p>
           <p className="text-[11px] text-slate-400 mt-1">
             Staff GPS coordinates are captured automatically when punching in or tapping Out Door Duty / Live GPS Ping on mobile.
           </p>
@@ -351,7 +351,7 @@ export function ShiftsRulesTab({ onSaved }: { onSaved?: () => void }) {
       </div>
 
       {/* Create Shift Template */}
-      <form onSubmit={createShift} className="border border-slate-200 rounded-xl p-4 space-y-3">
+      <div className="border border-slate-200 rounded-xl p-4 space-y-3">
         <h4 className="text-xs font-bold text-slate-900 uppercase">Shift Templates ({shifts.length})</h4>
         <div className="flex flex-wrap gap-2">
           {shifts.map((s) => (
@@ -360,39 +360,10 @@ export function ShiftsRulesTab({ onSaved }: { onSaved?: () => void }) {
             </span>
           ))}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-2 border-t border-slate-100 items-end">
-          <div className="col-span-2">
-            <label className="block text-[10px] font-semibold text-slate-500">New Shift Name</label>
-            <input
-              type="text"
-              placeholder="e.g. 09:30 - 06:30"
-              value={newShiftName}
-              onChange={(e) => setNewShiftName(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-slate-500">Start</label>
-            <input type="time" value={newStart} onChange={(e) => setNewStart(e.target.value)} className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-slate-500">End</label>
-            <input type="time" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-slate-500">Grace (mins)</label>
-            <input type="number" value={newGrace} onChange={(e) => setNewGrace(e.target.value)} className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" />
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] flex items-center gap-1">
-              <input type="checkbox" checked={newOpen} onChange={(e) => setNewOpen(e.target.checked)} /> Open
-            </label>
-            <button type="submit" className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-slate-900 rounded-lg">
-              <Plus size={12} /> Add
-            </button>
-          </div>
-        </div>
-      </form>
+        <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+          To add or edit a shift (timing, grace, break, working days), use the <b>🗓️ Shifts &amp; Roster</b> tab. Both screens use the same shifts.
+        </p>
+      </div>
 
       {/* Assign Shifts to Employees */}
       <div className="border border-slate-200 rounded-xl overflow-hidden">
