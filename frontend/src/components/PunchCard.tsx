@@ -146,7 +146,8 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
     setNote('');
   };
 
-  const today = new Date(now).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
+  const todayD = new Date(now);
+  const today = `${todayD.toLocaleDateString('en-IN', { weekday: 'long' })}, ${String(todayD.getDate()).padStart(2, '0')}/${String(todayD.getMonth() + 1).padStart(2, '0')}/${todayD.getFullYear()}`;
 
   return (
     <View style={styles.card}>

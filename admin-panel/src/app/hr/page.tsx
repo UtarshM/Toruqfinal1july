@@ -590,7 +590,7 @@ export default function HRPage() {
       {/* MODAL 1: APPLY LEAVE MODAL */}
       {isApplyLeaveModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+          <div className="bg-white rounded-3xl w-full max-w-md overflow-x-hidden overflow-y-auto max-h-[90dvh] shadow-2xl">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
               <div className="flex items-center gap-2">
                 <Calendar className="text-blue-600" size={18} />
@@ -680,7 +680,7 @@ export default function HRPage() {
       {/* MODAL 2: ADD EMPLOYEE MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+          <div className="bg-white rounded-3xl w-full max-w-md overflow-x-hidden overflow-y-auto max-h-[90dvh] shadow-2xl">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
               <h3 className="font-bold text-gray-900 text-sm">Add New Employee</h3>
               <button onClick={() => setIsModalOpen(false)} className="p-2 hover:bg-gray-200 rounded-full transition-all">
