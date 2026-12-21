@@ -530,7 +530,7 @@ export default function LeadDetailScreen() {
         {(() => {
           const cf = (lead.customFields && typeof lead.customFields === 'object') ? lead.customFields : {};
           const submission = cf.policySubmission || {};
-          const subStatus = submission.status || 'Draft';
+          const subStatus = submission.status === 'Documents_Approved' ? 'Approved' : submission.status || 'Draft';
           const docsCount = submission.documents?.length || 0;
           const hasSinglePdf = !!submission.compiledPdfUrl;
           const assignedManagerName = submission.managerName || lead.assignee?.manager?.fullName || 'Assigned Manager';
@@ -581,7 +581,7 @@ export default function LeadDetailScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 14, fontWeight: '800', color: '#065F46' }}>Policy Approved ✓</Text>
                     <Text style={{ fontSize: 12, color: '#047857' }}>
-                      Approved by {submission.reviewedBy || 'Manager'} • Ready for Policy Issuance
+                      Approved by {submission.reviewedByName || 'Manager'} • Ready for Policy Issuance
                     </Text>
                   </View>
                 </View>

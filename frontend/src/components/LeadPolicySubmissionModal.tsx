@@ -155,7 +155,7 @@ const LIVE_BASE_URL = BASE_URL;
 export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClose, onUpdated }: Props) {
   const { user } = useAuth();
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
-  const isManagerOrAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('MANAGER');
+  const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('ADMIN') || roleUpper.includes('MANAGER'));
 
   const [activeTab, setActiveTab] = useState<'form' | 'docs' | 'manager'>('form');
   const [loading, setLoading] = useState(true);
@@ -1280,83 +1280,12 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             try {
               const pdfUrl = submission?.compiledPdfUrl;
 
-              // 1. Resolve manager name
-              let managerName = lead?.assignee?.manager?.fullName || 'Operations Manager';
-              try {
-                if (!lead?.assignee?.manager?.fullName) {
-                  const { data: mUsers } = await supabase
-                    .from('users')
-                    .select('fullName, role:roles(name)')
-                    .eq('isActive', true)
-                    .limit(10);
-                  const m = mUsers?.find((u: any) => u.role?.name?.toLowerCase().includes('manager'));
-                  if (m?.fullName) managerName = m.fullName;
-                }
-              } catch {}
-
-              // 2. Persist Pending_Review status directly to Supabase DB
-              try {
-                const { data: dbLead } = await supabase
-                  .from('leads')
-                  .select('customFields')
-                  .eq('id', leadId)
-                  .single();
-
-                const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-                const prevSub = cf.policySubmission || {};
-
-                const updatedSubmission = {
-                  ...prevSub,
-                  documents: docs.length > 0 ? docs : (prevSub.documents || []),
-                  formData: formData && Object.keys(formData).length > 0 ? formData : (prevSub.formData || {}),
-                  compiledPdfUrl: pdfUrl || prevSub.compiledPdfUrl,
-                  companyPdfUrl: submission?.companyPdfUrl ?? prevSub.companyPdfUrl ?? null,
-                  status: 'Pending_Review',
-                  managerName,
-                  salesPersonName: user?.full_name || (user as any)?.fullName || 'Sales Executive',
-                  submittedAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                  history: [
-                    ...(prevSub.history || []),
-                    {
-                      action: 'SUBMITTED',
-                      by: user?.full_name || (user as any)?.fullName || 'Sales Executive',
-                      userId: user?.id,
-                      timestamp: new Date().toISOString(),
-                      notes: `Submitted policy document bundle to manager (${managerName}) for review`
-                    }
-                  ]
-                };
-
-                await supabase
-                  .from('leads')
-                  .update({
-                    customFields: {
-                      ...cf,
-                      policySubmission: updatedSubmission
-                    }
-                  })
-                  .eq('id', leadId);
-              } catch (dbErr) {
-                console.warn('[Direct DB submit err]', dbErr);
-              }
-
-              // 3. Call backend endpoint with compiledPdfUrl in payload
-              try {
-                await api.post(`/leads/${leadId}/policy-submission/submit`, {
-                  compiledPdfUrl: pdfUrl,
-                  companyPdfUrl: submission?.companyPdfUrl || null
-                });
-              } catch (apiErr) {
-                console.warn('[Submit API sync error]', apiErr);
-              }
-
-              setSubmission((prev: any) => ({
-                ...prev,
-                status: 'Pending_Review',
-                managerName,
-                submittedAt: new Date().toISOString()
-              }));
+              // Save what is on screen, then submit. The server sets the status and informs
+              // the manager, so a failure here must be shown, not hidden.
+              await api.post(`/leads/${leadId}/policy-submission`, { formData, ...(docs.length && { documents: docs }) });
+              const res = await api.post<any>(`/leads/${leadId}/policy-submission/submit`, { compiledPdfUrl: pdfUrl });
+              const managerName = res?.submission?.managerName || 'Manager';
+              setSubmission((prev: any) => ({ ...prev, ...(res?.submission || {}), status: 'Pending_Review' }));
 
               Alert.alert('Submitted Successfully! ✓', `Policy documents and details have been submitted to ${managerName} for verification.`);
               if (onUpdated) onUpdated();
@@ -1381,60 +1310,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
           text: 'Approve',
           onPress: async () => {
             try {
-              // 1. Direct Supabase DB update
-              try {
-                const { data: dbLead } = await supabase
-                  .from('leads')
-                  .select('customFields')
-                  .eq('id', leadId)
-                  .single();
-
-                const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-                const prevSub = cf.policySubmission || {};
-
-                await supabase
-                  .from('leads')
-                  .update({
-                    customFields: {
-                      ...cf,
-                      policySubmission: {
-                        ...prevSub,
-                        status: 'Approved',
-                        reviewedAt: new Date().toISOString(),
-                        reviewedBy: user?.full_name || (user as any)?.fullName || 'Manager',
-                        updatedAt: new Date().toISOString(),
-                        history: [
-                          ...(prevSub.history || []),
-                          {
-                            action: 'APPROVED',
-                            by: user?.full_name || (user as any)?.fullName || 'Manager',
-                            userId: user?.id,
-                            timestamp: new Date().toISOString(),
-                            notes: 'Approved by Manager on mobile app'
-                          }
-                        ]
-                      }
-                    }
-                  })
-                  .eq('id', leadId);
-              } catch {}
-
-              // 2. Call backend endpoint
-              try {
-                await api.post('/manager/submissions', {
-                  leadId,
-                  action: 'APPROVE',
-                  notes: 'Approved by Manager on mobile app'
-                });
-              } catch {}
-
-              setSubmission((prev: any) => ({
-                ...prev,
-                status: 'Approved',
-                reviewedAt: new Date().toISOString(),
-                reviewedBy: user?.full_name || (user as any)?.fullName || 'Manager'
-              }));
-
+              await api.post('/manager/submissions', { leadId, action: 'APPROVE' });
+              setSubmission((prev: any) => ({ ...prev, status: 'Documents_Approved', reviewedAt: new Date().toISOString() }));
               Alert.alert('Approved ✓', 'Policy documents approved.');
               if (onUpdated) onUpdated();
             } catch (err: any) {
@@ -1455,53 +1332,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     try {
       const reason = revertReason.trim();
 
-      // 1. Direct Supabase DB update
-      try {
-        const { data: dbLead } = await supabase
-          .from('leads')
-          .select('customFields')
-          .eq('id', leadId)
-          .single();
-
-        const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-        const prevSub = cf.policySubmission || {};
-
-        await supabase
-          .from('leads')
-          .update({
-            customFields: {
-              ...cf,
-              policySubmission: {
-                ...prevSub,
-                status: 'Reverted',
-                revertReason: reason,
-                reviewedAt: new Date().toISOString(),
-                reviewedBy: user?.full_name || (user as any)?.fullName || 'Manager',
-                updatedAt: new Date().toISOString(),
-                history: [
-                  ...(prevSub.history || []),
-                  {
-                    action: 'REVERTED',
-                    by: user?.full_name || (user as any)?.fullName || 'Manager',
-                    userId: user?.id,
-                    timestamp: new Date().toISOString(),
-                    notes: reason
-                  }
-                ]
-              }
-            }
-          })
-          .eq('id', leadId);
-      } catch {}
-
-      // 2. Call backend endpoint
-      try {
-        await api.post('/manager/submissions', {
-          leadId,
-          action: 'REVERT',
-          notes: reason
-        });
-      } catch {}
+      await api.post('/manager/submissions', { leadId, action: 'REVERT', revertReason: reason });
 
       setShowRevertModal(false);
       setRevertReason('');
@@ -1609,7 +1440,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     }
   };
 
-  const status = submission?.status || 'Draft';
+  // The server calls an approved form 'Documents_Approved'
+  const status = submission?.status === 'Documents_Approved' ? 'Approved' : submission?.status || 'Draft';
   const docsCount = submission?.documents?.length || 0;
   const allDocs: any[] = submission?.documents || [];
   const docSlots = documentSlotsFor(formData);
@@ -1693,7 +1525,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
               </Text>
               <Text style={{ fontSize: 11, color: '#78350F', marginTop: 1 }}>
                 Submitted to: <Text style={{ fontWeight: '700' }}>{submission?.managerName || lead?.assignee?.manager?.fullName || 'Assigned Manager'}</Text>
-                {submission?.submittedAt ? ` • ${new Date(submission.submittedAt).toLocaleDateString()}` : ''}
+                {submission?.submittedAt ? ` • ${formatToDateMonthYear(submission.submittedAt)}` : ''}
               </Text>
             </View>
           </View>
@@ -2552,13 +2384,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   )}
 
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-                    <Pressable
+                    {status === 'Pending_Review' && <Pressable
                       style={styles.approveBtn}
                       onPress={handleManagerApprove}
                     >
                       <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                      <Text style={styles.approveBtnText}>Approve Documents ✓</Text>
-                    </Pressable>
+                      <Text style={styles.approveBtnText}>Approve ✓</Text>
+                    </Pressable>}
 
                     <Pressable
                       style={styles.revertBtn}

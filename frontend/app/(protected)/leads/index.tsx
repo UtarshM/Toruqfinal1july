@@ -581,7 +581,7 @@ export default function LeadsScreen() {
                         </View>
                       );
                     }
-                    if (sub.status === 'Approved') {
+                    if (sub.status === 'Approved' || sub.status === 'Documents_Approved') {
                       return (
                         <View style={{
                           backgroundColor: '#ECFDF5',

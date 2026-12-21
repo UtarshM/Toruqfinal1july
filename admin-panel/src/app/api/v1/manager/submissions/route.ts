@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { notify } from '@/lib/notify'
+import { isPolicyReviewer } from '@/lib/policy-reviewers'
 import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
 
@@ -137,9 +138,6 @@ export async function GET(req: NextRequest) {
     if (isHr) {
       return NextResponse.json({ error: 'Forbidden: HR role cannot access policy submissions' }, { status: 403 })
     }
-    const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER')
-    const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !isHr)
-    const isExecutive = !isAdmin && !isManager
 
     const where: any = {
       status: { not: 'Trashed' },
@@ -150,16 +148,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    if (isExecutive) {
-      where.assignedTo = context.userId
-    } else if (isManager && !isAdmin) {
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamMemberIds = [context.userId, ...team.map(t => t.id)]
-      where.assignedTo = { in: teamMemberIds }
-    }
+    // Managers and Admins see the forms of all staff; everyone else only their own
+    if (!isPolicyReviewer(context.role)) where.assignedTo = context.userId
 
     const leads = await prisma.lead.findMany({
       where,
@@ -256,11 +246,7 @@ export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req, 'leads.edit')
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const roleUpper = (context.role || '').toUpperCase()
-  const isHr = roleUpper.includes('HR')
-  const isManagerOrAdmin = !isHr && (roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !isHr) || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER'))
-
-  if (!isManagerOrAdmin) {
+  if (!isPolicyReviewer(context.role)) {
     return NextResponse.json({ error: 'Forbidden: Only Managers and Admins can approve documents or upload issued policies.' }, { status: 403 })
   }
 
@@ -293,9 +279,15 @@ export async function POST(req: NextRequest) {
     // ACTION 1: APPROVE_DOCS (Documents Only)
     // ==========================================
     if (action === 'APPROVE' || action === 'APPROVE_DOCS') {
+      // 'Approved' without a date is what older phone apps write just before calling this
+      const waiting = submission.status === 'Pending_Review' || (submission.status === 'Approved' && !submission.documentsApprovedAt)
+      if (!waiting) {
+        return NextResponse.json({ error: 'This form is not waiting for approval. Please refresh the list.' }, { status: 409 })
+      }
       const fd = submission.formData || {}
       const mode = String(fd.paymentMode || '')
-      if (CREDIT_MODES.includes(mode)) {
+      const fullyPaid = Number(fd.rsFromCustomer) > 0 && Number(fd.receivedAmount) >= Number(fd.rsFromCustomer)
+      if (CREDIT_MODES.includes(mode) && !fullyPaid) {
         const amt = Number(fd.creditAmount)
         const due = parseDmy(fd.creditDueDate)
         if (!Number.isFinite(amt) || amt <= 0 || !due) {
@@ -336,7 +328,7 @@ export async function POST(req: NextRequest) {
         by: managerName,
         userId: context.userId,
         timestamp: new Date().toISOString(),
-        notes: notes || 'All 7 verified documents approved by manager. Ready for insurance company issuance.'
+        notes: notes || 'Form and documents approved by manager. Ready for insurance company issuance.'
       }
 
       const updatedSubmission = {
@@ -365,19 +357,15 @@ export async function POST(req: NextRequest) {
 
       // Notify Sales Person
       if (lead.assignedTo) {
-        try {
-          await prisma.notification.create({
-            data: {
-              userId: lead.assignedTo,
-              title: `✅ Documents Approved: ${lead.clientName}`,
-              body: `Manager ${managerName} approved the document bundle for ${lead.vehicleNo || lead.clientName}. It is now sent for external policy issuance.`,
-              type: 'policy_approved',
-              entityType: 'lead',
-              entityId: leadId,
-              data: { leadId, clientName: lead.clientName, vehicleNo: lead.vehicleNo, managerName }
-            }
-          })
-        } catch { }
+        await notify({
+          userId: lead.assignedTo,
+          title: `✅ Documents Approved: ${lead.clientName}`,
+          body: `Manager ${managerName} approved the document bundle for ${lead.vehicleNo || lead.clientName}. It is now sent for external policy issuance.`,
+          type: 'policy_approved',
+          entityType: 'lead',
+          entityId: leadId,
+          data: { leadId, clientName: lead.clientName, vehicleNo: lead.vehicleNo, managerName }
+        })
       }
 
       return NextResponse.json({
@@ -549,6 +537,7 @@ export async function POST(req: NextRequest) {
         policyId: policyRecord.id,
         policyNumber: finalPolicyNo,
         issuedPolicyPdfUrl: finalPdfUrl,
+        ...(typeof visibleToSalesPerson === 'boolean' && { visibleToSalesPerson }),
         issuedAt: new Date().toISOString(),
         formData: {
           ...(submission.formData || {}),
@@ -589,18 +578,14 @@ export async function POST(req: NextRequest) {
 
       // 5. Notify Sales Person & Admin
       if (lead.assignedTo) {
-        try {
-          await prisma.notification.create({
-            data: {
-              userId: lead.assignedTo,
-              title: `🎉 Policy Issued: ${lead.clientName}`,
-              body: `Official policy ${finalPolicyNo} (${finalProvider}) has been uploaded and is active. 1-year renewal tracking enabled.`,
-              type: 'policy_issued',
-              entityType: 'lead',
-              entityId: leadId
-            }
-          })
-        } catch { }
+        await notify({
+          userId: lead.assignedTo,
+          title: `🎉 Policy Issued: ${lead.clientName}`,
+          body: `Official policy ${finalPolicyNo} (${finalProvider}) has been uploaded and is active. 1-year renewal tracking enabled.`,
+          type: 'policy_issued',
+          entityType: 'lead',
+          entityId: leadId
+        })
       }
 
       return NextResponse.json({
@@ -614,8 +599,13 @@ export async function POST(req: NextRequest) {
     // ACTION 3: REVERT
     // ==========================================
     if (action === 'REVERT') {
-      if (!revertReason?.trim()) {
+      // Older phone apps send the reason as `notes`
+      const reason = String(revertReason || notes || '').trim()
+      if (!reason) {
         return NextResponse.json({ error: 'Revert reason is required' }, { status: 400 })
+      }
+      if (!submission.status || submission.status === 'Draft') {
+        return NextResponse.json({ error: 'This form has not been submitted yet.' }, { status: 409 })
       }
 
       const historyEntry = {
@@ -623,13 +613,14 @@ export async function POST(req: NextRequest) {
         by: managerName,
         userId: context.userId,
         timestamp: new Date().toISOString(),
-        notes: revertReason
+        notes: reason
       }
 
       const updatedSubmission = {
         ...submission,
         status: 'Reverted',
-        revertReason,
+        revertReason: reason,
+        documentsApprovedAt: null,
         revertedAt: new Date().toISOString(),
         reviewedAt: new Date().toISOString(),
         reviewedBy: context.userId,
@@ -649,18 +640,14 @@ export async function POST(req: NextRequest) {
       })
 
       if (lead.assignedTo) {
-        try {
-          await prisma.notification.create({
-            data: {
-              userId: lead.assignedTo,
-              title: `⚠️ Document Revert: ${lead.clientName} (${lead.vehicleNo || 'Vehicle'})`,
-              body: `Manager ${managerName} requested changes: "${revertReason}". Please re-upload docs and re-submit.`,
-              type: 'policy_reverted',
-              entityType: 'lead',
-              entityId: leadId
-            }
-          })
-        } catch { }
+        await notify({
+          userId: lead.assignedTo,
+          title: `⚠️ Document Revert: ${lead.clientName} (${lead.vehicleNo || 'Vehicle'})`,
+          body: `Manager ${managerName} sent this form back: "${reason}". Please correct it and submit again.`,
+          type: 'policy_reverted',
+          entityType: 'lead',
+          entityId: leadId
+        })
       }
 
       return NextResponse.json({
