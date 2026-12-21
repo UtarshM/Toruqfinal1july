@@ -20,7 +20,6 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
-import * as Print from 'expo-print';
 import { decode } from 'base64-arraybuffer';
 import { Colors, Spacing, FontSize, BorderRadius } from '../utils/theme';
 import { api, BASE_URL } from '../utils/api';
@@ -56,7 +55,6 @@ import {
   NCB_CONFIRMATION_CATEGORY,
   INSPECTION_REPORT_CATEGORY,
   documentSlotsFor,
-  COMPANY_PDF_CATEGORIES,
   FUEL_TYPE_OPTIONS,
   VEHICLE_CLASS_OPTIONS,
   VEHICLE_SUB_OPTIONS,
@@ -678,39 +676,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const handleSaveDraft = async (silent = false) => {
     setSaving(true);
     try {
-      // Persist directly to Supabase DB
-      try {
-        const { data: dbLead } = await supabase
-          .from('leads')
-          .select('customFields')
-          .eq('id', leadId)
-          .single();
-
-        const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-        const prevSub = cf.policySubmission || { status: 'Draft', documents: [] };
-        const updatedSubmission = {
-          ...prevSub,
-          formData: {
-            ...(prevSub.formData || {}),
-            ...formData
-          },
-          updatedAt: new Date().toISOString()
-        };
-
-        await supabase
-          .from('leads')
-          .update({
-            customFields: {
-              ...cf,
-              policySubmission: updatedSubmission
-            }
-          })
-          .eq('id', leadId);
-      } catch {}
-
-      try {
-        await api.post(`/leads/${leadId}/policy-submission`, { formData });
-      } catch {}
+      await api.post(`/leads/${leadId}/policy-submission`, { formData });
 
       if (!silent) Alert.alert('Saved', 'Policy details draft saved successfully.');
       if (onUpdated) onUpdated();
@@ -898,59 +864,15 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
 
         const updatedDocs = [...otherDocs, ...categoryDocs, docEntry];
 
-        // 1. Immediately update local UI state
-        setSubmission((prev: any) => {
-          return {
-            ...prev,
-            documents: updatedDocs,
-            compiledPdfUrl: null,
-            companyPdfUrl: null,
-            updatedAt: new Date().toISOString()
-          };
-        });
-
-        // 2. Persist directly to Supabase DB 'leads' table (INSTANT & 100% PERMANENT)
-        try {
-          const { data: dbLead } = await supabase
-            .from('leads')
-            .select('customFields')
-            .eq('id', leadId)
-            .single();
-
-          const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-          const prevSub = cf.policySubmission || { status: 'Draft', formData: {}, documents: [] };
-          const existingDocs = prevSub.documents || [];
-          const otherDocsDb = existingDocs.filter((d: any) => d.category !== category);
-          const categoryDocsDb = existingDocs.filter((d: any) => d.category === category);
-          const updatedDocsDb = [...otherDocsDb, ...categoryDocsDb, docEntry];
-
-          const updatedSubmission = {
-            ...prevSub,
-            documents: updatedDocsDb,
-            compiledPdfUrl: null,
-            companyPdfUrl: null,
-            updatedAt: new Date().toISOString()
-          };
-
-          await supabase
-            .from('leads')
-            .update({
-              customFields: {
-                ...cf,
-                policySubmission: updatedSubmission
-              }
-            })
-            .eq('id', leadId);
-        } catch (dbErr) {
-          console.warn('[Direct Supabase leads document save error]', dbErr);
-        }
-
-        // 3. Sync with backend API
-        try {
-          await api.post(`/leads/${leadId}/policy-submission`, {
-            document: docEntry
-          });
-        } catch {}
+        // Save on the server first: a file it does not know about never reaches the manager
+        await api.post(`/leads/${leadId}/policy-submission`, { document: docEntry });
+        setSubmission((prev: any) => ({
+          ...prev,
+          documents: updatedDocs,
+          compiledPdfUrl: null,
+          companyPdfUrl: null,
+          updatedAt: new Date().toISOString()
+        }));
 
         Alert.alert('Upload Successful! ✓', `${DOCUMENT_CATEGORIES[category] || category} uploaded.`);
         if (onUpdated) onUpdated();
@@ -1015,148 +937,6 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     }
   };
 
-  /** Build a PDF on the device from the given documents and upload it; returns its public URL (native only). */
-  const buildAndUploadLocalPdf = async (docsIn: any[], title: string, filePrefix: string): Promise<string | null> => {
-    if (Platform.OS === 'web' || docsIn.length === 0) return null;
-    const clientName = lead?.clientName || lead?.name || 'Customer';
-    const regNumber = formData?.regNo || lead?.vehicleNo || lead?.vehicle_number || 'N/A';
-    const phoneNum = formData?.mobileNo1 || lead?.clientPhone || lead?.phone || 'N/A';
-
-        // Prepare inlined HTML pages for all documents
-        const docPagesHtml = await Promise.all(
-          docsIn.map(async (doc: any, i: number) => {
-            let imgSrc = doc.filePath;
-            const isPdf = (doc.filePath && typeof doc.filePath === 'string' && doc.filePath.toLowerCase().endsWith('.pdf')) || doc.fileType === 'application/pdf';
-
-            if (isPdf) {
-              return `
-                <div class="page-break">
-                  <div class="doc-banner">
-                    <span>Document ${i + 1} of ${docsIn.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
-                  </div>
-                  <div class="doc-container" style="padding: 40px 20px;">
-                    <p style="font-size: 16px; font-weight: bold; color: #0f172a;">Attached PDF Document: ${doc.fileName}</p>
-                    <p style="font-size: 12px; color: #64748b; margin-top: 8px;">Direct Link: <a href="${doc.filePath}" target="_blank" style="color: #0284c7;">${doc.filePath}</a></p>
-                  </div>
-                </div>
-              `;
-            }
-
-            // If image, download to cache and convert to base64 for 100% guaranteed offline rendering
-            try {
-              if (Platform.OS !== 'web' && doc.filePath && doc.filePath.startsWith('http')) {
-                const localTmp = `${FileSystem.cacheDirectory}compile_doc_${i}_${Date.now()}.jpg`;
-                const downloadRes = await FileSystem.downloadAsync(doc.filePath, localTmp);
-                if (downloadRes?.uri) {
-                  const b64 = await FileSystem.readAsStringAsync(downloadRes.uri, {
-                    encoding: FileSystem.EncodingType.Base64,
-                  });
-                  imgSrc = `data:image/jpeg;base64,${b64}`;
-                }
-              }
-            } catch (e) {
-              console.warn('[Doc base64 inline fallback]', e);
-            }
-
-            return `
-              <div class="page-break">
-                <div class="doc-banner">
-                  <span>Document ${i + 1} of ${docsIn.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
-                </div>
-                <div class="doc-container">
-                  <img class="doc-img" src="${imgSrc}" />
-                </div>
-              </div>
-            `;
-          })
-        );
-
-        const htmlContent = `
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="utf-8">
-              <style>
-                * { box-sizing: border-box; margin: 0; padding: 0; }
-                body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; padding: 24px; background: #ffffff; }
-                .brand-card { background: #0f172a; color: #ffffff; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
-                .brand-title { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
-                .brand-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
-                .section-header { font-size: 15px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #0284c7; padding-bottom: 4px; margin: 16px 0 10px 0; text-transform: uppercase; }
-                .grid { display: flex; flex-wrap: wrap; margin: -4px; }
-                .col { width: 50%; padding: 4px; }
-                .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; }
-                .lbl { font-size: 9px; color: #64748b; font-weight: 700; text-transform: uppercase; }
-                .val { font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px; }
-                .page-break { page-break-before: always; padding-top: 16px; }
-                .doc-banner { background: #0284c7; color: #ffffff; padding: 10px 14px; border-radius: 6px; font-size: 14px; font-weight: 800; margin-bottom: 12px; }
-                .doc-container { text-align: center; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #fafafa; }
-                .doc-img { max-width: 100%; max-height: 750px; object-fit: contain; border-radius: 6px; }
-              </style>
-            </head>
-            <body>
-              <div class="brand-card">
-                <div class="brand-title">TORQUE AUTO ADVISOR</div>
-                <div class="brand-sub">${title}</div>
-                <div style="margin-top: 8px; font-size: 11px; color: #38bdf8;">Client: ${clientName} | Vehicle: ${regNumber} | Date: ${new Date().toLocaleDateString('en-IN')}</div>
-              </div>
-
-              <div class="section-header">1. Policy Particulars</div>
-              <div class="grid">
-                <div class="col"><div class="box"><div class="lbl">Vehicle Registration No</div><div class="val">${regNumber}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Client Mobile Number</div><div class="val">${phoneNum}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Policy Type</div><div class="val">${formData?.policyType || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Vehicle Category</div><div class="val">${formData?.vehicleType || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Body Type</div><div class="val">${formData?.bodyType || 'N/A'}</div></div></div>
-                ${showsRateType(formData?.vehicleSub) ? `
-                <div class="col"><div class="box"><div class="lbl">Rate</div><div class="val">${formData?.rateType || 'N/A'}</div></div></div>` : ''}
-                ${showsNcb(formData?.policyType) ? `
-                <div class="col"><div class="box"><div class="lbl">NCB</div><div class="val">${formData?.ncbStatus || 'N/A'}${formData?.ncbStatus === NCB_WITHOUT && formData?.ncbReason ? ` (${formData.ncbReason})` : ''}</div></div></div>` : ''}
-                ${showsInspection(formData?.policyType) ? `
-                <div class="col"><div class="box"><div class="lbl">Inspection</div><div class="val">${formData?.inspectionStatus || 'N/A'}</div></div></div>` : ''}
-                <div class="col"><div class="box"><div class="lbl">Fuel Type</div><div class="val">${formData?.fuelType || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Insurance Company</div><div class="val">${formData?.insCompany || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Payment Mode</div><div class="val">${formData?.paymentMode || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">GVW / Cubic Capacity</div><div class="val">${formData?.gvwCc || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">No Claim Bonus (NCB %)</div><div class="val">${formData?.ncbPercent || '0'}%</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Net Premium</div><div class="val">₹${formData?.netPremium || '0'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Final Gross Premium</div><div class="val">₹${formData?.finalGrossPremium || '0'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Policy Expiry Date</div><div class="val">${formatToDateMonthYear(formData?.expDate) || 'N/A'}</div></div></div>
-                ${needsCfExpiry(formData || {}) ? `
-                <div class="col"><div class="box"><div class="lbl">CF Expiry Date</div><div class="val">${formData?.cfExpiryDate || 'N/A'}</div></div></div>` : ''}
-                ${needsGujaratPermit(formData || {}) ? `
-                <div class="col"><div class="box"><div class="lbl">Gujarat Permit Expiry Date</div><div class="val">${formData?.gujaratPermitExpiry || formData?.gujaratPermitExpiryDate || 'N/A'}</div></div></div>` : ''}
-                ${needsNationalPermit(formData || {}) ? `
-                <div class="col"><div class="box"><div class="lbl">National Permit Expiry Date</div><div class="val">${formData?.nationalPermitExpiry || formData?.nationalPermitExpiryDate || 'N/A'}</div></div></div>` : ''}
-                <div class="col"><div class="box"><div class="lbl">PUC Expiry Date</div><div class="val">${formData?.pucExpiryDate || 'N/A'}</div></div></div>
-                <div class="col"><div class="box"><div class="lbl">Hypothecation Bank</div><div class="val">${formData?.hypothecation || 'None'}</div></div></div>
-              </div>
-
-              ${docPagesHtml.join('')}
-            </body>
-          </html>
-        `;
-
-    const { uri: generatedPdfUri } = await Print.printToFileAsync({ html: htmlContent });
-    const pdfBase64 = await FileSystem.readAsStringAsync(generatedPdfUri, {
-      encoding: FileSystem.EncodingType.Base64
-    });
-    const pdfBytes = decode(pdfBase64);
-    const pdfStoragePath = `lead-documents/${leadId}/${filePrefix}_${Date.now()}.pdf`;
-
-    const { data: uploadData, error: uploadErr } = await supabase.storage
-      .from('documents')
-      .upload(pdfStoragePath, pdfBytes, {
-        contentType: 'application/pdf',
-        upsert: true
-      });
-    if (uploadErr || !uploadData) throw new Error(uploadErr?.message || 'PDF upload failed');
-    const { data: { publicUrl } } = supabase.storage
-      .from('documents')
-      .getPublicUrl(pdfStoragePath);
-    return publicUrl;
-  };
-
   // Two PDFs: Full PDF (all documents, internal) + Company PDF (company documents only).
   const handleCompilePdf = async () => {
     setCompiling(true);
@@ -1166,77 +946,22 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         Alert.alert('No Documents', 'Please upload at least one document before compiling.');
         return;
       }
-      const companyDocs = docsToCompile.filter((d: any) => COMPANY_PDF_CATEGORIES.includes(d.category));
 
-      let fullPdfUrl: string | null = null;
-      let companyPdfUrl: string | null = null;
-      let compilationErrorMsg = '';
+      // Many large photos can take a while, so wait longer than for other requests
+      const res: any = await api.post(`/leads/${leadId}/policy-submission/compile-pdf`, {
+        documents: docsToCompile,
+        formData: formData || submission?.formData || {}
+      }, 65000);
+      if (!res?.compiledPdfUrl) throw new Error('Could not generate PDF. Please try again.');
+      const companyPdfUrl = res.companyPdfUrl || null;
+      setSubmission((prev: any) => ({ ...prev, compiledPdfUrl: res.compiledPdfUrl, companyPdfUrl }));
 
-      // Strategy 1: server compile-pdf returns both PDFs
-      try {
-        const res: any = await api.post(`/leads/${leadId}/policy-submission/compile-pdf`, {
-          documents: docsToCompile,
-          formData: formData || submission?.formData || {}
-        });
-        if (res?.compiledPdfUrl) {
-          fullPdfUrl = res.compiledPdfUrl;
-          companyPdfUrl = res.companyPdfUrl || null;
-        }
-      } catch (apiErr: any) {
-        compilationErrorMsg = apiErr?.message || '';
-      }
-
-      // Strategy 2: build both on the device
-      if (!fullPdfUrl) {
-        try {
-          fullPdfUrl = await buildAndUploadLocalPdf(docsToCompile, 'Full PDF (internal) — all documents', 'compiled_full_policy');
-          companyPdfUrl = companyDocs.length > 0
-            ? await buildAndUploadLocalPdf(companyDocs, 'Company PDF — documents for insurance company', 'compiled_company_policy')
-            : null;
-        } catch (localCompileErr: any) {
-          console.warn('[Local compile failed]', localCompileErr);
-          if (!compilationErrorMsg) compilationErrorMsg = localCompileErr?.message || 'Local print error';
-        }
-      }
-
-      if (!fullPdfUrl) {
-        throw new Error(compilationErrorMsg || 'Could not generate PDF');
-      }
-
-      setSubmission((prev: any) => ({
-        ...prev,
-        compiledPdfUrl: fullPdfUrl,
-        companyPdfUrl
-      }));
-
-      // Persist directly to Supabase DB 'leads' table
-      try {
-        const { data: dbLead } = await supabase
-          .from('leads')
-          .select('customFields')
-          .eq('id', leadId)
-          .single();
-
-        const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-        const prevSub = cf.policySubmission || {};
-
-        await supabase
-          .from('leads')
-          .update({
-            customFields: {
-              ...cf,
-              policySubmission: {
-                ...prevSub,
-                documents: docsToCompile,
-                compiledPdfUrl: fullPdfUrl,
-                companyPdfUrl,
-                updatedAt: new Date().toISOString()
-              }
-            }
-          })
-          .eq('id', leadId);
-      } catch (dbErr) {
-        console.warn('[Direct compile-pdf save err]', dbErr);
+      if (res.skipped?.length) {
+        Alert.alert(
+          'Some files are missing',
+          `These files could not be read and are not in the PDF:\n\n• ${res.skipped.join('\n• ')}\n\nPlease upload them again as a JPG photo or a PDF without a password.`
+        );
+        return;
       }
 
       Alert.alert(
