@@ -583,8 +583,8 @@ export default function PoliciesScreen() {
                       <Text style={styles.vehPillText}>{item.vehicleNo}</Text>
                     </View>
                     {item.category !== 'N/A' && (
-                      <View style={styles.catPill}>
-                        <Text style={styles.catPillText}>{item.category}</Text>
+                      <View style={[styles.catPill, { flexShrink: 1 }]}>
+                        <Text style={styles.catPillText} numberOfLines={1}>{item.category}</Text>
                       </View>
                     )}
                   </View>
