@@ -1,5 +1,5 @@
 import { formatToDateMonthYear, PAYMENT_MODE_OPTIONS } from '../components/LeadPolicySubmissionModal';
-import { computeBaki, isChequeMode, NCB_WITHOUT, showsReceivedBaki } from '../components/policyFormOptions';
+import { computeBaki, isChequeMode, NCB_WITHOUT, rateLabel, showsReceivedBaki } from '../components/policyFormOptions';
 
 type Row = { label: string; value: string };
 
@@ -31,6 +31,7 @@ export function policyFormSections(item: any): { title: string; rows: Row[] }[] 
         row('NCB', text(fd.ncbStatus || fd.ncb)),
         ...(fd.ncbStatus === NCB_WITHOUT ? [row('Without NCB Reason', text(fd.ncbReason))] : []),
         row('Customer Type', text(fd.customerType)),
+        row('Customer Category', text(fd.customerCategory)),
         row('Policy Expiry Date', date(fd.expDate || item?.expiryDate)),
         ...opt('CF Expiry Date', date(fd.cfExpiryDate)),
         ...opt('Gujarat Permit Expiry', date(fd.gujaratPermitExpiry || fd.gujaratPermitExpiryDate)),
@@ -49,7 +50,7 @@ export function policyFormSections(item: any): { title: string; rows: Row[] }[] 
         row('Insurance Company', text(fd.rateCompanyName || fd.insCompany)),
         row('Net Premium', rs(fd.netPremium)),
         row('Total Premium (with GST)', rs(fd.totalPremium)),
-        row('Approved Rate', rs(fd.rate)),
+        row(rateLabel(fd.policyType), rs(fd.rate)),
         row('Rs from Customer', rs(fd.rsFromCustomer)),
         row('Payment Mode', text(modeLabel)),
         ...(isChequeMode(mode)

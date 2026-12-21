@@ -84,6 +84,7 @@ Mobile No 2: ${mob2}
 Policy Type: ${policyType}
 Vehicle Type: ${d.vehicleType || 'LMV - Private Car (CC)'}
 Customer Type: ${customerType}
+Customer Category: ${d.customerCategory || 'NA'}
 Rate: ${rate}
 Rate Confirmation SS: ${rateSS}
 Rs From Customer: ${rsFromCust}
@@ -102,6 +103,7 @@ Mobile No 2: ${mob2}
 Policy Type: ${policyType}
 Vehicle Type: ${d.vehicleType || 'LMV - Private Car (CC)'}
 Customer Type: ${customerType}
+Customer Category: ${d.customerCategory || 'NA'}
 Rate: ${rate}
 Rate Confirmation SS: ${rateSS}
 Rs From Customer: ${rsFromCust}

@@ -42,6 +42,19 @@ export function normalizePolicyType(raw: any): string {
   return s;
 }
 
+/** Third Party rates are typed by hand for now; every other type gets its rate from the Rate Calculator. */
+export const isManualRate = (policyType: any): boolean => normalizePolicyType(policyType) === POLICY_TYPE_THIRD_PARTY;
+export const rateLabel = (policyType: any): string => (isManualRate(policyType) ? 'Third Party Rate' : 'Approved Rate');
+
+export const CUSTOMER_CATEGORY_OPTIONS: Option[] = opts([
+  'OPC-Our Premium Customer',
+  'SVC Single Vehicle Customer',
+  'MVC Multiple Vehicle Customer',
+  'FC- Firm/Company',
+  'Sub- Sub Agent',
+  'BDG- Broker/Dealer/Garage',
+]);
+
 /** Policy type options plus the saved value as an "(old)" option when it isn't one of the current ones. */
 export function policyTypeOptionsFor(current: any): Option[] {
   const v = String(current ?? '').trim();
@@ -126,8 +139,10 @@ export const PASSENGER_SUBS = [PCV_3W, PCV_TAXI, PCV_BUS, PCV_SCHOOL_BUS];
 export const GOODS_SUBS = [GCV_3W, GCV_HEAVY, GCV_TRACTOR];
 export const REMAINING_SUBS = ['Agriculture Tractor', 'Trailer / Trolley', 'Ambulance / Hearses'];
 
-/** Dropdown label for a vehicle sub: the plain value (no PCV / GCV prefix). */
+/** Dropdown label for a vehicle sub: commercial subs show their group (PCV / GCV). The saved value has no prefix. */
 export function vehicleSubLabel(value: string): string {
+  if (PASSENGER_SUBS.includes(value)) return `PCV · ${value}`;
+  if (GOODS_SUBS.includes(value)) return `GCV · ${value}`;
   return value;
 }
 
