@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
-import { notify } from '@/lib/notify'
+import { notifyLater } from '@/lib/notify'
 import { isPolicyReviewer } from '@/lib/policy-reviewers'
 import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
@@ -312,14 +312,14 @@ export async function POST(req: NextRequest) {
             `Auto from policy submission; approved by ${managerName}`
           )
           submission.upaadId = ins[0]?.id
-          await notify({
+          notifyLater({
             userId: staffId,
             title: '💸 Upaad added to your salary',
             body: `₹${amt} for ${lead.clientName || 'policy'} will be deducted from your ${ym} salary.`,
             type: 'info',
             entityType: 'hr_advance',
             entityId: ins[0]?.id,
-          }).catch(() => {})
+          })
         }
       }
       const isVisibleToSales = visibleToSalesPerson !== undefined ? (visibleToSalesPerson === true) : true
@@ -357,7 +357,7 @@ export async function POST(req: NextRequest) {
 
       // Notify Sales Person
       if (lead.assignedTo) {
-        await notify({
+        notifyLater({
           userId: lead.assignedTo,
           title: `✅ Documents Approved: ${lead.clientName}`,
           body: `Manager ${managerName} approved the document bundle for ${lead.vehicleNo || lead.clientName}. It is now sent for external policy issuance.`,
@@ -578,7 +578,7 @@ export async function POST(req: NextRequest) {
 
       // 5. Notify Sales Person & Admin
       if (lead.assignedTo) {
-        await notify({
+        notifyLater({
           userId: lead.assignedTo,
           title: `🎉 Policy Issued: ${lead.clientName}`,
           body: `Official policy ${finalPolicyNo} (${finalProvider}) has been uploaded and is active. 1-year renewal tracking enabled.`,
@@ -640,7 +640,7 @@ export async function POST(req: NextRequest) {
       })
 
       if (lead.assignedTo) {
-        await notify({
+        notifyLater({
           userId: lead.assignedTo,
           title: `⚠️ Document Revert: ${lead.clientName} (${lead.vehicleNo || 'Vehicle'})`,
           body: `Manager ${managerName} sent this form back: "${reason}". Please correct it and submit again.`,

@@ -698,7 +698,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             onPress: async () => {
               const res = await ImagePicker.launchImageLibraryAsync({
                 mediaTypes: ImagePicker.MediaTypeOptions.Images,
-                quality: 0.8,
+                quality: 0.5, // still sharp enough to read, about half the upload time
               });
               if (!res.canceled && res.assets[0]) {
                 const asset = res.assets[0];
@@ -1005,10 +1005,9 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
             try {
               const pdfUrl = submission?.compiledPdfUrl;
 
-              // Save what is on screen, then submit. The server sets the status and informs
-              // the manager, so a failure here must be shown, not hidden.
-              await api.post(`/leads/${leadId}/policy-submission`, { formData, ...(docs.length && { documents: docs }) });
-              const res = await api.post<any>(`/leads/${leadId}/policy-submission/submit`, { compiledPdfUrl: pdfUrl });
+              // One request saves what is on screen and submits it. The server sets the status and
+              // informs the manager, so a failure here must be shown, not hidden.
+              const res = await api.post<any>(`/leads/${leadId}/policy-submission/submit`, { compiledPdfUrl: pdfUrl, formData, documents: docs });
               const managerName = res?.submission?.managerName || 'Manager';
               setSubmission((prev: any) => ({ ...prev, ...(res?.submission || {}), status: 'Pending_Review' }));
 
@@ -1174,7 +1173,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const requiredUploaded = requiredSlots.filter((slot) => allDocs.some((d: any) => d.category === slot.key)).length;
   const slotKeys = new Set(docSlots.map((slot) => slot.key));
   const olderDocs = allDocs.filter((d: any) => !slotKeys.has(d.category));
-  const renderPdfButtons = () => {
+  const renderPdfButtons = (onDark = false) => {
     const rows = [
       { label: 'Company PDF', url: submission?.companyPdfUrl, prefix: 'Company_PDF' },
       { label: 'Full PDF (internal)', url: submission?.compiledPdfUrl, prefix: 'Full_PDF' },
@@ -1184,7 +1183,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       <View style={{ gap: 8, marginTop: 8 }}>
         {rows.map((r) => (
           <View key={r.prefix} style={{ gap: 4 }}>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>{r.label}</Text>
+            <Text style={{ fontSize: 12, fontWeight: '800', color: onDark ? '#FFFFFF' : '#0F172A' }}>{r.label}</Text>
             <View style={styles.pdfActionSubRow}>
               <Pressable style={[styles.viewPdfBtn, { flex: 1, justifyContent: 'center' }]} onPress={() => previewPdf(r.url)}>
                 <Ionicons name="eye-outline" size={16} color={Colors.primary} />
@@ -1948,7 +1947,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       <Text style={styles.compileBtnText}>{compiling ? 'Creating PDFs...' : 'Convert to PDF (Company + Full)'}</Text>
                     </Pressable>
 
-                    {renderPdfButtons()}
+                    {renderPdfButtons(true)}
                   </View>
                 </View>
 

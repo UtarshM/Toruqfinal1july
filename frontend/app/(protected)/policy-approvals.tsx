@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -25,13 +25,13 @@ import * as WebBrowser from 'expo-web-browser';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import * as Print from 'expo-print';
 import { decode } from 'base64-arraybuffer';
 
 import { api } from '../../src/utils/api';
 import { supabase } from '../../src/lib/supabase';
 import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { useAuth } from '../../src/context/AuthContext';
+import { useCacheStore } from '../../src/store/cacheStore';
 import AppFooter from '../../src/components/AppFooter';
 import LeadPolicySubmissionModal, { formatToDateMonthYear } from '../../src/components/LeadPolicySubmissionModal';
 import { policyFormSections } from '../../src/utils/policyFormRows';
@@ -82,6 +82,8 @@ const DOCUMENT_CATEGORIES: Record<string, string> = {
   amount_due_date_ss: 'Amount & Due Date Confirmation Screenshot',
 };
 
+const LIST_CACHE_KEY = '/manager/submissions';
+
 export default function PolicyApprovalsScreen() {
   const router = useRouter();
   const { user } = useAuth();
@@ -96,9 +98,10 @@ export default function PolicyApprovalsScreen() {
     Alert.alert('Copied ✅', `"${val}" (${label}) copied to clipboard.`);
   };
   const [search, setSearch] = useState('');
+  // The last list shows at once while a fresh one loads
+  const items: any[] | undefined = useCacheStore((s) => s.cache[LIST_CACHE_KEY]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [submissions, setSubmissions] = useState<any[]>([]);
   const [loadError, setLoadError] = useState('');
   const [approveItem, setApproveItem] = useState<any>(null);
   const [approving, setApproving] = useState(false);
@@ -133,43 +136,38 @@ export default function PolicyApprovalsScreen() {
   const loadSubmissions = useCallback(async () => {
     try {
       // The server decides whose forms this person may see (Manager and Admin: all staff)
-      const queryParams = new URLSearchParams();
-      if (search.trim()) queryParams.set('search', search.trim());
-      const res = await api.get<any>(`/manager/submissions?${queryParams.toString()}`);
-      const items: any[] = res?.submissions || [];
+      const res = await api.get<any>('/manager/submissions');
+      useCacheStore.getState().setCache(LIST_CACHE_KEY, res?.submissions || []);
       setLoadError('');
-
-      // Local Filtering
-      const filtered = items.filter((item: any) => {
-        const sub = item.submission || {};
-        const st = sub.status || 'Draft';
-
-        if (activeTab !== 'all') {
-          if (activeTab === 'Pending_Review' && st !== 'Pending_Review') return false;
-          if (activeTab === 'Approved' && st !== 'Approved' && st !== 'Documents_Approved') return false;
-          if (activeTab === 'Issued' && st !== 'Issued' && st !== 'Policy_Issued') return false;
-          if (activeTab === 'Reverted' && st !== 'Reverted') return false;
-        }
-
-        if (search.trim()) {
-          const q = search.toLowerCase();
-          const matchClient = (item.clientName || '').toLowerCase().includes(q);
-          const matchVehicle = (item.vehicleNo || '').toLowerCase().includes(q);
-          const matchPhone = (item.clientPhone || '').includes(q);
-          const matchAgent = (item.assignee?.fullName || sub.salesPersonName || '').toLowerCase().includes(q);
-          return matchClient || matchVehicle || matchPhone || matchAgent;
-        }
-
-        return true;
-      });
-
-      setSubmissions(filtered);
     } catch (e: any) {
       setLoadError(e?.message || 'Please check your internet and try again.');
     } finally {
       setLoading(false);
     }
-  }, [activeTab, search]);
+  }, []);
+
+  // Show a decision at once; the reload that follows brings the server's own copy
+  const markStatus = (leadId: string, change: Record<string, any>) => {
+    const { cache, setCache } = useCacheStore.getState();
+    const list: any[] = cache[LIST_CACHE_KEY] || [];
+    setCache(LIST_CACHE_KEY, list.map((i) => (i.leadId === leadId ? { ...i, submission: { ...i.submission, ...change } } : i)));
+  };
+
+  // Tabs and search work on the loaded list, without asking the server again
+  const submissions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (items || []).filter((item: any) => {
+      const sub = item.submission || {};
+      const st = sub.status || 'Draft';
+      if (activeTab === 'Pending_Review' && st !== 'Pending_Review') return false;
+      if (activeTab === 'Approved' && st !== 'Approved' && st !== 'Documents_Approved') return false;
+      if (activeTab === 'Issued' && st !== 'Issued' && st !== 'Policy_Issued') return false;
+      if (activeTab === 'Reverted' && st !== 'Reverted') return false;
+      if (!q) return true;
+      return [item.clientName, item.vehicleNo, item.clientPhone, item.assignee?.fullName || sub.salesPersonName]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    });
+  }, [items, activeTab, search]);
 
   useFocusEffect(
     useCallback(() => {
@@ -225,147 +223,11 @@ export default function PolicyApprovalsScreen() {
 
     setCompilingLeadId(item.leadId);
     try {
-      const formData = sub.formData || {};
-      const clientName = item.clientName || 'Customer';
-      const regNumber = formData.regNo || item.vehicleNo || 'N/A';
-      const phoneNum = formData.mobileNo1 || item.clientPhone || 'N/A';
-
-      const docPagesHtml = await Promise.all(
-        docs.map(async (doc: any, i: number) => {
-          let imgSrc = resolveMediaUrl(doc.filePath);
-          const isPdf = doc.filePath?.toLowerCase().endsWith('.pdf') || doc.fileType === 'application/pdf';
-
-          if (isPdf) {
-            return `
-              <div style="page-break-before: always; padding-top: 16px;">
-                <div style="background: #0284c7; color: #ffffff; padding: 10px 14px; border-radius: 6px; font-size: 14px; font-weight: 800; margin-bottom: 12px;">
-                  <span>Document ${i + 1} of ${docs.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
-                </div>
-                <div style="text-align: center; border: 1px solid #e2e8f0; border-radius: 8px; padding: 30px; background: #fafafa;">
-                  <p style="font-size: 16px; font-weight: bold; color: #0f172a;">Attached PDF Document: ${doc.fileName}</p>
-                  <p style="font-size: 12px; color: #64748b; margin-top: 8px;">Direct Link: <a href="${imgSrc}" target="_blank" style="color: #0284c7;">${imgSrc}</a></p>
-                </div>
-              </div>
-            `;
-          }
-
-          try {
-            if (Platform.OS !== 'web' && imgSrc.startsWith('http')) {
-              const localTmp = `${FileSystem.cacheDirectory}compile_doc_${i}_${Date.now()}.jpg`;
-              const downloadRes = await FileSystem.downloadAsync(imgSrc, localTmp);
-              if (downloadRes?.uri) {
-                const b64 = await FileSystem.readAsStringAsync(downloadRes.uri, {
-                  encoding: FileSystem.EncodingType.Base64,
-                });
-                imgSrc = `data:image/jpeg;base64,${b64}`;
-              }
-            }
-          } catch (e) {
-            console.warn('[Doc base64 inline fallback]', e);
-          }
-
-          return `
-            <div style="page-break-before: always; padding-top: 16px;">
-              <div style="background: #0284c7; color: #ffffff; padding: 10px 14px; border-radius: 6px; font-size: 14px; font-weight: 800; margin-bottom: 12px;">
-                <span>Document ${i + 1} of ${docs.length}: ${doc.categoryLabel || DOCUMENT_CATEGORIES[doc.category] || doc.category}</span>
-              </div>
-              <div style="text-align: center; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #fafafa;">
-                <img style="max-width: 100%; max-height: 750px; object-fit: contain; border-radius: 6px;" src="${imgSrc}" />
-              </div>
-            </div>
-          `;
-        })
-      );
-
-      const htmlContent = `
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <meta charset="utf-8">
-            <style>
-              * { box-sizing: border-box; margin: 0; padding: 0; }
-              body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; padding: 24px; background: #ffffff; }
-              .brand-card { background: #0f172a; color: #ffffff; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
-              .brand-title { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
-              .brand-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
-              .section-header { font-size: 15px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #0284c7; padding-bottom: 4px; margin: 16px 0 10px 0; text-transform: uppercase; }
-              .grid { display: flex; flex-wrap: wrap; margin: -4px; }
-              .col { width: 50%; padding: 4px; }
-              .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; }
-              .lbl { font-size: 9px; color: #64748b; font-weight: 700; text-transform: uppercase; }
-              .val { font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px; }
-            </style>
-          </head>
-          <body>
-            <div class="brand-card">
-              <div class="brand-title">TORQUE AUTO ADVISOR</div>
-              <div class="brand-sub">Policy Submission & Document Verification Bundle</div>
-              <div style="margin-top: 8px; font-size: 11px; color: #38bdf8;">Client: ${clientName} | Vehicle: ${regNumber} | Date: ${new Date().toLocaleDateString('en-IN')}</div>
-            </div>
-
-            <div class="section-header">1. Policy Particulars</div>
-            <div class="grid">
-              <div class="col"><div class="box"><div class="lbl">Vehicle Registration No</div><div class="val">${regNumber}</div></div></div>
-              <div class="col"><div class="box"><div class="lbl">Client Mobile Number</div><div class="val">${phoneNum}</div></div></div>
-              <div class="col"><div class="box"><div class="lbl">Insurance Company</div><div class="val">${formData.insCompany || formData.policyType || 'N/A'}</div></div></div>
-              <div class="col"><div class="box"><div class="lbl">Payment Mode</div><div class="val">${formData.paymentMode || 'N/A'}</div></div></div>
-              <div class="col"><div class="box"><div class="lbl">Total / Gross Premium</div><div class="val">₹${formData.rsFromCustomer || formData.finalGrossPremium || formData.rate || '0'}</div></div></div>
-              <div class="col"><div class="box"><div class="lbl">Policy Expiry Date</div><div class="val">${formData.expDate || 'N/A'}</div></div></div>
-            </div>
-
-            ${docPagesHtml.join('')}
-          </body>
-        </html>
-      `;
-
-      if (Platform.OS !== 'web') {
-        const { uri: generatedPdfUri } = await Print.printToFileAsync({ html: htmlContent });
-        const pdfBase64 = await FileSystem.readAsStringAsync(generatedPdfUri, {
-          encoding: FileSystem.EncodingType.Base64
-        });
-        const pdfBytes = decode(pdfBase64);
-        const pdfStoragePath = `lead-documents/${item.leadId}/compiled_single_policy_${Date.now()}.pdf`;
-
-        const { data: uploadData, error: uploadErr } = await supabase.storage
-          .from('documents')
-          .upload(pdfStoragePath, pdfBytes, {
-            contentType: 'application/pdf',
-            upsert: true
-          });
-
-        if (!uploadErr && uploadData) {
-          const { data: { publicUrl } } = supabase.storage
-            .from('documents')
-            .getPublicUrl(pdfStoragePath);
-
-          // Update database
-          const { data: dbLead } = await supabase
-            .from('leads')
-            .select('customFields')
-            .eq('id', item.leadId)
-            .single();
-
-          const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-          const prevSub = cf.policySubmission || {};
-
-          await supabase
-            .from('leads')
-            .update({
-              customFields: {
-                ...cf,
-                policySubmission: {
-                  ...prevSub,
-                  compiledPdfUrl: publicUrl,
-                  updatedAt: new Date().toISOString()
-                }
-              }
-            })
-            .eq('id', item.leadId);
-
-          loadSubmissions();
-          previewPdf(publicUrl);
-        }
-      }
+      const res = await api.post<any>(`/leads/${item.leadId}/policy-submission/compile-pdf`, {}, 65000);
+      if (!res?.compiledPdfUrl) throw new Error('Could not create the PDF. Please try again.');
+      loadSubmissions();
+      if (res.skipped?.length) Alert.alert('Some files are missing', `These files could not be read and are not in the PDF:\n\n• ${res.skipped.join('\n• ')}`);
+      previewPdf(res.compiledPdfUrl);
     } catch (compileErr: any) {
       Alert.alert('Compilation Error', compileErr.message || 'Could not compile Single PDF');
     } finally {
@@ -378,6 +240,7 @@ export default function PolicyApprovalsScreen() {
     setApproving(true);
     try {
       await api.post('/manager/submissions', { leadId: approveItem.leadId, action: 'APPROVE' });
+      markStatus(approveItem.leadId, { status: 'Documents_Approved' });
       const name = approveItem.clientName;
       setApproveItem(null);
       Alert.alert('Approved ✓', `The policy form of ${name} is approved. The staff member has been informed.`);
@@ -401,6 +264,7 @@ export default function PolicyApprovalsScreen() {
     setReverting(true);
     try {
       await api.post('/manager/submissions', { leadId: revertItem.leadId, action: 'REVERT', revertReason: reason });
+      markStatus(revertItem.leadId, { status: 'Reverted', revertReason: reason });
       setRevertItem(null);
       setRevertReason('');
       Alert.alert('Reverted', 'The form was sent back to the staff member with your reason.');
@@ -571,7 +435,7 @@ export default function PolicyApprovalsScreen() {
       </View>
 
       {/* Main Submissions List */}
-      {loading ? (
+      {loading && !items ? (
         <View style={styles.centerView}>
           <ActivityIndicator size="large" color={Colors.primary} />
           <Text style={styles.loadingText}>Loading submissions...</Text>
