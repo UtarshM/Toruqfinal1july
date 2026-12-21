@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCacheStore } from '../../src/store/cacheStore';
 import { useAuth } from '../../src/context/AuthContext';
 import Sidebar from '../../src/components/Sidebar';
+import { SheetView } from '../../src/components/SheetView';
 
 const GROUP_LABELS: Record<string, string> = {
   auth: 'Authentication and security',
@@ -423,7 +424,7 @@ export default function RolesScreen() {
         onRequestClose={() => setEditModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.modalTitle}>Edit Rules: {selectedRole?.name}</Text>
@@ -524,7 +525,7 @@ export default function RolesScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

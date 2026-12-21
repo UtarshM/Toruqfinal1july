@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, Modal, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../utils/api';
 
@@ -159,11 +160,12 @@ export function HisabEntryHistorySheet({
   refreshKey?: number;
   onClose: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   const log = useHisabLog(entryId ? `entryId=${encodeURIComponent(entryId)}` : null, refreshKey);
   return (
     <Modal visible={!!entryId} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom }]} onPress={(e) => e.stopPropagation()}>
           <View style={styles.handle} />
           <View style={[styles.head, { marginBottom: 8 }]}>
             <Ionicons name="time-outline" size={16} color={C.primary} />

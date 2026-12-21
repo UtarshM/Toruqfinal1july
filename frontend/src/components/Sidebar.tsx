@@ -5,6 +5,7 @@ import * as Updates from 'expo-updates';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, FontSize, BorderRadius } from '../utils/theme';
 import { useAuth } from '../context/AuthContext';
+import { SheetView } from './SheetView';
 
 const { width } = Dimensions.get('window');
 const DRAWER_WIDTH = width * 0.75;
@@ -199,7 +200,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
               .toUpperCase();
 
             return (
-              <View style={styles.footer}>
+              <SheetView style={styles.footer}>
                 <Pressable
                   style={styles.userProfileCard}
                   onPress={() => {
@@ -248,7 +249,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
                     <Text style={[styles.actionBtnText, { color: Colors.error }]}>Logout</Text>
                   </Pressable>
                 </View>
-              </View>
+              </SheetView>
             );
           })()}
         </Animated.View>

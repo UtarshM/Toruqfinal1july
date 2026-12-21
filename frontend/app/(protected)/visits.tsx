@@ -9,6 +9,7 @@ import * as Location from 'expo-location';
 import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
 import AppFooter from '../../src/components/AppFooter';
+import { SheetView } from '../../src/components/SheetView';
 
 export default function VisitsScreen() {
   const router = useRouter();
@@ -224,7 +225,7 @@ export default function VisitsScreen() {
         onRequestClose={() => setAddModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Schedule Visit</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -297,7 +298,7 @@ export default function VisitsScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 

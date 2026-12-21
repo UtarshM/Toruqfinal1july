@@ -21,6 +21,7 @@ import { api, BASE_URL } from '../../utils/api';
 import { supabase } from '../../lib/supabase';
 import type { HomeBanner } from './HomeBanners';
 import { HC } from './homeUi';
+import { SheetView } from '../SheetView';
 
 const SWATCHES = ['#002FA7', '#059669', '#7C3AED', '#D97706', '#E11D48', '#0F172A'];
 
@@ -192,7 +193,7 @@ export default function BannerEditorSheet({ visible, initialSlot, onClose, onSav
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close editor" />
-        <View style={styles.sheet}>
+        <SheetView style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.headerRow}>
             <Text style={styles.headerTitle}>Edit home banners</Text>
@@ -351,7 +352,7 @@ export default function BannerEditorSheet({ visible, initialSlot, onClose, onSav
               </Pressable>
             </ScrollView>
           )}
-        </View>
+        </SheetView>
       </KeyboardAvoidingView>
     </Modal>
   );

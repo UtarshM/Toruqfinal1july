@@ -11,6 +11,7 @@ import { syncAll } from '../../src/lib/sync-engine';
 import Sidebar from '../../src/components/Sidebar';
 import AppFooter from '../../src/components/AppFooter';
 import * as Notifications from 'expo-notifications';
+import { SheetView } from '../../src/components/SheetView';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -380,7 +381,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
@@ -430,7 +431,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
                 })
               )}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>
@@ -853,7 +854,7 @@ export default function FollowUpsScreen() {
         onRequestClose={() => setAddModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Schedule Follow-up</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -945,7 +946,7 @@ export default function FollowUpsScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 

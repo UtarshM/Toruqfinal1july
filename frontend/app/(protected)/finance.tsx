@@ -9,6 +9,7 @@ import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
 import { printReceiptDirect, shareReceiptPDF } from '../../src/services/printService';
 import { exportToCSV } from '../../src/utils/exportHelper';
+import { SheetView } from '../../src/components/SheetView';
 
 export default function FinanceScreen() {
   const router = useRouter();
@@ -252,7 +253,7 @@ export default function FinanceScreen() {
         onRequestClose={() => setAddModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add Transaction</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -355,7 +356,7 @@ export default function FinanceScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

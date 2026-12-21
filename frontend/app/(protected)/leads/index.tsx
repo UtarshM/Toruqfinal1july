@@ -14,6 +14,7 @@ import { leadsService } from '../../../src/services/leads';
 import { usersService, User } from '../../../src/services/users';
 import { upsertLocalLeadsBatch } from '../../../src/lib/db';
 import { syncAll } from '../../../src/lib/sync-engine';
+import { SheetView } from '../../../src/components/SheetView';
 
 export default function LeadsScreen() {
   const router = useRouter();
@@ -694,7 +695,7 @@ export default function LeadsScreen() {
         onRequestClose={() => setWaModalVisible(false)}
       >
         <View style={styles.waModalOverlay}>
-          <View style={styles.waModalContent}>
+          <SheetView style={styles.waModalContent}>
             <View style={styles.waModalHeader}>
               <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
               <Text style={styles.waModalTitle}>WhatsApp Message Preview</Text>
@@ -722,7 +723,7 @@ export default function LeadsScreen() {
                 <Text style={styles.waModalSendText}>Send via WhatsApp</Text>
               </Pressable>
             </View>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 
@@ -734,7 +735,7 @@ export default function LeadsScreen() {
         onRequestClose={() => setAllotModalVisible(false)}
       >
         <View style={styles.waModalOverlay}>
-          <View style={[styles.waModalContent, { maxHeight: '80%' }]}>
+          <SheetView style={[styles.waModalContent, { maxHeight: '80%' }]}>
             <View style={styles.waModalHeader}>
               <Ionicons name="person-add" size={22} color={Colors.primary} />
               <Text style={styles.waModalTitle}>Allot {selectedIds.size} Records</Text>
@@ -791,7 +792,7 @@ export default function LeadsScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

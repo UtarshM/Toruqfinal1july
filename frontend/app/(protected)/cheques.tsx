@@ -9,6 +9,7 @@ import Sidebar from '../../src/components/Sidebar';
 import { getDB } from '../../src/lib/db';
 import { usersService, User } from '../../src/services/users';
 import { exportToCSV } from '../../src/utils/exportHelper';
+import { SheetView } from '../../src/components/SheetView';
 
 interface Cheque {
   id: string;
@@ -486,7 +487,7 @@ export default function ChequesScreen() {
       {/* ── Add Cheque Modal ── */}
       <Modal visible={addModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Register Cheque</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -576,7 +577,7 @@ export default function ChequesScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 
