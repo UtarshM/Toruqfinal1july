@@ -16,6 +16,9 @@ import {
   VEHICLE_CLASSES,
   VEHICLE_SUBS,
   vehicleSubLabel,
+  isManualRate,
+  rateLabel,
+  CUSTOMER_CATEGORIES,
   GCV_HEAVY,
   isGoodsSub,
   VEHICLE_TYPE_COMBINED,
@@ -209,6 +212,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     gvwClass: '',
     fuelType: '',
     customerType: 'Existing',
+    customerCategory: CUSTOMER_CATEGORIES[0],
     policyCount: 1.0,
     regNo: lead?.vehicleNo || '',
     rateCategoryId: '',
@@ -303,7 +307,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     : []
 
   const quoteKey = (fd: Record<string, unknown>): string =>
-    fd?.rateCompanyId && toAmount(fd.netPremium) > 0 && toAmount(fd.totalPremium) > 0
+    !isManualRate(fd?.policyType) && fd?.rateCompanyId && toAmount(fd.netPremium) > 0 && toAmount(fd.totalPremium) > 0
       ? [fd.rateCompanyId, fd.rateCategoryId || '', toAmount(fd.netPremium), toAmount(fd.totalPremium)].join('|')
       : ''
 
@@ -379,7 +383,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     if (needsGujaratPermitFor(formData.vehicleSub, formData.gvw)) add('Gujarat Permit Expiry Date', formData.gujaratPermitExpiry)
     if (needsNationalPermitFor(formData.vehicleSub, formData.gvw)) add('National Permit Expiry Date', formData.nationalPermitExpiry)
     add('PUC Expiry Date', formData.pucExpiryDate)
-    if (formData.rate) add('Approved Rate', `₹${formData.rate}`)
+    if (formData.rate) add(rateLabel(formData.policyType), `₹${formData.rate}`)
     if (formData.rsFromCustomer) add('Rs from Customer', `₹${formData.rsFromCustomer}`)
     add('Payment Mode', paymentModeLabel(formData.paymentMode))
     if (showsReceivedBaki(formData.paymentMode)) {
@@ -756,13 +760,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
     lines.push(
       `*PUC Expiry Date:* ${formData.pucExpiryDate || ''}`,
       `*Customer Type:* ${formData.customerType || 'Existing'}`,
+      `*Customer Category:* ${formData.customerCategory || ''}`,
       `*Policy Count:* ${formData.policyCount ?? 1.0}`,
       `*Reg No:* ${formData.regNo || L?.vehicleNo || ''}`,
       `*Segment:* ${formData.rateCategoryName || ''}`,
       `*Insurance Company:* ${formData.rateCompanyName || formData.insCompany || ''}`,
       `*Net Premium (₹):* ${formData.netPremium || ''}`,
       `*Total Premium with GST (₹):* ${formData.totalPremium || ''}`,
-      `*Approved Rate:* ${formData.rate || ''}`,
+      `*${rateLabel(formData.policyType)}:* ${formData.rate || ''}`,
       `*Rs from Customer (₹):* ${formData.rsFromCustomer || ''}`,
       `*Rate Confirmation SS:* ${formData.rateConfirmationSS || 'YES'}`,
       `*Other Works:* ${formData.otherWorks || ''}`,
@@ -1136,9 +1141,13 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                       onChange={e => {
                         const pt = e.target.value
                         const show = showsNcbAndInspection(pt)
+                        const rateModeChanged = isManualRate(pt) !== isManualRate(formData.policyType)
+                        if (rateModeChanged) lastQuoteKeyRef.current = ''
                         setFormData({
                           ...formData,
                           policyType: pt,
+                          // A calculated rate must not stay as a hand-typed one, or the other way round
+                          rate: rateModeChanged ? '' : formData.rate,
                           ncbStatus: show ? formData.ncbStatus : '',
                           ncbReason: show ? formData.ncbReason : '',
                           inspectionStatus: show ? (formData.inspectionStatus || INSPECTION_NA) : INSPECTION_NA,
@@ -1266,6 +1275,19 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                     >
                       <option value="New">New</option>
                       <option value="Existing">Existing</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Customer Category *</label>
+                    <select
+                      value={formData.customerCategory || ''}
+                      onChange={e => setFormData({ ...formData, customerCategory: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {CUSTOMER_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -1459,7 +1481,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                             rateCategoryName: cat?.name || '',
                             rateCompanyId: '',
                             rateCompanyName: '',
-                            rate: '',
+                            rate: isManualRate(prev.policyType) ? prev.rate : '',
                           }))
                         }}
                         className={inputCls}
@@ -1482,7 +1504,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                             rateCompanyId: comp?.id || '',
                             rateCompanyName: comp?.name || '',
                             insCompany: comp?.name || prev.insCompany || '',
-                            rate: '',
+                            rate: isManualRate(prev.policyType) ? prev.rate : '',
                           }))
                         }}
                         className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
@@ -1504,7 +1526,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           min={0}
                           placeholder="e.g. 5000"
                           value={formData.netPremium || ''}
-                          onChange={e => setFormData({ ...formData, netPremium: e.target.value, rate: formData.rateCompanyId ? '' : formData.rate })}
+                          onChange={e => setFormData({ ...formData, netPremium: e.target.value, rate: formData.rateCompanyId && !isManualRate(formData.policyType) ? '' : formData.rate })}
                           className={inputCls}
                         />
                       </div>
@@ -1515,20 +1537,31 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           min={0}
                           placeholder="e.g. 5900"
                           value={formData.totalPremium || ''}
-                          onChange={e => setFormData({ ...formData, totalPremium: e.target.value, rate: formData.rateCompanyId ? '' : formData.rate })}
+                          onChange={e => setFormData({ ...formData, totalPremium: e.target.value, rate: formData.rateCompanyId && !isManualRate(formData.policyType) ? '' : formData.rate })}
                           className={inputCls}
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Approved Rate (auto)</label>
-                      <input
-                        type="text"
-                        readOnly
-                        placeholder={formData.rateCompanyId ? 'Enter Net & Total Premium' : 'Select segment & company'}
-                        value={quoteLoading ? 'Calculating...' : (formData.rate || '')}
-                        className={`${inputCls} bg-slate-100 cursor-not-allowed`}
-                      />
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">{isManualRate(formData.policyType) ? 'Third Party Rate (₹) - enter manually' : 'Approved Rate (auto)'}</label>
+                      {isManualRate(formData.policyType) ? (
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 5900"
+                          value={formData.rate || ''}
+                          onChange={e => setFormData({ ...formData, rate: e.target.value })}
+                          className={inputCls}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          readOnly
+                          placeholder={formData.rateCompanyId ? 'Enter Net & Total Premium' : 'Select segment & company'}
+                          value={quoteLoading ? 'Calculating...' : (formData.rate || '')}
+                          className={`${inputCls} bg-slate-100 cursor-not-allowed`}
+                        />
+                      )}
                       {quoteNotFound && (
                         <p className="mt-1 text-[10px] font-bold text-rose-600">No rate set for this company/segment</p>
                       )}

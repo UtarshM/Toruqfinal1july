@@ -132,8 +132,10 @@ export const VEHICLE_SUBS: Record<string, readonly string[]> = {
   [VC_REMAINING]: REMAINING_SUBS,
 }
 
-/** Dropdown label for a vehicle sub: the plain value (no PCV / GCV prefix). */
+/** Dropdown label for a vehicle sub: commercial subs show their group (PCV / GCV). The saved value has no prefix. */
 export function vehicleSubLabel(value: string): string {
+  if ((PASSENGER_SUBS as readonly string[]).includes(value)) return `PCV · ${value}`
+  if ((GOODS_SUBS as readonly string[]).includes(value)) return `GCV · ${value}`
   return value
 }
 
@@ -199,6 +201,19 @@ export function normalizePolicyType(value: unknown): string {
   // Own Damage and anything unknown: keep the old value (shown as an "(old)" option)
   return raw
 }
+
+/** Third Party rates are typed by hand for now; every other type gets its rate from the Rate Calculator. */
+export const isManualRate = (policyType: unknown): boolean => normalizePolicyType(policyType) === PT_TP
+export const rateLabel = (policyType: unknown): string => (isManualRate(policyType) ? 'Third Party Rate' : 'Approved Rate')
+
+export const CUSTOMER_CATEGORIES = [
+  'OPC-Our Premium Customer',
+  'SVC Single Vehicle Customer',
+  'MVC Multiple Vehicle Customer',
+  'FC- Firm/Company',
+  'Sub- Sub Agent',
+  'BDG- Broker/Dealer/Garage',
+] as const
 
 export interface GvwClassInfo {
   cls: 'LGV' | 'MGV' | 'HGV'

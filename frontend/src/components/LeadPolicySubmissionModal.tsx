@@ -58,6 +58,9 @@ import {
   FUEL_TYPE_OPTIONS,
   VEHICLE_CLASS_OPTIONS,
   VEHICLE_SUB_OPTIONS,
+  CUSTOMER_CATEGORY_OPTIONS,
+  isManualRate,
+  rateLabel,
   VC_PRIVATE,
   GCV_HEAVY,
   isGoodsSub,
@@ -174,6 +177,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     vehicleDescription: '',
     fuelType: '',
     customerType: 'Existing',
+    customerCategory: CUSTOMER_CATEGORY_OPTIONS[0].value,
     regNo: lead?.vehicleNo || lead?.vehicle_number || '',
     rateCategoryId: '',
     rateCategoryName: '',
@@ -416,6 +420,8 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const handlePolicyTypeChange = (val: string) => {
     setFormData((prev: any) => {
       const next: any = { ...prev, policyType: val };
+      // A calculated rate must not stay as a hand-typed one, or the other way round
+      if (isManualRate(val) !== isManualRate(prev.policyType)) next.rate = '';
       if (!showsNcb(val)) {
         next.ncbStatus = '';
         next.ncb = '';
@@ -537,7 +543,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     const name = segmentOptions.find((o) => o.value === id)?.label || '';
     setFormData((prev: any) => {
       if (prev.rateCategoryId === id) return prev;
-      return { ...prev, rateCategoryId: id, rateCategoryName: name, rateCompanyId: '', rateCompanyName: '', rate: '' };
+      return { ...prev, rateCategoryId: id, rateCategoryName: name, rateCompanyId: '', rateCompanyName: '', rate: isManualRate(prev.policyType) ? prev.rate : '' };
     });
   };
 
@@ -551,8 +557,9 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const quoteCategoryId = String(formData.rateCategoryId || '');
   const quoteNet = amountNumber(formData.netPremium);
   const quoteTotal = amountNumber(formData.totalPremium);
+  const manualRate = isManualRate(formData.policyType);
   useEffect(() => {
-    if (!quoteCompanyId || !(quoteNet > 0) || !(quoteTotal > 0)) {
+    if (manualRate || !quoteCompanyId || !(quoteNet > 0) || !(quoteTotal > 0)) {
       setQuoteStatus('idle');
       setQuoteRemarks('');
       return;
@@ -590,7 +597,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       alive = false;
       clearTimeout(t);
     };
-  }, [quoteCompanyId, quoteCategoryId, quoteNet, quoteTotal]);
+  }, [manualRate, quoteCompanyId, quoteCategoryId, quoteNet, quoteTotal]);
 
   const paymentModeLabel = (mode: string) =>
     (PAYMENT_MODE_OPTIONS.find((o) => o.value === mode)?.label || mode || '').replace(/^\d+\.\s*/, '');
@@ -630,7 +637,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     add('PUC Expiry Date', formData.pucExpiryDate);
     add('Net Premium', formData.netPremium ? `₹${formData.netPremium}` : '');
     add('Total Premium (with GST)', formData.totalPremium ? `₹${formData.totalPremium}` : '');
-    add('Approved Rate', formData.rate ? `₹${formData.rate}` : '');
+    add(rateLabel(formData.policyType), formData.rate ? `₹${formData.rate}` : '');
     add('Total Amount', formData.rsFromCustomer ? `₹${formData.rsFromCustomer}` : '');
     add('Payment Mode', paymentModeLabel(formData.paymentMode));
     if (showsReceivedBaki(formData.paymentMode)) {
@@ -1571,6 +1578,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     onSelect={(v: string) => handleFieldChange('customerType', v)}
                     placeholder="Select Customer Type"
                   />
+                  <DropdownSelect
+                    label="Customer Category"
+                    value={formData.customerCategory}
+                    options={CUSTOMER_CATEGORY_OPTIONS}
+                    onSelect={(v: string) => handleFieldChange('customerCategory', v)}
+                    placeholder="Select Customer Category"
+                  />
                   <DatePickerSelector
                     label="Policy Expiry Date"
                     value={formData.expDate}
@@ -1648,7 +1662,11 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   )}
                   <FormField label="Net Premium (₹)" value={formData.netPremium} onChange={(v: string) => handleFieldChange('netPremium', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 15000" keyboardType="number-pad" />
                   <FormField label="Total Premium (with GST) (₹)" value={formData.totalPremium} onChange={(v: string) => handleFieldChange('totalPremium', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 17700" keyboardType="number-pad" />
-                  <FormField label="Approved Rate (auto)" value={formData.rate} placeholder={quoteStatus === 'loading' ? 'Calculating…' : 'Select company and enter premiums'} editable={false} />
+                  {manualRate ? (
+                    <FormField label="Third Party Rate (₹) - enter manually" value={formData.rate} onChange={(v: string) => handleFieldChange('rate', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 5900" keyboardType="number-pad" />
+                  ) : (
+                    <FormField label="Approved Rate (auto)" value={formData.rate} placeholder={quoteStatus === 'loading' ? 'Calculating…' : 'Select company and enter premiums'} editable={false} />
+                  )}
                   {quoteStatus === 'notfound' && (
                     <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: -4, marginBottom: 8 }}>
                       No rate set for this company/segment

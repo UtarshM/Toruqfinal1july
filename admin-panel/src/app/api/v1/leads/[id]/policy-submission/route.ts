@@ -101,6 +101,7 @@ export async function GET(
           vehicleSub: 'LMV',
           vehicleType: 'Private Vehicle → LMV',
           customerType: 'Existing',
+          customerCategory: 'OPC-Our Premium Customer',
           regNo: lead.vehicleNo || '',
           rate: '',
           rateConfirmationSS: 'YES',
