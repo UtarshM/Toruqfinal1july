@@ -14,7 +14,7 @@ interface Notification {
   id: string;
   title: string;
   body: string;
-  type: 'info' | 'success' | 'warning' | 'error' | 'action';
+  type: 'info' | 'success' | 'warning' | 'error' | 'action' | 'policy_submission' | 'policy_approved' | 'policy_reverted' | 'policy_issued';
   entityType?: string;
   entityId?: string;
   isRead: boolean;
@@ -43,7 +43,8 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
-  const isManager = roleUpper.includes('MANAGER');
+  const isManager = roleUpper.includes('MANAGER') && !roleUpper.includes('HR');
+  const isAdmin = roleUpper.includes('ADMIN');
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -83,7 +84,7 @@ export default function NotificationsScreen() {
     } catch (err) {
       console.warn('Failed to mark read', err);
     }
-    if (isManager) {
+    if (isManager || (isAdmin && item.type === 'policy_submission')) {
       // Managers always go to policy approvals - they only review documents
       console.log('Manager role detected, navigating to policy-approvals');
       router.push('/(protected)/policy-approvals' as any);

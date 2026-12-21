@@ -34,6 +34,7 @@ import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import AppFooter from '../../src/components/AppFooter';
 import LeadPolicySubmissionModal, { formatToDateMonthYear } from '../../src/components/LeadPolicySubmissionModal';
+import { policyFormSections } from '../../src/utils/policyFormRows';
 import { saveFileToDevice } from '../../src/utils/fileSaver';
 
 import { BASE_URL } from '../../src/utils/api';
@@ -85,7 +86,7 @@ export default function PolicyApprovalsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const roleUpper = user?.role?.toUpperCase() || '';
-  const isManagerOrAdmin = roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER');
+  const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER'));
 
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
 
@@ -98,6 +99,9 @@ export default function PolicyApprovalsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submissions, setSubmissions] = useState<any[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [approveItem, setApproveItem] = useState<any>(null);
+  const [approving, setApproving] = useState(false);
   const [expandedLeadIds, setExpandedLeadIds] = useState<Record<string, boolean>>({});
 
   // Full Policy Edit Modal
@@ -128,53 +132,12 @@ export default function PolicyApprovalsScreen() {
 
   const loadSubmissions = useCallback(async () => {
     try {
-      let items: any[] = [];
-
-      // 1. Backend Manager Submissions API
-      try {
-        const queryParams = new URLSearchParams();
-        if (activeTab !== 'all') queryParams.set('status', activeTab);
-        if (search.trim()) queryParams.set('search', search.trim());
-        const res = await api.get<any>(`/manager/submissions?${queryParams.toString()}`);
-        if (res?.submissions) {
-          items = res.submissions;
-        }
-      } catch (apiErr) {
-        console.warn('[API fetch fallback to Supabase directly]', apiErr);
-      }
-
-      // 2. Direct Supabase Query Fallback
-      if (items.length === 0) {
-        const { data: dbLeads, error: dbErr } = await supabase
-          .from('leads')
-          .select('id, clientName, clientPhone, clientEmail, vehicleNo, status, customFields, assignee:assignedTo(id, fullName)')
-          .not('customFields', 'is', null)
-          .is('deletedAt', null)
-          .order('updatedAt', { ascending: false })
-          .limit(100);
-
-        if (!dbErr && dbLeads) {
-          items = dbLeads
-            .filter((l: any) => {
-              const cf = l.customFields;
-              return cf && typeof cf === 'object' && cf.policySubmission;
-            })
-            .map((l: any) => {
-              const cf = l.customFields as any;
-              const sub = cf.policySubmission || {};
-              return {
-                leadId: l.id,
-                clientName: l.clientName || 'Customer',
-                clientPhone: l.clientPhone || '',
-                vehicleNo: l.vehicleNo || 'N/A',
-                leadStatus: l.status,
-                assignee: l.assignee,
-                submission: sub,
-                updatedAt: sub.updatedAt || l.updatedAt
-              };
-            });
-        }
-      }
+      // The server decides whose forms this person may see (Manager and Admin: all staff)
+      const queryParams = new URLSearchParams();
+      if (search.trim()) queryParams.set('search', search.trim());
+      const res = await api.get<any>(`/manager/submissions?${queryParams.toString()}`);
+      const items: any[] = res?.submissions || [];
+      setLoadError('');
 
       // Local Filtering
       const filtered = items.filter((item: any) => {
@@ -201,8 +164,8 @@ export default function PolicyApprovalsScreen() {
       });
 
       setSubmissions(filtered);
-    } catch (e) {
-      console.warn('[Policy Approvals] Load failed:', e);
+    } catch (e: any) {
+      setLoadError(e?.message || 'Please check your internet and try again.');
     } finally {
       setLoading(false);
     }
@@ -410,130 +373,40 @@ export default function PolicyApprovalsScreen() {
     }
   };
 
-  const handleApprove = async (item: any) => {
-    Alert.alert(
-      'Approve Policy Documents',
-      `Confirm approval of policy documents for ${item.clientName} (${item.vehicleNo})?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Approve ✓',
-          onPress: async () => {
-            try {
-              const { data: dbLead } = await supabase
-                .from('leads')
-                .select('customFields')
-                .eq('id', item.leadId)
-                .single();
-
-              const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-              const prevSub = cf.policySubmission || {};
-
-              await supabase
-                .from('leads')
-                .update({
-                  customFields: {
-                    ...cf,
-                    policySubmission: {
-                      ...prevSub,
-                      status: 'Approved',
-                      reviewedAt: new Date().toISOString(),
-                      reviewedBy: user?.full_name || (user as any)?.fullName || 'Manager',
-                      updatedAt: new Date().toISOString(),
-                      history: [
-                        ...(prevSub.history || []),
-                        {
-                          action: 'APPROVED',
-                          by: user?.full_name || (user as any)?.fullName || 'Manager',
-                          userId: user?.id,
-                          timestamp: new Date().toISOString(),
-                          notes: 'Approved by Manager in Policy Approvals'
-                        }
-                      ]
-                    }
-                  }
-                })
-                .eq('id', item.leadId);
-
-              try {
-                await api.post('/manager/submissions', {
-                  leadId: item.leadId,
-                  action: 'APPROVE',
-                  notes: 'Approved by Manager in Policy Approvals'
-                });
-              } catch {}
-
-              Alert.alert('Approved ✓', 'Policy documents approved.');
-              loadSubmissions();
-            } catch (e: any) {
-              Alert.alert('Approval Failed', e.message || 'Could not approve');
-            }
-          }
-        }
-      ]
-    );
+  const handleApprove = async () => {
+    if (!approveItem || approving) return;
+    setApproving(true);
+    try {
+      await api.post('/manager/submissions', { leadId: approveItem.leadId, action: 'APPROVE' });
+      const name = approveItem.clientName;
+      setApproveItem(null);
+      Alert.alert('Approved ✓', `The policy form of ${name} is approved. The staff member has been informed.`);
+    } catch (e: any) {
+      setApproveItem(null);
+      Alert.alert('Not approved', e?.message || 'Could not approve. Please try again.');
+    } finally {
+      setApproving(false);
+      loadSubmissions();
+    }
   };
 
   const handleConfirmRevert = async () => {
-    if (!revertItem) return;
-    if (!revertReason.trim()) {
-      Alert.alert('Reason Required', 'Please provide a clear reason for returning the submission.');
+    if (!revertItem || reverting) return;
+    const reason = revertReason.trim();
+    if (!reason) {
+      Alert.alert('Reason Required', 'Please write why this form is being sent back.');
       return;
     }
 
     setReverting(true);
     try {
-      const reason = revertReason.trim();
-      const { data: dbLead } = await supabase
-        .from('leads')
-        .select('customFields')
-        .eq('id', revertItem.leadId)
-        .single();
-
-      const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-      const prevSub = cf.policySubmission || {};
-
-      await supabase
-        .from('leads')
-        .update({
-          customFields: {
-            ...cf,
-            policySubmission: {
-              ...prevSub,
-              status: 'Reverted',
-              revertReason: reason,
-              reviewedAt: new Date().toISOString(),
-              reviewedBy: user?.full_name || (user as any)?.fullName || 'Manager',
-              updatedAt: new Date().toISOString(),
-              history: [
-                ...(prevSub.history || []),
-                {
-                  action: 'REVERTED',
-                  by: user?.full_name || (user as any)?.fullName || 'Manager',
-                  userId: user?.id,
-                  timestamp: new Date().toISOString(),
-                  notes: reason
-                }
-              ]
-            }
-          }
-        })
-        .eq('id', revertItem.leadId);
-
-      try {
-        await api.post('/manager/submissions', {
-          leadId: revertItem.leadId,
-          action: 'REVERT',
-          notes: reason
-        });
-      } catch {}
-
-      Alert.alert('Reverted', 'Submission has been returned to the sales representative.');
+      await api.post('/manager/submissions', { leadId: revertItem.leadId, action: 'REVERT', revertReason: reason });
       setRevertItem(null);
       setRevertReason('');
+      Alert.alert('Reverted', 'The form was sent back to the staff member with your reason.');
       loadSubmissions();
     } catch (e: any) {
-      Alert.alert('Revert Failed', e.message || 'Could not revert');
+      Alert.alert('Not reverted', e?.message || 'Could not revert. Please try again.');
     } finally {
       setReverting(false);
     }
@@ -578,121 +451,39 @@ export default function PolicyApprovalsScreen() {
 
       // Upload policy file if attached
       if (pickedPolicyFile) {
-        try {
-          const base64Data = await FileSystem.readAsStringAsync(pickedPolicyFile.uri, {
-            encoding: FileSystem.EncodingType.Base64
-          });
-          const fileBytes = decode(base64Data);
-          const ext = pickedPolicyFile.name.split('.').pop() || 'pdf';
-          const storagePath = `lead-documents/${issueItem.leadId}/issued_company_policy_${Date.now()}.${ext}`;
-
-          const { data: uploadData, error: uploadErr } = await supabase.storage
-            .from('documents')
-            .upload(storagePath, fileBytes, {
-              contentType: pickedPolicyFile.type || 'application/pdf',
-              upsert: true
-            });
-
-          if (!uploadErr && uploadData) {
-            const { data: { publicUrl } } = supabase.storage
-              .from('documents')
-              .getPublicUrl(storagePath);
-            issuedPdfUrl = publicUrl;
-          }
-        } catch (uploadE) {
-          console.warn('[Policy document upload warning]', uploadE);
-        }
-      }
-
-      // Call backend API to properly create Policy record + Transaction + monthly sheet
-      // This is the primary path — it handles everything atomically
-      const startDate = new Date().toISOString();
-      const endDate = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString();
-
-      try {
-        const apiRes = await api.post<any>('/manager/submissions', {
-          leadId: issueItem.leadId,
-          action: 'UPLOAD_ISSUED_POLICY',
-          policyNumber: pNo,
-          provider: prov,
-          policyType: policyType || formData.policyType || 'Comprehensive',
-          totalPremium: prem,
-          paidAmount: paid,
-          pendingAmount: Math.max(0, prem - paid),
-          paymentMode: formData.paymentMode || 'Cash',
-          issuedPolicyPdfUrl: issuedPdfUrl,
-          visibleToSalesPerson: visibleToSales,
-          startDate,
-          endDate
+        const base64Data = await FileSystem.readAsStringAsync(pickedPolicyFile.uri, {
+          encoding: FileSystem.EncodingType.Base64
         });
-
-        if (apiRes?.success) {
-          Alert.alert('Policy Issued Successfully! 🎉', `Policy #${pNo} recorded and saved to renewals.`);
-          setIssueItem(null);
-          setPolicyNo('');
-          setPremium('');
-          setPaidAmount('');
-          setVisibleToSales(true);
-          setPickedPolicyFile(null);
-          loadSubmissions();
-          return;
-        }
-      } catch (apiErr) {
-        console.warn('[API UPLOAD_ISSUED_POLICY failed, falling back to direct Supabase]', apiErr);
+        const ext = pickedPolicyFile.name.split('.').pop() || 'pdf';
+        const storagePath = `lead-documents/${issueItem.leadId}/issued_company_policy_${Date.now()}.${ext}`;
+        const { error: uploadErr } = await supabase.storage
+          .from('documents')
+          .upload(storagePath, decode(base64Data), {
+            contentType: pickedPolicyFile.type || 'application/pdf',
+            upsert: true
+          });
+        if (uploadErr) throw new Error(`The policy file could not be uploaded: ${uploadErr.message}`);
+        issuedPdfUrl = supabase.storage.from('documents').getPublicUrl(storagePath).data.publicUrl;
       }
 
-      // Fallback: Direct Supabase DB update if API call failed
-      const { data: dbLead } = await supabase
-        .from('leads')
-        .select('customFields')
-        .eq('id', issueItem.leadId)
-        .single();
+      // The server creates the policy, payment entry, renewal and monthly sheet row together
+      await api.post<any>('/manager/submissions', {
+        leadId: issueItem.leadId,
+        action: issuedPdfUrl ? 'UPLOAD_ISSUED_POLICY' : 'ISSUE_POLICY',
+        policyNumber: pNo,
+        provider: prov,
+        policyType: policyType || formData.policyType || 'Comprehensive',
+        totalPremium: prem,
+        paidAmount: paid,
+        pendingAmount: Math.max(0, prem - paid),
+        paymentMode: formData.paymentMode || 'Cash',
+        issuedPolicyPdfUrl: issuedPdfUrl,
+        visibleToSalesPerson: visibleToSales,
+        startDate: new Date().toISOString(),
+        endDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString()
+      });
 
-      const cf = (dbLead?.customFields && typeof dbLead.customFields === 'object') ? (dbLead.customFields as any) : {};
-      const prevSub = cf.policySubmission || {};
-
-      await supabase
-        .from('leads')
-        .update({
-          status: 'Won',
-          customFields: {
-            ...cf,
-            policySubmission: {
-              ...prevSub,
-              status: 'Policy_Issued',
-              issuedPolicyNumber: pNo,
-              issuedProvider: prov,
-              issuedPremium: prem,
-              issuedPolicyPdfUrl: issuedPdfUrl || prevSub.issuedPolicyPdfUrl,
-              visibleToSalesPerson: visibleToSales,
-              issuedAt: new Date().toISOString(),
-              issuedBy: user?.full_name || (user as any)?.fullName || 'Manager',
-              updatedAt: new Date().toISOString(),
-              formData: {
-                ...prevSub.formData,
-                policyNumber: pNo,
-                provider: prov,
-                policyType: policyType || prevSub.formData?.policyType || 'Comprehensive',
-                totalPremium: prem,
-                paidAmount: paid,
-                pendingAmount: Math.max(0, prem - paid),
-              },
-              history: [
-                ...(prevSub.history || []),
-                {
-                  action: 'POLICY_ISSUED',
-                  by: user?.full_name || (user as any)?.fullName || 'Manager',
-                  userId: user?.id,
-                  timestamp: new Date().toISOString(),
-                  notes: `Policy #${pNo} issued (${prov}, ₹${prem})`
-                }
-              ]
-            }
-          }
-        })
-        .eq('id', issueItem.leadId);
-
-      Alert.alert('Policy Issued Successfully! 🎉', `Policy #${pNo} recorded.`);
+      Alert.alert('Policy Issued Successfully! 🎉', `Policy #${pNo} recorded and saved to renewals.`);
       setIssueItem(null);
       setPolicyNo('');
       setPremium('');
@@ -701,7 +492,7 @@ export default function PolicyApprovalsScreen() {
       setPickedPolicyFile(null);
       loadSubmissions();
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Could not issue policy');
+      Alert.alert('Policy not issued', err?.message || 'Could not issue policy');
     } finally {
       setIssuing(false);
     }
@@ -796,9 +587,9 @@ export default function PolicyApprovalsScreen() {
               <View style={styles.emptyIconCircle}>
                 <Ionicons name="shield-checkmark-outline" size={40} color="#94A3B8" />
               </View>
-              <Text style={styles.emptyTitle}>No Submissions Found</Text>
+              <Text style={styles.emptyTitle}>{loadError ? 'Could not load the forms' : 'No Submissions Found'}</Text>
               <Text style={styles.emptySubtitle}>
-                {search ? 'No results matched your search query.' : `No submissions found in this tab.`}
+                {loadError ? `${loadError} Tap refresh to try again.` : search ? 'No results matched your search query.' : `No submissions found in this tab.`}
               </Text>
             </View>
           }
@@ -814,9 +605,8 @@ export default function PolicyApprovalsScreen() {
             const isExpanded = !!expandedLeadIds[item.leadId];
             const isCompilingThis = compilingLeadId === item.leadId;
 
-            const grossPrem = formData.rsFromCustomer || formData.finalGrossPremium || formData.rate || '0';
+            const grossPrem = formData.totalPremium || formData.rsFromCustomer || formData.finalGrossPremium || formData.rate || '0';
             const netPrem = formData.netPremium || '0';
-            const insCo = formData.insCompany || formData.policyType || 'Comprehensive';
 
             return (
               <View style={styles.modernCard}>
@@ -843,7 +633,7 @@ export default function PolicyApprovalsScreen() {
                     <Text style={styles.subText}>Sales: <Text style={styles.subBold}>{salesName}</Text></Text>
                   </View>
                   {sub.submittedAt && (
-                    <Text style={styles.dateText}>{new Date(sub.submittedAt).toLocaleDateString('en-IN')}</Text>
+                    <Text style={styles.dateText}>{formatToDateMonthYear(sub.submittedAt)}</Text>
                   )}
                 </View>
 
@@ -859,9 +649,7 @@ export default function PolicyApprovalsScreen() {
                   </View>
                   <View style={styles.statTile}>
                     <Text style={styles.statTileLabel}>DOCUMENTS</Text>
-                    <Text style={[styles.statTileVal, { color: docs.length >= 7 ? '#059669' : '#D97706' }]}>
-                      {docs.length} / 7
-                    </Text>
+                    <Text style={styles.statTileVal}>{docs.length}</Text>
                   </View>
                 </View>
 
@@ -939,7 +727,7 @@ export default function PolicyApprovalsScreen() {
                 {/* 6. Expand / Collapse Full Details Toggle */}
                 <Pressable onPress={() => toggleExpand(item.leadId)} style={styles.expandToggleBtn}>
                   <Text style={styles.expandToggleText}>
-                    {isExpanded ? 'Hide Details' : `View Full Details & Documents (${docs.length})`}
+                    {isExpanded ? 'Hide Details' : `View Filled Form & Documents (${docs.length})`}
                   </Text>
                   <Ionicons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={14} color="#64748B" />
                 </Pressable>
@@ -947,54 +735,28 @@ export default function PolicyApprovalsScreen() {
                 {/* 7. Expanded Full Particulars & Document Grid */}
                 {isExpanded && (
                   <View style={styles.expandedDrawer}>
-                    <Text style={styles.drawerHeading}>Policy Particulars</Text>
-                    <View style={styles.drawerGrid}>
-                      {[
-                        { label: 'Registration No', value: formData.regNo || item.vehicleNo },
-                        { label: 'Policy Type', value: formData.policyType },
-                        { label: 'Customer Type', value: formData.customerType },
-                        { label: 'Vehicle Category', value: formData.vehicleType },
-                        { label: 'Expiry Date', value: formatToDateMonthYear(formData.expDate || item.expiryDate) || 'N/A' },
-                        { label: 'Mobile No 1', value: formData.mobileNo1 || item.clientPhone },
-                        { label: 'Mobile No 2', value: formData.mobileNo2 },
-                        { label: 'Approved Rate', value: formData.rate },
-                        { label: 'Rs From Customer', value: formData.rsFromCustomer },
-                        { label: 'Payment Mode', value: formData.paymentMode },
-                        ...(formData.paymentMode?.toLowerCase() === 'credit' ? [{ label: 'Due Date', value: formatToDateMonthYear(formData.dueDate) || formData.dueDate || 'N/A' }] : []),
-                        { label: 'NCB', value: formData.ncb },
-                        { label: 'NCB Confirmation SS', value: formData.ncbConfirmation },
-                        { label: 'IMP Date Msg SS', value: formData.impDateMsgSS },
-                        { label: 'Rate Confirmation SS', value: formData.rateConfirmationSS },
-                        { label: 'Hypothecation (HP)', value: formData.hpDetails || formData.hypothecation },
-                        { label: 'Vehicle Photo', value: formData.vehiclePhoto },
-                        { label: 'Body Type Matched', value: formData.bodyTypeMatched },
-                        { label: 'Inspection Status', value: formData.inspectionStatus },
-                        { label: 'Remarks / Description', value: formData.description },
-                        { label: 'Other Works', value: formData.otherWorks },
-                        { label: 'Google Form Submitted', value: formData.googleFormSubmitted },
-                        { label: 'No Jack Cover SS', value: formData.noJackCoverConfirmationSS },
-                        { label: 'IDV Breakup', value: formData.idvBreakup },
-                        { label: 'New Name', value: formData.newName },
-                        { label: 'mParivahan RC Status', value: formData.mparivahanRcStatus },
-                        { label: 'Amount Due Date Msg SS', value: formData.amountDueDateMsgSS },
-                      ].map((field, idx) => (
-                        <Pressable 
-                          key={idx} 
-                          style={styles.drawerGridCol} 
-                          onPress={() => copyToClipboard(field.value || 'N/A', field.label)}
-                        >
-                          <Text style={styles.drawerLbl}>{field.label.toUpperCase()}</Text>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
-                            <Text selectable={true} style={[styles.drawerVal, { marginTop: 0, flex: 1 }]}>
-                              {field.value || 'N/A'}
-                            </Text>
-                            {field.value && field.value !== 'N/A' && (
-                              <Ionicons name="copy-outline" size={10} color="#94A3B8" style={{ marginRight: 8 }} />
-                            )}
-                          </View>
-                        </Pressable>
-                      ))}
-                    </View>
+                    {policyFormSections(item).map((sec, i) => (
+                      <View key={sec.title} style={i ? { marginTop: 12 } : undefined}>
+                        <Text style={styles.drawerHeading}>{sec.title}</Text>
+                        <View style={styles.drawerGrid}>
+                          {sec.rows.map((field) => (
+                            <Pressable
+                              key={field.label}
+                              style={styles.drawerGridCol}
+                              onPress={() => copyToClipboard(field.value, field.label)}
+                            >
+                              <Text style={styles.drawerLbl}>{field.label.toUpperCase()}</Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
+                                <Text selectable style={[styles.drawerVal, { marginTop: 0, flex: 1 }]}>{field.value}</Text>
+                                {field.value !== 'N/A' && (
+                                  <Ionicons name="copy-outline" size={10} color="#94A3B8" style={{ marginRight: 8 }} />
+                                )}
+                              </View>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    ))}
 
                     <Text style={[styles.drawerHeading, { marginTop: 12 }]}>Uploaded Documents ({docs.length})</Text>
                     {docs.length === 0 ? (
@@ -1036,7 +798,7 @@ export default function PolicyApprovalsScreen() {
                       <>
                         <Pressable
                           style={[styles.toolBtn, styles.approveToolBtn]}
-                          onPress={() => handleApprove(item)}
+                          onPress={() => setApproveItem(item)}
                         >
                           <Ionicons name="checkmark-circle" size={15} color="#FFFFFF" />
                           <Text style={styles.approveToolBtnText}>Approve</Text>
@@ -1078,6 +840,29 @@ export default function PolicyApprovalsScreen() {
           }}
         />
       )}
+
+      {/* APPROVE MODAL */}
+      <Modal visible={!!approveItem} transparent animationType="fade" onRequestClose={() => !approving && setApproveItem(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeaderRow}>
+              <Ionicons name="checkmark-circle" size={22} color="#059669" />
+              <Text style={styles.modalHeaderTitle}>Approve this policy form?</Text>
+            </View>
+            <Text style={styles.modalHelpText}>
+              {approveItem?.clientName} ({approveItem?.vehicleNo}). The staff member will be informed.
+            </Text>
+            <View style={styles.modalBtnRow}>
+              <Pressable style={styles.modalCancelButton} onPress={() => setApproveItem(null)} disabled={approving}>
+                <Text style={styles.modalCancelButtonText}>Cancel</Text>
+              </Pressable>
+              <Pressable style={[styles.modalRevertButton, { backgroundColor: '#059669' }]} onPress={handleApprove} disabled={approving}>
+                {approving ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={styles.modalRevertButtonText}>Approve</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* REVERT MODAL */}
       <Modal visible={!!revertItem} transparent animationType="fade">

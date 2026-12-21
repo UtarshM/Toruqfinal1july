@@ -71,7 +71,12 @@ function PolicyExtrasInfo({ fd }: { fd: Record<string, string | undefined> }) {
     rows.push(['Inspection', fd.inspectionStatus || 'N/A'])
   }
   if (fd.rateType) rows.push(['Rate', fd.rateType])
+  rows.push(['Fuel Type', fd.fuelType || 'N/A'])
+  if (fd.gvw) rows.push(['GVW (kg)', fd.gvw])
   rows.push(['Body Type', fd.bodyType || 'N/A'])
+  if (fd.cfExpiryDate) rows.push(['CF Expiry', fd.cfExpiryDate])
+  if (fd.gujaratPermitExpiry) rows.push(['Gujarat Permit Expiry', fd.gujaratPermitExpiry])
+  if (fd.pucExpiryDate) rows.push(['PUC Expiry', fd.pucExpiryDate])
   if (fd.nationalPermitExpiry) rows.push(['National Permit Expiry', fd.nationalPermitExpiry])
   return (
     <>
@@ -218,7 +223,7 @@ export default function ManagerDocumentsPage() {
           visibleToSalesPerson
         })
       })
-      alert('Documents approved successfully! You can now download the merged 7-doc bundle and upload the issued policy PDF once received from the insurer.')
+      alert('Documents approved successfully! You can now download the merged PDF and upload the issued policy PDF once received from the insurer.')
       setApproveModalLead(null)
       fetchSubmissions()
     } catch (err: any) {
@@ -855,7 +860,7 @@ export default function ManagerDocumentsPage() {
                         {/* Left/Middle: Structured Form Details */}
                         <div className="lg:col-span-2 space-y-3">
                           <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">
-                            Form Submission Details (26 Fields)
+                            Filled Form
                           </h4>
                           
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
@@ -956,7 +961,7 @@ export default function ManagerDocumentsPage() {
                 Approve Documents for {approveModalLead.clientName}?
               </h3>
               <p className="text-xs text-center text-slate-500 mt-2">
-                Vehicle: <span className="font-mono font-bold text-slate-800">{approveModalLead.vehicleNo}</span>. This approves all 7 verified documents. You can download the bundle and share it with the insurer.
+                Vehicle: <span className="font-mono font-bold text-slate-800">{approveModalLead.vehicleNo}</span>. This approves the filled form and its documents. You can download the bundle and share it with the insurer.
               </p>
 
               <div className="mt-4 p-3 bg-slate-50 rounded-2xl border border-slate-100">

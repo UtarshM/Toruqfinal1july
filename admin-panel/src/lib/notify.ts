@@ -6,6 +6,7 @@ export interface NotifyPayload {
   title: string
   body: string
   type?: 'info' | 'success' | 'warning' | 'error' | 'action'
+    | 'policy_submission' | 'policy_approved' | 'policy_reverted' | 'policy_issued'
   entityType?: string
   entityId?: string
   data?: Record<string, any>

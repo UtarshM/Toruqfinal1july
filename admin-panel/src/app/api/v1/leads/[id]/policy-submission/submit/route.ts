@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
+import { notifyMany } from '@/lib/notify'
+import { getPolicyReviewers } from '@/lib/policy-reviewers'
 
 export async function POST(
   req: NextRequest,
@@ -36,16 +38,12 @@ export async function POST(
 
     const salesPersonName = lead.assignee?.fullName || context.name || 'Sales Executive'
     const salesPersonId = lead.assignee?.id || context.userId
-    const managerId = lead.assignee?.managerId || null
-
-    let managerName = 'Operations Manager'
-    if (managerId) {
-      const mUser = await prisma.user.findUnique({
-        where: { id: managerId },
-        select: { fullName: true }
-      })
-      if (mUser?.fullName) managerName = mUser.fullName
-    }
+    const reviewers = await getPolicyReviewers()
+    const managers = reviewers.filter((r) => r.isManager)
+    // The staff member's own manager, else the office's only manager
+    const manager = managers.find((m) => m.id === lead.assignee?.managerId) || (managers.length === 1 ? managers[0] : null)
+    const managerId = manager?.id || null
+    const managerName = manager?.fullName || 'Manager'
 
     const historyEntry = {
       action: 'SUBMITTED',
@@ -64,6 +62,8 @@ export async function POST(
       managerId,
       managerName,
       submittedAt: new Date().toISOString(),
+      // A new submission needs a new approval
+      documentsApprovedAt: null,
       revertReason: null,
       history: [...(submission.history || []), historyEntry],
       updatedAt: new Date().toISOString()
@@ -79,30 +79,24 @@ export async function POST(
       }
     })
 
-    // Create Notification for Manager
-    if (managerId) {
-      try {
-        await prisma.notification.create({
-          data: {
-            userId: managerId,
-            title: `📋 New Policy Submission: ${lead.clientName}`,
-            body: `${salesPersonName} submitted policy docs for ${lead.vehicleNo || 'vehicle'}. Review consolidated PDF & details.`,
-            type: 'policy_submission',
-            entityType: 'lead',
-            entityId: id,
-            data: {
-              leadId: id,
-              clientName: lead.clientName,
-              vehicleNo: lead.vehicleNo,
-              salesPersonName,
-              compiledPdfUrl: submission.compiledPdfUrl
-            }
-          }
-        })
-      } catch (notifErr) {
-        console.error('[submit] Error creating manager notification:', notifErr)
+    // Tell every Manager and Admin (in the app and on their phone)
+    await notifyMany(
+      reviewers.map((r) => r.id).filter((uid) => uid !== context.userId),
+      {
+        title: `📋 New Policy Submission: ${lead.clientName}`,
+        body: `${salesPersonName} submitted the policy form for ${lead.vehicleNo || 'vehicle'}. Please check it and approve or revert.`,
+        type: 'policy_submission',
+        entityType: 'lead',
+        entityId: id,
+        data: {
+          leadId: id,
+          clientName: lead.clientName,
+          vehicleNo: lead.vehicleNo,
+          salesPersonName,
+          compiledPdfUrl
+        }
       }
-    }
+    )
 
     return NextResponse.json({
       success: true,
