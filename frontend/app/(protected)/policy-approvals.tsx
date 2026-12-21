@@ -90,7 +90,10 @@ export default function PolicyApprovalsScreen() {
   const router = useRouter();
   const { user, hasPermission } = useAuth();
   const roleUpper = user?.role?.toUpperCase() || '';
-  const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || hasPermission('policy.approve'));
+  const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER'));
+  // Staff given "Can approve policies" check, approve and revert other people's forms; they never issue
+  const isApprover = hasPermission('policy.approve') && !roleUpper.includes('HR');
+  const canReview = (item: any) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id);
 
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
 
@@ -606,7 +609,7 @@ export default function PolicyApprovalsScreen() {
                         </>
                       )}
                     </Pressable>
-                  ) : isManagerOrAdmin ? (
+                  ) : canReview(item) ? (
                     <View style={{ flex: 1, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' }}>
                       <Text style={{ fontSize: 11, color: '#94A3B8', fontStyle: 'italic' }}>
                         No documents uploaded by Salesperson yet
@@ -702,7 +705,7 @@ export default function PolicyApprovalsScreen() {
                 )}
 
                 {/* 8. Manager Action Toolbar */}
-                {isManagerOrAdmin && (
+                {canReview(item) && (
                   <View style={styles.actionToolbar}>
                     {st === 'Pending_Review' && (
                       <>
@@ -727,7 +730,7 @@ export default function PolicyApprovalsScreen() {
                       </>
                     )}
 
-                    {(st === 'Approved' || st === 'Documents_Approved') && (
+                    {isManagerOrAdmin && (st === 'Approved' || st === 'Documents_Approved') && (
                       <Pressable
                         style={[styles.toolBtn, styles.issueToolBtn]}
                         onPress={() => {
@@ -744,7 +747,7 @@ export default function PolicyApprovalsScreen() {
                       </Pressable>
                     )}
 
-                    {(st === 'Issued' || st === 'Policy_Issued') && !hasIssuedPdf && (
+                    {isManagerOrAdmin && (st === 'Issued' || st === 'Policy_Issued') && !hasIssuedPdf && (
                       <Pressable
                         style={[styles.toolBtn, styles.issueToolBtn]}
                         onPress={() => handleAttachPolicyPdf(item)}

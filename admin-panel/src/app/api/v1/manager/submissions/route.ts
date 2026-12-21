@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { notifyLater } from '@/lib/notify'
-import { canApprovePolicies } from '@/lib/policy-reviewers'
+import { canApprovePolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
 import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
 
@@ -249,7 +249,7 @@ export async function POST(req: NextRequest) {
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   if (!canApprovePolicies(context)) {
-    return NextResponse.json({ error: 'Forbidden: You do not have the right to approve documents or upload issued policies.' }, { status: 403 })
+    return NextResponse.json({ error: 'Forbidden: You do not have the right to approve policy forms.' }, { status: 403 })
   }
 
   try {
@@ -271,6 +271,16 @@ export async function POST(req: NextRequest) {
 
     if (!lead) {
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    }
+
+    // Staff with the approval right only approve and revert, and never their own form
+    if (!isPolicyReviewer(context.role)) {
+      if (!['APPROVE', 'APPROVE_DOCS', 'REVERT'].includes(action)) {
+        return NextResponse.json({ error: 'You can approve and revert forms. Only a Manager or Admin can issue the policy.' }, { status: 403 })
+      }
+      if (lead.assignedTo === context.userId) {
+        return NextResponse.json({ error: 'This is your own form. A Manager or Admin must check it.' }, { status: 403 })
+      }
     }
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}

@@ -1783,7 +1783,7 @@ export default function UsersPage() {
                        />
                        <span>
                           <span className="block text-xs font-bold text-gray-800">Can approve policies</span>
-                          <span className="block text-xs text-gray-500">Checks, approves, reverts and issues the policy forms of all staff. The role stays the same.</span>
+                          <span className="block text-xs text-gray-500">Checks, approves and reverts the policy forms of other staff. The role stays the same.</span>
                        </span>
                     </label>
                  )}

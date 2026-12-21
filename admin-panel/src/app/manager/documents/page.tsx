@@ -124,7 +124,10 @@ interface PolicySubmissionItem {
 export default function ManagerDocumentsPage() {
   const { user, permissions } = useAuth()
   const role = (user?.role?.name || (typeof user?.role === 'string' ? user.role : '')).toUpperCase()
-  const isManagerOrAdmin = role.includes('MANAGER') || role.includes('ADMIN') || role.includes('SUPER') || permissions.includes('policy.approve')
+  const isManagerOrAdmin = role.includes('MANAGER') || role.includes('ADMIN') || role.includes('SUPER')
+  // Staff given "Can approve policies" check, approve and revert other people's forms; they never issue
+  const isApprover = permissions.includes('policy.approve') && !role.includes('HR')
+  const canReview = (item: PolicySubmissionItem) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id)
 
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialSearch = searchParams?.get('search') || ''
@@ -450,7 +453,7 @@ export default function ManagerDocumentsPage() {
     return formatDateTimeDMY(dateStr)
   }
 
-  if (user && !isManagerOrAdmin) {
+  if (user && !isManagerOrAdmin && !isApprover) {
     return (
       <AdminLayout>
         <div className="py-20 px-4 text-center max-w-md mx-auto space-y-4">
@@ -775,7 +778,7 @@ export default function ManagerDocumentsPage() {
                       )}
 
                       {/* Step 1 Action: Approve Documents (Only) */}
-                      {isPending && (
+                      {isPending && canReview(item) && (
                         <button
                           onClick={() => handleOpenApproveModal(item)}
                           className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-emerald-600/20 flex items-center gap-1.5 cursor-pointer"
@@ -786,7 +789,7 @@ export default function ManagerDocumentsPage() {
                       )}
 
                       {/* Step 2 Action: Upload Issued Policy PDF (Creates Policy) */}
-                      {(isDocsApproved || isPolicyIssued) && (
+                      {isManagerOrAdmin && (isDocsApproved || isPolicyIssued) && (
                         <button
                           onClick={() => handleOpenUploadPolicyModal(item)}
                           className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer ${
@@ -802,7 +805,7 @@ export default function ManagerDocumentsPage() {
                       )}
 
                       {/* Revert Button */}
-                      {(isPending || isDocsApproved) && (
+                      {(isPending || isDocsApproved) && canReview(item) && (
                         <button
                           onClick={() => { setRevertModalLead(item); setRevertReason(''); }}
                           className="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold transition-all border border-rose-200 cursor-pointer"
