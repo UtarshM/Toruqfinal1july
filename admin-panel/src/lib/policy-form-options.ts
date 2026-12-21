@@ -210,6 +210,14 @@ export const rateLabel = (policyType: unknown): string => (isManualRate(policyTy
 export const reviewRateLabel = (fd: { policyType?: unknown; rateEdited?: unknown } | null | undefined): string =>
   !isManualRate(fd?.policyType) && fd?.rateEdited ? 'Approved Rate (edited by hand)' : rateLabel(fd?.policyType)
 
+/** Set the rate by hand. Rs from Customer follows while it still equals the rate; an amount staff typed stays. */
+export const withEditedRate = <T extends { rate?: unknown; rsFromCustomer?: unknown }>(fd: T, rate: string, rateEdited: boolean) => ({
+  ...fd,
+  rate,
+  rateEdited,
+  rsFromCustomer: String(fd.rsFromCustomer ?? '').trim() === String(fd.rate ?? '').trim() ? rate : fd.rsFromCustomer,
+})
+
 export const CUSTOMER_CATEGORIES = [
   'OPC-Our Premium Customer',
   'SVC Single Vehicle Customer',

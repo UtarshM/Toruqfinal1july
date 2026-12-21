@@ -50,6 +50,14 @@ export const rateLabel = (policyType: any): string => (isManualRate(policyType) 
 export const reviewRateLabel = (fd: any): string =>
   !isManualRate(fd?.policyType) && fd?.rateEdited ? 'Approved Rate (edited by hand)' : rateLabel(fd?.policyType);
 
+/** Set the rate by hand. Rs from Customer follows while it still equals the rate; an amount staff typed stays. */
+export const withEditedRate = (fd: any, rate: string, rateEdited: boolean) => ({
+  ...fd,
+  rate,
+  rateEdited,
+  rsFromCustomer: String(fd.rsFromCustomer ?? '').trim() === String(fd.rate ?? '').trim() ? rate : fd.rsFromCustomer,
+});
+
 export const CUSTOMER_CATEGORY_OPTIONS: Option[] = opts([
   'OPC-Our Premium Customer',
   'SVC Single Vehicle Customer',

@@ -59,7 +59,7 @@ import {
   VEHICLE_CLASS_OPTIONS,
   VEHICLE_SUB_OPTIONS,
   CUSTOMER_CATEGORY_OPTIONS,
-  isManualRate,
+  isManualRate, withEditedRate,
   rateLabel,
   VC_PRIVATE,
   GCV_HEAVY,
@@ -1679,13 +1679,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     <FormField
                       label={formData.rateEdited ? 'Approved Rate (₹) - edited by hand' : 'Approved Rate (₹) - auto, you can edit'}
                       value={formData.rate}
-                      onChange={(v: string) => setFormData((prev: any) => ({ ...prev, rate: v.replace(/[^0-9.]/g, ''), rateEdited: true }))}
+                      onChange={(v: string) => setFormData((prev: any) => withEditedRate(prev, v.replace(/[^0-9.]/g, ''), true))}
                       placeholder={quoteStatus === 'loading' ? 'Calculating…' : 'Select company and enter premiums, or type'}
                       keyboardType="number-pad"
                     />
                   )}
                   {!manualRate && !!formData.rateEdited && !!quotedRate && quotedRate !== String(formData.rate) && (
-                    <Pressable onPress={() => setFormData((prev: any) => ({ ...prev, rate: quotedRate, rateEdited: false }))} style={{ paddingVertical: 6, marginTop: -4, marginBottom: 6 }}>
+                    <Pressable onPress={() => setFormData((prev: any) => withEditedRate(prev, quotedRate, false))} style={{ paddingVertical: 6, marginTop: -4, marginBottom: 6 }}>
                       <Text style={{ fontSize: 12, fontWeight: '800', color: Colors.primary }}>Use calculated rate ₹{quotedRate}</Text>
                     </Pressable>
                   )}
