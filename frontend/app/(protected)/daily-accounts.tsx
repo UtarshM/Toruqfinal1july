@@ -15,6 +15,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import Sidebar from '../../src/components/Sidebar';
@@ -136,6 +137,7 @@ export default function DailyAccountsScreen() {
   const [staff, setStaff] = useState<Staff[]>([]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const insets = useSafeAreaInsets(); // keeps Save above the phone's navigation buttons
   const [form, setForm] = useState<FormState>(emptyForm(todayIST()));
   const [saving, setSaving] = useState(false);
   const [staffFocus, setStaffFocus] = useState(false);
@@ -538,7 +540,7 @@ export default function DailyAccountsScreen() {
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={() => setSheetOpen(false)}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Pressable style={styles.modalOverlay} onPress={() => setSheetOpen(false)}>
-            <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <Pressable style={[styles.sheet, { paddingBottom: insets.bottom }]} onPress={(e) => e.stopPropagation()}>
               <View style={styles.sheetHandle} />
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 24 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
