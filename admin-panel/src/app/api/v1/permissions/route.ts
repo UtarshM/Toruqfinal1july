@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   try {
     // Makes sure the permission exists, so no SQL has to be run by hand
     await prisma.permission.createMany({
-      data: [{ name: POLICY_APPROVE, description: 'Check, approve, revert and issue policy forms of all staff' }],
+      data: [{ name: POLICY_APPROVE, description: 'Check, approve and revert the policy forms of all staff' }],
       skipDuplicates: true,
     })
     const permissions = await prisma.permission.findMany({

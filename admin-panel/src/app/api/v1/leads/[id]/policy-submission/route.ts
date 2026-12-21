@@ -67,7 +67,7 @@ export async function GET(
     if (!lead) {
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
     }
-    const refused = refusePolicyForm(context, lead)
+    const refused = refusePolicyForm(context, lead, true)
     if (refused) return refused
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}

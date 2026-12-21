@@ -7,16 +7,19 @@ export function isPolicyReviewer(role: string | null | undefined): boolean {
   return !r.includes('HR') && (r.includes('MANAGER') || r.includes('ADMIN') || r.includes('SUPER'))
 }
 
-/** Given to one person in Users: checks, approves, reverts and issues forms, and nothing else of a manager's. */
+/** Given to one person in Users: checks, approves and reverts other people's forms, and nothing else of a manager's. */
 export const POLICY_APPROVE = 'policy.approve'
 
 export function canApprovePolicies(context: { role: string; permissions: string[] }): boolean {
   return isPolicyReviewer(context.role) || (context.permissions.includes(POLICY_APPROVE) && !context.role.toUpperCase().includes('HR'))
 }
 
-/** A policy form is only for the staff member who has the lead, and for reviewers. Returns the refusal, or null. */
-export function refusePolicyForm(context: { userId: string; role: string; permissions: string[] }, lead: { assignedTo: string | null }) {
-  if (lead.assignedTo === context.userId || canApprovePolicies(context)) return null
+/**
+ * A policy form is only for the staff member who has the lead, and for reviewers. Returns the refusal, or null.
+ * `viewOnly` also lets in staff who were given policy approval: they read forms and PDFs but never change them.
+ */
+export function refusePolicyForm(context: { userId: string; role: string; permissions: string[] }, lead: { assignedTo: string | null }, viewOnly = false) {
+  if (lead.assignedTo === context.userId || isPolicyReviewer(context.role) || (viewOnly && canApprovePolicies(context))) return null
   return NextResponse.json({ error: 'This policy form belongs to another staff member. Please ask your manager.' }, { status: 403 })
 }
 
