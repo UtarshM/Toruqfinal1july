@@ -421,7 +421,10 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     setFormData((prev: any) => {
       const next: any = { ...prev, policyType: val };
       // A calculated rate must not stay as a hand-typed one, or the other way round
-      if (isManualRate(val) !== isManualRate(prev.policyType)) next.rate = '';
+      if (isManualRate(val) !== isManualRate(prev.policyType)) {
+        next.rate = '';
+        next.rateEdited = false;
+      }
       if (!showsNcb(val)) {
         next.ncbStatus = '';
         next.ncb = '';
@@ -466,6 +469,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
   const [rateCategories, setRateCategories] = useState<{ id: string; name: string }[]>([]);
   const [rateCompanies, setRateCompanies] = useState<{ id: string; name: string }[]>([]);
   const [rateRelationships, setRateRelationships] = useState<{ companyId: string; categoryId: string; companyName: string }[]>([]);
+  const [quotedRate, setQuotedRate] = useState('');
   const [quoteStatus, setQuoteStatus] = useState<'idle' | 'loading' | 'found' | 'notfound' | 'error'>('idle');
   const [quoteRemarks, setQuoteRemarks] = useState('');
 
@@ -543,14 +547,17 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     const name = segmentOptions.find((o) => o.value === id)?.label || '';
     setFormData((prev: any) => {
       if (prev.rateCategoryId === id) return prev;
-      return { ...prev, rateCategoryId: id, rateCategoryName: name, rateCompanyId: '', rateCompanyName: '', rate: isManualRate(prev.policyType) ? prev.rate : '' };
+      return { ...prev, rateCategoryId: id, rateCategoryName: name, rateCompanyId: '', rateCompanyName: '', rate: isManualRate(prev.policyType) ? prev.rate : '', rateEdited: false };
     });
   };
 
   const handleRateCompanyChange = (id: string) => {
     const name = companyOptions.find((o) => o.value === id)?.label || '';
-    setFormData((prev: any) => ({ ...prev, rateCompanyId: id, rateCompanyName: name, insCompany: name }));
+    setFormData((prev: any) => ({ ...prev, rateCompanyId: id, rateCompanyName: name, insCompany: name, rateEdited: false }));
   };
+
+  const handlePremiumChange = (key: 'netPremium' | 'totalPremium', v: string) =>
+    setFormData((prev: any) => ({ ...prev, [key]: v.replace(/[^0-9.]/g, ''), rateEdited: false }));
 
   // Approved Rate from the server (debounced). Rs from Customer defaults to the rate when empty.
   const quoteCompanyId = String(formData.rateCompanyId || '');
@@ -562,6 +569,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     if (manualRate || !quoteCompanyId || !(quoteNet > 0) || !(quoteTotal > 0)) {
       setQuoteStatus('idle');
       setQuoteRemarks('');
+      setQuotedRate('');
       return;
     }
     let alive = true;
@@ -578,16 +586,19 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
         if (res?.found && res.rate !== null && res.rate !== undefined) {
           const rate = String(res.rate);
           setQuoteStatus('found');
+          setQuotedRate(rate);
           setQuoteRemarks(String(res.remarks || ''));
           setFormData((prev: any) => ({
             ...prev,
-            rate,
+            // A rate typed over the calculated one stays until the company or a premium changes
+            rate: prev.rateEdited ? prev.rate : rate,
             rsFromCustomer: String(prev.rsFromCustomer ?? '').trim() ? prev.rsFromCustomer : rate,
           }));
         } else {
           setQuoteStatus(res?.found ? 'idle' : 'notfound');
           setQuoteRemarks('');
-          if (!res?.found) setFormData((prev: any) => ({ ...prev, rate: '' }));
+          setQuotedRate('');
+          if (!res?.found) setFormData((prev: any) => (prev.rateEdited ? prev : { ...prev, rate: '' }));
         }
       } catch {
         if (alive) setQuoteStatus('error');
@@ -1660,16 +1671,27 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                       placeholder={companyOptions.length ? 'Select Insurance Company' : 'No companies for this segment'}
                     />
                   )}
-                  <FormField label="Net Premium (₹)" value={formData.netPremium} onChange={(v: string) => handleFieldChange('netPremium', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 15000" keyboardType="number-pad" />
-                  <FormField label="Total Premium (with GST) (₹)" value={formData.totalPremium} onChange={(v: string) => handleFieldChange('totalPremium', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 17700" keyboardType="number-pad" />
+                  <FormField label="Net Premium (₹)" value={formData.netPremium} onChange={(v: string) => handlePremiumChange('netPremium', v)} placeholder="e.g. 15000" keyboardType="number-pad" />
+                  <FormField label="Total Premium (with GST) (₹)" value={formData.totalPremium} onChange={(v: string) => handlePremiumChange('totalPremium', v)} placeholder="e.g. 17700" keyboardType="number-pad" />
                   {manualRate ? (
                     <FormField label="Third Party Rate (₹) - enter manually" value={formData.rate} onChange={(v: string) => handleFieldChange('rate', v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 5900" keyboardType="number-pad" />
                   ) : (
-                    <FormField label="Approved Rate (auto)" value={formData.rate} placeholder={quoteStatus === 'loading' ? 'Calculating…' : 'Select company and enter premiums'} editable={false} />
+                    <FormField
+                      label={formData.rateEdited ? 'Approved Rate (₹) - edited by hand' : 'Approved Rate (₹) - auto, you can edit'}
+                      value={formData.rate}
+                      onChange={(v: string) => setFormData((prev: any) => ({ ...prev, rate: v.replace(/[^0-9.]/g, ''), rateEdited: true }))}
+                      placeholder={quoteStatus === 'loading' ? 'Calculating…' : 'Select company and enter premiums, or type'}
+                      keyboardType="number-pad"
+                    />
+                  )}
+                  {!manualRate && !!formData.rateEdited && !!quotedRate && quotedRate !== String(formData.rate) && (
+                    <Pressable onPress={() => setFormData((prev: any) => ({ ...prev, rate: quotedRate, rateEdited: false }))} style={{ paddingVertical: 6, marginTop: -4, marginBottom: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: Colors.primary }}>Use calculated rate ₹{quotedRate}</Text>
+                    </Pressable>
                   )}
                   {quoteStatus === 'notfound' && (
                     <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: -4, marginBottom: 8 }}>
-                      No rate set for this company/segment
+                      No rate set for this company/segment. You can type it.
                     </Text>
                   )}
                   {quoteStatus === 'error' && (

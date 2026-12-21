@@ -46,6 +46,10 @@ export function normalizePolicyType(raw: any): string {
 export const isManualRate = (policyType: any): boolean => normalizePolicyType(policyType) === POLICY_TYPE_THIRD_PARTY;
 export const rateLabel = (policyType: any): string => (isManualRate(policyType) ? 'Third Party Rate' : 'Approved Rate');
 
+/** Label for the people reviewing the form: also says when staff typed over the calculated rate. */
+export const reviewRateLabel = (fd: any): string =>
+  !isManualRate(fd?.policyType) && fd?.rateEdited ? 'Approved Rate (edited by hand)' : rateLabel(fd?.policyType);
+
 export const CUSTOMER_CATEGORY_OPTIONS: Option[] = opts([
   'OPC-Our Premium Customer',
   'SVC Single Vehicle Customer',

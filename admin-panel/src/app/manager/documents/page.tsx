@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import { fetchApi } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { rateLabel } from '@/lib/policy-form-options'
+import { reviewRateLabel } from '@/lib/policy-form-options'
 import { formatToDateMonthYear, isCreditPaymentMode, paymentModeLabel, showsReceivedBaki } from '@/components/leads/LeadPolicySubmissionModal'
 import { normalizeNcbStatus, showsNcbAndInspection, NCB_WITHOUT, computeBaki } from '@/lib/policy-form-options'
 import { formatDateDMY, formatDateTimeDMY } from '@/lib/date-format'
@@ -380,7 +380,7 @@ export default function ManagerDocumentsPage() {
             <div className="flex justify-between"><span className="text-slate-500">Insurance Company:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCompanyName || sub.formData?.insCompany || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Net Premium:</span> <span className="font-bold text-slate-900">{sub.formData?.netPremium ? `₹${sub.formData.netPremium}` : 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Total Premium (with GST):</span> <span className="font-bold text-slate-900">{sub.formData?.totalPremium ? `₹${sub.formData.totalPremium}` : 'N/A'}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">{rateLabel(sub.formData?.policyType)}:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">{reviewRateLabel(sub.formData)}:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Rate Confirm Screenshot:</span> <span className="font-bold text-slate-900">{sub.formData?.rateConfirmationSS || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Rs from Customer:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900">{sub.formData?.paymentMode ? paymentModeLabel(sub.formData.paymentMode) : 'N/A'}</span></div>
@@ -900,7 +900,7 @@ export default function ManagerDocumentsPage() {
                                 <div className="flex justify-between"><span className="text-slate-500">Insurance Company:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCompanyName || sub.formData?.insCompany || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Net Premium:</span> <span className="font-bold text-slate-900">{sub.formData?.netPremium ? `₹${sub.formData.netPremium}` : 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Total Premium (with GST):</span> <span className="font-bold text-slate-900">{sub.formData?.totalPremium ? `₹${sub.formData.totalPremium}` : 'N/A'}</span></div>
-                                <div className="flex justify-between"><span className="text-slate-500">{rateLabel(sub.formData?.policyType)}:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
+                                <div className="flex justify-between"><span className="text-slate-500">{reviewRateLabel(sub.formData)}:</span> <span className="font-bold text-slate-900">{sub.formData?.rate || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Rate Confirm Screenshot:</span> <span className="font-bold text-slate-900">{sub.formData?.rateConfirmationSS || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Rs from Customer:</span> <span className="font-bold text-emerald-700">₹{sub.formData?.rsFromCustomer || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Payment Mode:</span> <span className="font-bold text-slate-900">{sub.formData?.paymentMode ? paymentModeLabel(sub.formData.paymentMode) : 'N/A'}</span></div>
