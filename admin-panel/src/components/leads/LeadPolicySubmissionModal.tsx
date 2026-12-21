@@ -683,6 +683,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       if (res?.submission) {
         setSubmission(res.submission)
       }
+      if (res?.skipped?.length) alert(`These files could not be read and are not in the PDF:\n\n• ${res.skipped.join('\n• ')}\n\nPlease upload them again as a JPG photo or a PDF without a password.`)
       alert(res?.submission?.companyPdfUrl || res?.companyPdfUrl
         ? 'Two PDFs are ready: Company PDF (to send to the insurance company) and Full PDF (internal, all documents).'
         : 'Full PDF (internal) is ready. No company documents (RC, Quotation, PYP, PAN, Aadhaar, GST, Cheque, Inspection) were uploaded, so there is no Company PDF.')

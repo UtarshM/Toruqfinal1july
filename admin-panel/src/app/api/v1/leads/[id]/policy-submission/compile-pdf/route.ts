@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import prisma from '@/lib/prisma'
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib'
 
+export const maxDuration = 60
+
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -64,6 +66,28 @@ export async function POST(
 
     const formData = bodyFormData || submission.formData || {}
 
+    // Download every file once, all at the same time; both PDFs use the same copies
+    const storageHost = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co').host
+    const files = new Map<any, Buffer>()
+    const skipped = new Set<string>()
+    await Promise.all(documents.map(async (doc: any) => {
+      try {
+        if (doc.storagePath) {
+          const { data } = await supabaseAdmin.storage.from('documents').download(doc.storagePath)
+          if (data) files.set(doc, Buffer.from(await data.arrayBuffer()))
+        }
+        if (!files.has(doc) && doc.filePath) {
+          const url = new URL(doc.filePath, 'https://admin-panel-delta-steel.vercel.app')
+          if (url.host === storageHost || url.host === 'admin-panel-delta-steel.vercel.app') {
+            const res = await fetch(url, { signal: AbortSignal.timeout(20000) })
+            if (res.ok) files.set(doc, Buffer.from(await res.arrayBuffer()))
+          }
+        }
+      } catch (dlErr) {
+        console.warn(`[compile-pdf] Could not download doc ${doc.fileName}:`, dlErr)
+      }
+    }))
+
     const buildBundle = async (docs: any[]) => {
     // 1. Create a new merged PDF document for uploaded document files
     const mergedPdf = await PDFDocument.create()
@@ -72,36 +96,14 @@ export async function POST(
     // 2. Append all uploaded Document Pages (PDFs & Images)
     for (let dIdx = 0; dIdx < docs.length; dIdx++) {
       const doc = docs[dIdx]
-      let fileBuffer: Buffer | null = null
-
-      try {
-        if (doc.storagePath) {
-          const { data: fileData, error: downloadError } = await supabaseAdmin.storage
-            .from('documents')
-            .download(doc.storagePath)
-
-          if (!downloadError && fileData) {
-            fileBuffer = Buffer.from(await fileData.arrayBuffer())
-          }
-        }
-
-        if (!fileBuffer && doc.filePath) {
-          const fileUrl = doc.filePath.startsWith('http') ? doc.filePath : `https://admin-panel-delta-steel.vercel.app${doc.filePath}`
-          const fetchRes = await fetch(fileUrl)
-          if (fetchRes.ok) {
-            fileBuffer = Buffer.from(await fetchRes.arrayBuffer())
-          }
-        }
-      } catch (dlErr) {
-        console.warn(`[compile-pdf] Could not download doc ${doc.fileName}:`, dlErr)
-      }
-
+      const fileBuffer = files.get(doc)
       if (!fileBuffer) {
-        console.warn(`[compile-pdf] Document buffer empty for ${doc.fileName}`)
+        skipped.add(doc.fileName || doc.category)
         continue
       }
 
-      const isPdf = doc.fileName?.toLowerCase().endsWith('.pdf') || doc.fileType === 'application/pdf'
+      // Go by what the file really is; phone file names are often wrong
+      const isPdf = fileBuffer.subarray(0, 1024).includes('%PDF')
       const catInfo = getDocCategoryIndex(doc, docs)
 
       if (isPdf) {
@@ -130,12 +132,13 @@ export async function POST(
             mergedPdf.addPage(p)
           })
         } catch (pdfErr) {
+          skipped.add(doc.fileName || doc.category)
           console.error(`[compile-pdf] Error copying pages from PDF ${doc.fileName}:`, pdfErr)
         }
       } else {
         // Image embedding (PNG, JPEG, etc.)
         try {
-          const isJpg = doc.fileName?.toLowerCase().endsWith('.jpg') || doc.fileName?.toLowerCase().endsWith('.jpeg')
+          const isJpg = fileBuffer[0] === 0xff && fileBuffer[1] === 0xd8
           const embeddedImage = isJpg ? await mergedPdf.embedJpg(fileBuffer) : await mergedPdf.embedPng(fileBuffer)
 
           const imgPage = mergedPdf.addPage([595.28, 841.89]) // A4
@@ -178,6 +181,7 @@ export async function POST(
             height: finalH
           })
         } catch (imgErr) {
+          skipped.add(doc.fileName || doc.category)
           console.error(`[compile-pdf] Error embedding image ${doc.fileName}:`, imgErr)
         }
       }
@@ -187,6 +191,9 @@ export async function POST(
     }
 
     const mergedPdf = await buildBundle(documents)
+    if (mergedPdf.getPageCount() === 0) {
+      return NextResponse.json({ error: `These files could not be read: ${[...skipped].join(', ')}. Please upload them again as a JPG photo or a PDF without a password.` }, { status: 422 })
+    }
     const companyDocs = documents.filter((d: any) => COMPANY_CATEGORIES.includes(d.category))
 
     // 4. Save consolidated PDF to Supabase Storage
@@ -229,6 +236,7 @@ export async function POST(
     // 5. Update lead state
     const updatedSubmission = {
       ...submission,
+      documents: rawDocuments,
       compiledPdfUrl: compiledPublicUrl,
       compiledStoragePath,
       companyPdfUrl,
@@ -251,6 +259,7 @@ export async function POST(
       success: true,
       compiledPdfUrl: compiledPublicUrl,
       companyPdfUrl,
+      skipped: [...skipped],
       submission: updatedSubmission
     })
   } catch (err: any) {

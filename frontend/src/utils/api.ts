@@ -135,7 +135,7 @@ async function getValidToken(): Promise<string | null> {
   }
 }
 
-async function request<T = any>(method: string, path: string, body?: any, isRetry = false): Promise<T> {
+async function request<T = any>(method: string, path: string, body?: any, isRetry = false, timeoutMs = 25000): Promise<T> {
   let token = await getValidToken();
 
   const headers: Record<string, string> = {
@@ -159,7 +159,7 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
     const response = await Promise.race([
       fetch(url, config),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Timeout after 25s (${method} ${url}, auth=${token ? 'yes' : 'no'})`)), 25000)
+        setTimeout(() => reject(new Error(`Timeout after ${timeoutMs / 1000}s (${method} ${url}, auth=${token ? 'yes' : 'no'})`)), timeoutMs)
       ),
     ]);
     if (!response.ok) {
@@ -167,7 +167,7 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
       if (response.status === 401 && !isRetry) {
         const refreshed = await safeRefreshToken();
         if (refreshed) {
-          return request<T>(method, path, body, true);
+          return request<T>(method, path, body, true, timeoutMs);
         }
       }
 
@@ -205,7 +205,7 @@ async function request<T = any>(method: string, path: string, body?: any, isRetr
 
 export const api = {
   get: <T = any>(path: string) => request<T>('GET', path),
-  post: <T = any>(path: string, body?: any) => request<T>('POST', path, body),
+  post: <T = any>(path: string, body?: any, timeoutMs?: number) => request<T>('POST', path, body, false, timeoutMs),
   put: <T = any>(path: string, body?: any) => request<T>('PUT', path, body),
   patch: <T = any>(path: string, body?: any) => request<T>('PATCH', path, body),
   delete: <T = any>(path: string, body?: any) => request<T>('DELETE', path, body),

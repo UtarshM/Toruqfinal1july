@@ -179,7 +179,7 @@ export async function POST(
         uploadedBy: context.userId
       }
       const otherDocs = updatedDocs.filter((d: any) => d.category !== document.category)
-      const categoryDocs = updatedDocs.filter((d: any) => d.category === document.category)
+      const categoryDocs = updatedDocs.filter((d: any) => d.category === document.category && d.id !== docEntry.id)
       if (categoryDocs.length >= 15) {
         return NextResponse.json({ error: `Cannot upload more than 15 files for ${document.categoryLabel || document.category}` }, { status: 400 })
       }

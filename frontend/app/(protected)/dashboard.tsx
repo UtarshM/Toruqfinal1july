@@ -20,7 +20,6 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { api } from '../../src/utils/api';
-import { leadsService } from '../../src/services/leads';
 import { useCacheStore } from '../../src/store/cacheStore';
 import AppFooter from '../../src/components/AppFooter';
 import Sidebar from '../../src/components/Sidebar';
@@ -144,67 +143,13 @@ export default function DashboardScreen() {
     const cleanReg = rawV.replace(/[^A-Za-z0-9]/g, '');
     setMakePolicySearching(true);
     try {
-      let found = recentLeads.find((l) => {
-        const v = (l.vehicleNo || l.vehicle_no || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-        return v === cleanReg;
-      });
-
-      if (!found) {
-        const localMatches = await leadsService.listLocal({ search: cleanReg, limit: 1 });
-        if (localMatches && localMatches.length > 0) {
-          found = {
-            id: localMatches[0].id,
-            vehicleNo: localMatches[0].vehicle_no,
-            clientName: localMatches[0].client_name,
-            clientPhone: localMatches[0].client_phone,
-            expiryDate: localMatches[0].expiry_date,
-            status: localMatches[0].status,
-          };
-        }
-      }
-
-      if (!found) {
-        const searchRes = await api.get<any>(`/leads?search=${encodeURIComponent(cleanReg)}&limit=1`).catch(() => null);
-        const data = searchRes?.data || searchRes?.leads || searchRes || [];
-        if (Array.isArray(data) && data.length > 0) {
-          found = data[0];
-        }
-      }
-
-      if (found) {
-        handleOpenPolicyForLead(found);
-        return;
-      }
-
-      const cName = makePolicyClientName.trim() || 'New Customer';
-      const cPhone = makePolicyPhone.trim();
-      let createdLead: any = null;
-
-      try {
-        const createRes = await api.post<any>('/leads', {
-          vehicleNo: cleanReg,
-          clientName: cName,
-          clientPhone: cPhone || undefined,
-          status: 'interested',
-        });
-        createdLead = createRes?.data || createRes?.lead || createRes;
-      } catch (postErr) {
-        console.warn('Backend lead creation failed, generating local lead record:', postErr);
-      }
-
-      if (createdLead && createdLead.id) {
-        handleOpenPolicyForLead(createdLead);
-      } else {
-        handleOpenPolicyForLead({
-          id: `temp-${Date.now()}`,
-          vehicleNo: cleanReg,
-          clientName: cName,
-          clientPhone: cPhone,
-          status: 'interested',
-        });
-      }
+      // The server finds the vehicle's lead or creates one. Never open the form without a saved
+      // lead: nothing typed or uploaded in it could reach the manager.
+      const res = await api.post<any>('/leads/start-policy', { vehicleNo: cleanReg, clientName: rawName, clientPhone: rawPhone });
+      if (!res?.lead?.id) throw new Error('Could not open the policy form. Please try again.');
+      handleOpenPolicyForLead(res.lead);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not open policy form');
+      Alert.alert('Form not opened', err?.message || 'Could not open policy form');
     } finally {
       setMakePolicySearching(false);
     }
