@@ -1,5 +1,5 @@
 import { formatToDateMonthYear, PAYMENT_MODE_OPTIONS } from '../components/LeadPolicySubmissionModal';
-import { computeBaki, isChequeMode, NCB_WITHOUT, rateLabel, showsReceivedBaki } from '../components/policyFormOptions';
+import { computeBaki, isChequeMode, NCB_WITHOUT, reviewRateLabel, showsReceivedBaki } from '../components/policyFormOptions';
 
 type Row = { label: string; value: string };
 
@@ -50,7 +50,7 @@ export function policyFormSections(item: any): { title: string; rows: Row[] }[] 
         row('Insurance Company', text(fd.rateCompanyName || fd.insCompany)),
         row('Net Premium', rs(fd.netPremium)),
         row('Total Premium (with GST)', rs(fd.totalPremium)),
-        row(rateLabel(fd.policyType), rs(fd.rate)),
+        row(reviewRateLabel(fd), rs(fd.rate)),
         row('Rs from Customer', rs(fd.rsFromCustomer)),
         row('Payment Mode', text(modeLabel)),
         ...(isChequeMode(mode)

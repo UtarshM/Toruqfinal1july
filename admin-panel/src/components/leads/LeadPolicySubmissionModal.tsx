@@ -281,7 +281,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const [rateCompanies, setRateCompanies] = useState<RateOption[]>([])
   const [rateRelations, setRateRelations] = useState<RateRelation[]>([])
   const [quoteLoadingKey, setQuoteLoadingKey] = useState('')
-  const [quoteResult, setQuoteResult] = useState<{ key: string; found: boolean; remarks: string } | null>(null)
+  const [quoteResult, setQuoteResult] = useState<{ key: string; found: boolean; remarks: string; rate: string } | null>(null)
   // Inputs of the loaded submission — avoids re-quoting a saved rate on open
   const lastQuoteKeyRef = useRef<string>('')
 
@@ -314,6 +314,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
   const currentQuoteKey = quoteKey(formData)
   const quoteLoading = !!currentQuoteKey && quoteLoadingKey === currentQuoteKey
   const quoteNotFound = !!currentQuoteKey && quoteResult?.key === currentQuoteKey && !quoteResult.found
+  const quotedRate = currentQuoteKey && quoteResult?.key === currentQuoteKey ? quoteResult.rate : ''
   const quoteRemarks = currentQuoteKey && quoteResult?.key === currentQuoteKey && quoteResult.found ? quoteResult.remarks : ''
 
   useEffect(() => {
@@ -332,10 +333,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
         if (cancelled) return
         const found = !!res?.found
         const rate = found && res?.rate !== null && res?.rate !== undefined ? String(res.rate) : ''
-        setQuoteResult({ key: currentQuoteKey, found, remarks: found ? String(res?.remarks || '') : '' })
+        setQuoteResult({ key: currentQuoteKey, found, remarks: found ? String(res?.remarks || '') : '', rate })
         setFormData((prev: Record<string, unknown>) => ({
           ...prev,
-          rate,
+          // A rate typed over the calculated one stays until the company or a premium changes
+          rate: prev.rateEdited ? prev.rate : rate,
           rsFromCustomer: String(prev.rsFromCustomer ?? '').trim() === '' && rate ? rate : prev.rsFromCustomer,
         }))
       } catch (err) {
@@ -436,7 +438,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
           const steps = deriveVehicleSteps(fd.vehicleType, fd.gvw, fd)
           const loadedVehicleType = buildVehicleType(steps) || fd.vehicleType || 'Private Vehicle → LMV'
           const isCredit = isCreditPaymentMode(fd.paymentMode)
-          if (fd.rate) lastQuoteKeyRef.current = quoteKey(fd)
+          if (fd.rate && !fd.rateEdited) lastQuoteKeyRef.current = quoteKey(fd)
           setFormData((prev: any) => ({
             ...prev,
             ...fd,
@@ -1148,6 +1150,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           policyType: pt,
                           // A calculated rate must not stay as a hand-typed one, or the other way round
                           rate: rateModeChanged ? '' : formData.rate,
+                          rateEdited: rateModeChanged ? false : formData.rateEdited,
                           ncbStatus: show ? formData.ncbStatus : '',
                           ncbReason: show ? formData.ncbReason : '',
                           inspectionStatus: show ? (formData.inspectionStatus || INSPECTION_NA) : INSPECTION_NA,
@@ -1482,6 +1485,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                             rateCompanyId: '',
                             rateCompanyName: '',
                             rate: isManualRate(prev.policyType) ? prev.rate : '',
+                            rateEdited: false,
                           }))
                         }}
                         className={inputCls}
@@ -1505,6 +1509,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                             rateCompanyName: comp?.name || '',
                             insCompany: comp?.name || prev.insCompany || '',
                             rate: isManualRate(prev.policyType) ? prev.rate : '',
+                            rateEdited: false,
                           }))
                         }}
                         className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
@@ -1526,7 +1531,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           min={0}
                           placeholder="e.g. 5000"
                           value={formData.netPremium || ''}
-                          onChange={e => setFormData({ ...formData, netPremium: e.target.value, rate: formData.rateCompanyId && !isManualRate(formData.policyType) ? '' : formData.rate })}
+                          onChange={e => setFormData({ ...formData, netPremium: e.target.value, rate: formData.rateCompanyId && !isManualRate(formData.policyType) ? '' : formData.rate, rateEdited: false })}
                           className={inputCls}
                         />
                       </div>
@@ -1537,13 +1542,13 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           min={0}
                           placeholder="e.g. 5900"
                           value={formData.totalPremium || ''}
-                          onChange={e => setFormData({ ...formData, totalPremium: e.target.value, rate: formData.rateCompanyId && !isManualRate(formData.policyType) ? '' : formData.rate })}
+                          onChange={e => setFormData({ ...formData, totalPremium: e.target.value, rate: formData.rateCompanyId && !isManualRate(formData.policyType) ? '' : formData.rate, rateEdited: false })}
                           className={inputCls}
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">{isManualRate(formData.policyType) ? 'Third Party Rate (₹) - enter manually' : 'Approved Rate (auto)'}</label>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">{isManualRate(formData.policyType) ? 'Third Party Rate (₹) - enter manually' : formData.rateEdited ? 'Approved Rate (₹) - edited by hand' : 'Approved Rate (₹) - auto, you can edit'}</label>
                       {isManualRate(formData.policyType) ? (
                         <input
                           type="number"
@@ -1555,15 +1560,25 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                         />
                       ) : (
                         <input
-                          type="text"
-                          readOnly
-                          placeholder={formData.rateCompanyId ? 'Enter Net & Total Premium' : 'Select segment & company'}
-                          value={quoteLoading ? 'Calculating...' : (formData.rate || '')}
-                          className={`${inputCls} bg-slate-100 cursor-not-allowed`}
+                          type="number"
+                          min={0}
+                          placeholder={quoteLoading ? 'Calculating...' : 'Auto from company & premiums, or type'}
+                          value={formData.rate || ''}
+                          onChange={e => setFormData({ ...formData, rate: e.target.value, rateEdited: true })}
+                          className={inputCls}
                         />
                       )}
+                      {!isManualRate(formData.policyType) && formData.rateEdited && quotedRate && quotedRate !== String(formData.rate) && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData({ ...formData, rate: quotedRate, rateEdited: false })}
+                          className="mt-1 text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Use calculated rate ₹{quotedRate}
+                        </button>
+                      )}
                       {quoteNotFound && (
-                        <p className="mt-1 text-[10px] font-bold text-rose-600">No rate set for this company/segment</p>
+                        <p className="mt-1 text-[10px] font-bold text-rose-600">No rate set for this company/segment. You can type it.</p>
                       )}
                       {!quoteNotFound && quoteRemarks && (
                         <p className="mt-1 text-[10px] font-bold text-slate-500">{quoteRemarks}</p>
