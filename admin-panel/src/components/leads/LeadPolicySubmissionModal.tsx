@@ -16,7 +16,7 @@ import {
   VEHICLE_CLASSES,
   VEHICLE_SUBS,
   vehicleSubLabel,
-  isManualRate,
+  isManualRate, withEditedRate,
   rateLabel,
   CUSTOMER_CATEGORIES,
   GCV_HEAVY,
@@ -1564,14 +1564,14 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                           min={0}
                           placeholder={quoteLoading ? 'Calculating...' : 'Auto from company & premiums, or type'}
                           value={formData.rate || ''}
-                          onChange={e => setFormData({ ...formData, rate: e.target.value, rateEdited: true })}
+                          onChange={e => setFormData(withEditedRate(formData, e.target.value, true))}
                           className={inputCls}
                         />
                       )}
                       {!isManualRate(formData.policyType) && formData.rateEdited && quotedRate && quotedRate !== String(formData.rate) && (
                         <button
                           type="button"
-                          onClick={() => setFormData({ ...formData, rate: quotedRate, rateEdited: false })}
+                          onClick={() => setFormData(withEditedRate(formData, quotedRate, false))}
                           className="mt-1 text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
                         >
                           Use calculated rate ₹{quotedRate}
