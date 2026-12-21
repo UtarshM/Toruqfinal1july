@@ -22,6 +22,7 @@
     "nodemailer": "^10.0.10",
     "papaparse": "^5.5.3",
     "pdf-lib": "^1.17.1",
+    "sharp": "^0.34.5",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "tailwind-merge": "^3.5.0",

@@ -3,6 +3,26 @@ import { validateAuth } from '@/lib/auth-guard'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import prisma from '@/lib/prisma'
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib'
+import sharp from 'sharp'
+
+const isPdfFile = (b: Buffer) => b.subarray(0, 1024).includes('%PDF')
+
+/**
+ * Photo or screenshot → upright JPEG, at most 2000 px (sharp on an A4 page). pdf-lib decodes PNG
+ * screenshots in plain JavaScript, which takes seconds each, and full-size photos make huge PDFs.
+ */
+async function toSmallJpeg(file: Buffer): Promise<Buffer> {
+  try {
+    return await sharp(file)
+      .rotate()
+      .resize(2000, 2000, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 78 })
+      .toBuffer()
+  } catch {
+    return file
+  }
+}
 
 export const maxDuration = 60
 
@@ -83,6 +103,8 @@ export async function POST(
             if (res.ok) files.set(doc, Buffer.from(await res.arrayBuffer()))
           }
         }
+        const file = files.get(doc)
+        if (file && !isPdfFile(file)) files.set(doc, await toSmallJpeg(file))
       } catch (dlErr) {
         console.warn(`[compile-pdf] Could not download doc ${doc.fileName}:`, dlErr)
       }
@@ -103,7 +125,7 @@ export async function POST(
       }
 
       // Go by what the file really is; phone file names are often wrong
-      const isPdf = fileBuffer.subarray(0, 1024).includes('%PDF')
+      const isPdf = isPdfFile(fileBuffer)
       const catInfo = getDocCategoryIndex(doc, docs)
 
       if (isPdf) {
@@ -196,38 +218,27 @@ export async function POST(
     }
     const companyDocs = documents.filter((d: any) => COMPANY_CATEGORIES.includes(d.category))
 
-    // 4. Save consolidated PDF to Supabase Storage
-    const compiledFileName = `policy_bundle_${id}_${Date.now()}.pdf`
-    const compiledStoragePath = `lead-documents/${id}/${compiledFileName}`
-    const pdfBytes = await mergedPdf.save()
-
-    // Company PDF (documents for the insurance company only)
-    let companyPdfUrl: string | null = null
-    let companyStoragePath: string | null = null
-    if (companyDocs.length > 0) {
-      const companyPdf = await buildBundle(companyDocs)
-      companyStoragePath = `lead-documents/${id}/company_documents_${id}_${Date.now()}.pdf`
-      const { error: cErr } = await supabaseAdmin.storage
+    // 4. Save both PDFs to Supabase Storage at the same time
+    const stamp = Date.now()
+    const store = async (pdf: PDFDocument, path: string) => {
+      const { error: storeError } = await supabaseAdmin.storage
         .from('documents')
-        .upload(companyStoragePath, Buffer.from(await companyPdf.save()), { contentType: 'application/pdf', upsert: true })
-      if (!cErr) {
-        companyPdfUrl = supabaseAdmin.storage.from('documents').getPublicUrl(companyStoragePath).data.publicUrl
-      } else {
-        console.error('[compile-pdf] Failed to upload company PDF:', cErr)
-      }
+        .upload(path, Buffer.from(await pdf.save()), { contentType: 'application/pdf', upsert: true })
+      if (storeError) console.error('[compile-pdf] Failed to upload PDF:', path, storeError)
+      return storeError
     }
-
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from('documents')
-      .upload(compiledStoragePath, Buffer.from(pdfBytes), {
-        contentType: 'application/pdf',
-        upsert: true
-      })
-
-    if (uploadError) {
-      console.error('[compile-pdf] Failed to upload compiled PDF:', uploadError)
-      return NextResponse.json({ error: uploadError.message }, { status: 500 })
-    }
+    const compiledStoragePath = `lead-documents/${id}/policy_bundle_${id}_${stamp}.pdf`
+    // Company PDF (documents for the insurance company only)
+    let companyStoragePath: string | null = companyDocs.length > 0 ? `lead-documents/${id}/company_documents_${id}_${stamp}.pdf` : null
+    const [uploadError, companyError] = await Promise.all([
+      store(mergedPdf, compiledStoragePath),
+      companyStoragePath ? buildBundle(companyDocs).then((pdf) => store(pdf, companyStoragePath!)) : null,
+    ])
+    if (uploadError) return NextResponse.json({ error: uploadError.message }, { status: 500 })
+    if (companyError) companyStoragePath = null
+    const companyPdfUrl = companyStoragePath
+      ? supabaseAdmin.storage.from('documents').getPublicUrl(companyStoragePath).data.publicUrl
+      : null
 
     const { data: { publicUrl: compiledPublicUrl } } = supabaseAdmin.storage
       .from('documents')

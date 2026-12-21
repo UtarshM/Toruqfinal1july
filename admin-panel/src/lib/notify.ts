@@ -1,3 +1,4 @@
+import { after } from 'next/server'
 import prisma from './prisma'
 import { supabaseAdmin } from './supabase-admin'
 
@@ -58,6 +59,14 @@ export async function notifyMany(userIds: string[], payload: Omit<NotifyPayload,
   await Promise.allSettled(
     userIds.map(userId => notify({ ...payload, userId }))
   )
+}
+
+/** Same as notify / notifyMany, but sent after the reply, so nobody waits for push delivery. API routes only. */
+export function notifyLater(payload: NotifyPayload) {
+  after(() => notify(payload))
+}
+export function notifyManyLater(userIds: string[], payload: Omit<NotifyPayload, 'userId'>) {
+  after(() => notifyMany(userIds, payload))
 }
 
 /**

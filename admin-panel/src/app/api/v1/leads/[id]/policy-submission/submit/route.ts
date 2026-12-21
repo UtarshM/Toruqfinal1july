@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
-import { notifyMany } from '@/lib/notify'
+import { notifyManyLater } from '@/lib/notify'
 import { getPolicyReviewers } from '@/lib/policy-reviewers'
 
 export async function POST(
@@ -28,7 +28,13 @@ export async function POST(
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}
-    const submission = cf.policySubmission || { status: 'Draft', formData: {}, documents: [] }
+    const saved = cf.policySubmission || { status: 'Draft', formData: {}, documents: [] }
+    // The app sends what is on screen together with the submit, so nothing needs a separate save
+    const submission = {
+      ...saved,
+      formData: { ...(saved.formData || {}), ...(body?.formData && typeof body.formData === 'object' ? body.formData : {}) },
+      documents: Array.isArray(body?.documents) && body.documents.length ? body.documents : saved.documents || [],
+    }
 
     const compiledPdfUrl = bodyCompiledPdfUrl || submission.compiledPdfUrl
 
@@ -80,7 +86,7 @@ export async function POST(
     })
 
     // Tell every Manager and Admin (in the app and on their phone)
-    await notifyMany(
+    notifyManyLater(
       reviewers.map((r) => r.id).filter((uid) => uid !== context.userId),
       {
         title: `📋 New Policy Submission: ${lead.clientName}`,
