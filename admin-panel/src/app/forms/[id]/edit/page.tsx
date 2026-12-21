@@ -120,7 +120,7 @@ export default function EditFormPage() {
           <ArrowLeft size={16} /> All forms
         </Link>
 
-        <div role="tablist" className="mt-4 inline-flex p-1 bg-gray-100 rounded-xl">
+        <div role="tablist" className="mt-4 flex w-fit p-1 bg-gray-100 rounded-xl">
           {(['edit', 'preview'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPreviewAnswers({}) }}
               className={`px-4 py-1.5 rounded-lg text-sm font-semibold cursor-pointer ${tab === t ? 'bg-white shadow-sm text-gray-900' : 'text-gray-600'}`}>
@@ -134,7 +134,7 @@ export default function EditFormPage() {
             <h1 className="text-2xl font-bold text-gray-900">{form.title || 'Untitled form'}</h1>
             {form.description && <p className="text-sm text-gray-600 mt-1 whitespace-pre-line">{form.description}</p>}
             <div className="mt-5">
-              <FormFields formId="" questions={qs} answers={previewAnswers} onChange={setPreviewAnswers} preview />
+              <FormFields formId="" questions={qs} answers={previewAnswers} onAnswer={(q, v) => setPreviewAnswers((prev) => ({ ...prev, [q]: v }))} preview />
             </div>
           </div>
         ) : (
@@ -236,7 +236,7 @@ export default function EditFormPage() {
         )}
       </div>
 
-      <div className="sticky bottom-0 z-10 bg-white border border-gray-200 rounded-t-2xl px-4 py-3 max-w-3xl mx-auto flex flex-wrap items-center justify-end gap-2 shadow-lg">
+      <div className="fixed bottom-16 md:bottom-0 left-0 md:left-64 right-0 z-10 bg-white border-t border-gray-200 px-4 md:px-8 py-3 flex flex-wrap items-center justify-end gap-2 shadow-lg">
         <p role="status" className={`mr-auto text-xs font-semibold ${message ? (message.ok ? 'text-emerald-700' : 'text-rose-600') : 'text-gray-500'}`}>
           {message?.text || (dirty ? 'Changes not saved' : form.status === 'published' ? 'Open for filling' : form.status === 'closed' ? 'Closed' : 'Draft')}
         </p>

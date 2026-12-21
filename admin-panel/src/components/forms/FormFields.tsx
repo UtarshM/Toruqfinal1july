@@ -13,7 +13,8 @@ interface Props {
   formId: string
   questions: Question[]
   answers: Answers
-  onChange: (answers: Answers) => void
+  /** One answer at a time, so an upload finishing late cannot undo what was typed meanwhile. */
+  onAnswer: (questionId: string, value: string | string[]) => void
   errors?: Record<string, string>
   onBusy?: (busy: boolean) => void
   /** Preview: everything works except uploading. */
@@ -21,8 +22,7 @@ interface Props {
 }
 
 /** Draws the questions of a form and hides the ones whose "show only if" does not match. */
-export default function FormFields({ formId, questions, answers, onChange, errors = {}, onBusy, preview }: Props) {
-  const set = (id: string, v: string | string[]) => onChange({ ...answers, [id]: v })
+export default function FormFields({ formId, questions, answers, onAnswer: set, errors = {}, onBusy, preview }: Props) {
 
   const input = (q: Question) => {
     const id = `q-${q.id}`

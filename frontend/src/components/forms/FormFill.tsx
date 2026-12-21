@@ -24,7 +24,12 @@ export default function FormFill({ formId, title, onClose, onSent }: { formId: s
     api.get(`/forms/${formId}`).then(setForm).catch((e) => setMessage(e.message));
   }, [formId]);
 
-  const set = (id: string, v: string | string[]) => setAnswers((prev) => ({ ...prev, [id]: v }));
+  const set = (id: string, v: string | string[]) => {
+    setAnswers((prev) => ({ ...prev, [id]: v }));
+    // The mark goes away once the question is answered again; Submit checks everything
+    setErrors(({ [id]: _, ...rest }) => rest);
+    setMessage('');
+  };
   const close = () => {
     if (sending) return;
     if (Object.values(answers).some((v) => v.length)) confirmDiscard(onClose);

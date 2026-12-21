@@ -3,6 +3,7 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  color-scheme: light; /* every page is light; keep dark-mode computers from turning text white */
 }
 
 @theme inline {
@@ -17,13 +18,6 @@
   --color-brand-green: #8DC63F;
   --color-brand-dark: #231F20;
   --color-brand-gray: #939598;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {

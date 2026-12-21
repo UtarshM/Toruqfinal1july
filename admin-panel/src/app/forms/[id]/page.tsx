@@ -82,7 +82,10 @@ export default function FillFormPage() {
                 formId={id}
                 questions={form.questions}
                 answers={answers}
-                onChange={setAnswers}
+                onAnswer={(q, v) => {
+                  setAnswers((prev) => ({ ...prev, [q]: v }))
+                  setErrors(({ [q]: _, ...rest }) => rest)
+                }}
                 errors={errors}
                 onBusy={(b) => setUploads((n) => n + (b ? 1 : -1))}
                 preview={form.status !== 'published'}
