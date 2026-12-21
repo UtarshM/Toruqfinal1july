@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { notifyLater } from '@/lib/notify'
-import { isPolicyReviewer } from '@/lib/policy-reviewers'
+import { canApprovePolicies } from '@/lib/policy-reviewers'
 import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
 
@@ -151,7 +151,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Managers and Admins see the forms of all staff; everyone else only their own
-    if (!isPolicyReviewer(context.role)) where.assignedTo = context.userId
+    if (!canApprovePolicies(context)) where.assignedTo = context.userId
 
     const leads = await prisma.lead.findMany({
       where,
@@ -245,11 +245,11 @@ function parseDmy(v: any): Date | null {
 }
 
 export async function POST(req: NextRequest) {
-  const { context, error } = await validateAuth(req, 'leads.edit')
+  const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  if (!isPolicyReviewer(context.role)) {
-    return NextResponse.json({ error: 'Forbidden: Only Managers and Admins can approve documents or upload issued policies.' }, { status: 403 })
+  if (!canApprovePolicies(context)) {
+    return NextResponse.json({ error: 'Forbidden: You do not have the right to approve documents or upload issued policies.' }, { status: 403 })
   }
 
   try {

@@ -41,7 +41,7 @@ const COLORS: Record<string, string> = {
 
 export default function NotificationsScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const roleUpper = (typeof (user?.role as any) === 'object' ? (user?.role as any)?.name : user?.role)?.toUpperCase() || '';
   const isManager = roleUpper.includes('MANAGER') && !roleUpper.includes('HR');
   const isAdmin = roleUpper.includes('ADMIN');
@@ -84,7 +84,7 @@ export default function NotificationsScreen() {
     } catch (err) {
       console.warn('Failed to mark read', err);
     }
-    if (isManager || (isAdmin && item.type === 'policy_submission')) {
+    if (isManager || ((isAdmin || hasPermission('policy.approve')) && item.type === 'policy_submission')) {
       // Managers always go to policy approvals - they only review documents
       console.log('Manager role detected, navigating to policy-approvals');
       router.push('/(protected)/policy-approvals' as any);

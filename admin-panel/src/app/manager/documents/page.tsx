@@ -122,9 +122,9 @@ interface PolicySubmissionItem {
 }
 
 export default function ManagerDocumentsPage() {
-  const { user } = useAuth()
+  const { user, permissions } = useAuth()
   const role = (user?.role?.name || (typeof user?.role === 'string' ? user.role : '')).toUpperCase()
-  const isManagerOrAdmin = role.includes('MANAGER') || role.includes('ADMIN') || role.includes('SUPER')
+  const isManagerOrAdmin = role.includes('MANAGER') || role.includes('ADMIN') || role.includes('SUPER') || permissions.includes('policy.approve')
 
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialSearch = searchParams?.get('search') || ''
@@ -459,7 +459,7 @@ export default function ManagerDocumentsPage() {
           </div>
           <h2 className="text-xl font-black text-slate-900">Manager & Admin Access Only</h2>
           <p className="text-xs text-slate-500 font-medium">
-            Policy Approvals and Document Bundle Verifications are restricted to Managers and Admins.
+            Policy Approvals and Document Bundle Verifications are only for Managers, Admins and staff who were given policy approval.
           </p>
         </div>
       </AdminLayout>

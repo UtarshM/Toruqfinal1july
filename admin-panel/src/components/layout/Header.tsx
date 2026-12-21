@@ -25,7 +25,7 @@ function writeNotifCache(data: any) {
 
 export default function Header() {
   const router = useRouter()
-  const { user } = useAuth()
+  const { user, permissions } = useAuth()
 
   // Notification state
   const [notifications, setNotifications] = useState<any[]>([])
@@ -290,7 +290,7 @@ export default function Header() {
                           notif.title?.includes('Policy Approved') || 
                           notif.title?.includes('Policy Reverted')
                         ) {
-                          if (isManagerOrAdmin) {
+                          if (isManagerOrAdmin || (permissions.includes('policy.approve') && notif.title?.includes('Policy Submission'))) {
                             router.push(`/manager/documents?search=${encodeURIComponent(searchParam)}`)
                           } else {
                             router.push(`/leads?search=${encodeURIComponent(searchParam)}`)

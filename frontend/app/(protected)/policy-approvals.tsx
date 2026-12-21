@@ -88,9 +88,9 @@ const COMPANY_CATEGORIES = ['RC_BOOK', 'QUOTATION', 'PREVIOUS_POLICY', 'PAN_CARD
 
 export default function PolicyApprovalsScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const roleUpper = user?.role?.toUpperCase() || '';
-  const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER'));
+  const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || hasPermission('policy.approve'));
 
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
 
