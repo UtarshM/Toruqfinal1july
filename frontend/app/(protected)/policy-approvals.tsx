@@ -1001,7 +1001,7 @@ export default function PolicyApprovalsScreen() {
       )}
 
       {/* Sticky Footer */}
-      <AppFooter active="leads" />
+      <AppFooter active="policy-approvals" />
     </SafeAreaView>
   );
 }

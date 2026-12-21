@@ -67,10 +67,10 @@ export default function AppFooter({ active }: { active?: string }) {
     ];
   }
 
-  const isTabActive = (route: string) => {
+  const isTabActive = ({ route, label }: TabItem) => {
     if (active) {
       const cleanTarget = route.replace('/(protected)/', '');
-      return active.toLowerCase().includes(cleanTarget);
+      return active === cleanTarget || active === label.toLowerCase();
     }
     const cleanRoute = route.replace('/(protected)', '');
     return pathname.startsWith(cleanRoute);
@@ -84,7 +84,7 @@ export default function AppFooter({ active }: { active?: string }) {
       ]}
     >
       {tabs.map((tab) => {
-        const isCurrent = isTabActive(tab.route);
+        const isCurrent = isTabActive(tab);
         return (
           <Pressable
             key={tab.label}
