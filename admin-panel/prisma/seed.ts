@@ -44,7 +44,7 @@ const PERMISSIONS = [
   "system.settings_manage", "system.audit_logs_view",
   // 19. Missing Application Permissions (10)
   "users.view", "users.create", "users.edit", "users.delete", "quotations.approve", "settings.manage",
-  "policy.view", "policy.create", "policy.edit", "policy.delete"
+  "policy.view", "policy.create", "policy.edit", "policy.delete", "policy.approve"
 ]
 
 const ROLES = [

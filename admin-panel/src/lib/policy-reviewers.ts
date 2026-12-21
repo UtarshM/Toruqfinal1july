@@ -7,19 +7,33 @@ export function isPolicyReviewer(role: string | null | undefined): boolean {
   return !r.includes('HR') && (r.includes('MANAGER') || r.includes('ADMIN') || r.includes('SUPER'))
 }
 
+/** Given to one person in Users: checks, approves, reverts and issues forms, and nothing else of a manager's. */
+export const POLICY_APPROVE = 'policy.approve'
+
+export function canApprovePolicies(context: { role: string; permissions: string[] }): boolean {
+  return isPolicyReviewer(context.role) || (context.permissions.includes(POLICY_APPROVE) && !context.role.toUpperCase().includes('HR'))
+}
+
 /** A policy form is only for the staff member who has the lead, and for reviewers. Returns the refusal, or null. */
-export function refusePolicyForm(context: { userId: string; role: string }, lead: { assignedTo: string | null }) {
-  if (lead.assignedTo === context.userId || isPolicyReviewer(context.role)) return null
+export function refusePolicyForm(context: { userId: string; role: string; permissions: string[] }, lead: { assignedTo: string | null }) {
+  if (lead.assignedTo === context.userId || canApprovePolicies(context)) return null
   return NextResponse.json({ error: 'This policy form belongs to another staff member. Please ask your manager.' }, { status: 403 })
 }
 
-/** Every active Manager and Admin. */
+/** Every active Manager and Admin, and staff who were given policy approval. */
 export async function getPolicyReviewers() {
   const users = await prisma.user.findMany({
     where: { isActive: true },
-    select: { id: true, fullName: true, role: { select: { name: true } } },
+    select: {
+      id: true, fullName: true,
+      role: { select: { name: true, permissions: { where: { name: POLICY_APPROVE }, select: { name: true } } } },
+      permissions: { where: { name: POLICY_APPROVE }, select: { name: true } },
+    },
   })
   return users
-    .filter((u) => isPolicyReviewer(u.role?.name))
+    .filter((u) => canApprovePolicies({
+      role: u.role?.name || '',
+      permissions: [...u.permissions, ...(u.role?.permissions || [])].map((p) => p.name),
+    }))
     .map((u) => ({ id: u.id, fullName: u.fullName, isManager: !!u.role?.name.toUpperCase().includes('MANAGER') }))
 }

@@ -84,7 +84,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
     {
       label: 'MANAGEMENT & FINANCE',
       items: [
-        { name: 'Policies To Be Done', icon: 'shield-checkmark-outline', route: '/(protected)/policy-approvals', visible: isAdmin || isManager || hasPermission('policy.view') },
+        { name: 'Policies To Be Done', icon: 'shield-checkmark-outline', route: '/(protected)/policy-approvals', visible: isAdmin || isManager || hasPermission('policy.view') || hasPermission('policy.approve') },
         { name: 'Hisab', icon: 'receipt-outline', route: '/(protected)/daily-accounts', visible: isAdmin || roleUpper === 'ADMIN' || isManager || isAccountant },
         { name: 'Finance & Ledger', icon: 'wallet-outline', route: '/(protected)/finance', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
         { name: 'Data Approvals', icon: 'checkmark-done-outline', route: '/(protected)/data-approvals', visible: isAdmin || isManager || hasPermission('data.approve') },

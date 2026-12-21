@@ -66,7 +66,7 @@ export default function Sidebar() {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const [prevPathname, setPrevPathname] = useState(pathname)
-  const { user } = useAuth()
+  const { user, permissions } = useAuth()
 
   if (pathname !== prevPathname) {
     setPrevPathname(pathname)
@@ -123,12 +123,13 @@ export default function Sidebar() {
     } else if (isExecutive) {
       // Operations are accessible to all roles including executives
       if (group.label === 'MANAGEMENT') {
-        items = items.filter(i => i.name === 'Settings' || i.name === 'Hisab' || i.name === 'HR')
+        items = items.filter(i => i.name === 'Settings' || i.name === 'Hisab' || i.name === 'HR' || i.name === 'Policies To Be Done')
       }
       if (group.label === 'OPERATIONS') {
         items = items.filter(i => ['Claims', 'Loans', 'Loan Inquiries', 'RTO Work', 'Forms'].includes(i.name))
       }
-      items = items.filter(i => !['CRM', 'Reports', 'Import List', 'Import Leads', 'Policies To Be Done', 'Renewals'].includes(i.name))
+      items = items.filter(i => !['CRM', 'Reports', 'Import List', 'Import Leads', 'Renewals'].includes(i.name))
+      if (!permissions.includes('policy.approve')) items = items.filter(i => i.name !== 'Policies To Be Done')
     } else if (isManager && !isAdmin) {
       // Role-based filtering for Managers - full operational & management access (no profit/grid/roles)
       if (group.label === 'OPERATIONS') {

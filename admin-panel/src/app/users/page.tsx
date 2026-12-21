@@ -35,6 +35,7 @@ export default function UsersPage() {
 
   const roleName = (currentUser?.role?.name || (typeof currentUser?.role === 'string' ? currentUser.role : '')).toUpperCase()
   const isHr = roleName.includes('HR') || roleName === 'HR MANAGER'
+  const isSuperAdmin = roleName.includes('SUPER')
   const isAdmin = roleName.includes('ADMIN') || roleName.includes('SUPER') || isHr
   const isManager = (roleName === 'MANAGER' || roleName.includes('MANAGER')) && !isHr
 
@@ -590,6 +591,8 @@ export default function UsersPage() {
       setSaving(false)
     }
   }
+
+  const policyApprovePerm = allPermissions.find((p: any) => p.name === 'policy.approve')
 
   const openEdit = (user: any) => {
     setEditUser(user)
@@ -1764,6 +1767,26 @@ export default function UsersPage() {
                        </button>
                     </div>
                  </div>
+
+                 {isSuperAdmin && policyApprovePerm && (
+                    <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 cursor-pointer">
+                       <input
+                          type="checkbox"
+                          className="mt-0.5 w-4 h-4"
+                          checked={editForm.extraPermissionIds.includes(policyApprovePerm.id)}
+                          onChange={e => setEditForm({
+                             ...editForm,
+                             extraPermissionIds: e.target.checked
+                                ? [...editForm.extraPermissionIds, policyApprovePerm.id]
+                                : editForm.extraPermissionIds.filter(id => id !== policyApprovePerm.id)
+                          })}
+                       />
+                       <span>
+                          <span className="block text-xs font-bold text-gray-800">Can approve policies</span>
+                          <span className="block text-xs text-gray-500">Checks, approves, reverts and issues the policy forms of all staff. The role stays the same.</span>
+                       </span>
+                    </label>
+                 )}
               </div>
 
               <div className="flex gap-3 pt-4 border-t border-gray-100">
