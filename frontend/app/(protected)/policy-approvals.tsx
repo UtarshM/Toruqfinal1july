@@ -83,6 +83,8 @@ const DOCUMENT_CATEGORIES: Record<string, string> = {
 };
 
 const LIST_CACHE_KEY = '/manager/submissions';
+// Same list as COMPANY_CATEGORIES in the server's compile-pdf route
+const COMPANY_CATEGORIES = ['RC_BOOK', 'QUOTATION', 'PREVIOUS_POLICY', 'PAN_CARD', 'AADHAAR_CARD', 'GST_CERTIFICATE', 'CHEQUE_PHOTO', 'INSPECTION_REPORT'];
 
 export default function PolicyApprovalsScreen() {
   const router = useRouter();
@@ -195,12 +197,12 @@ export default function PolicyApprovalsScreen() {
     }
   };
 
-  const downloadPdf = async (url: string, vehicleNo: string) => {
+  const downloadPdf = async (url: string, vehicleNo: string, prefix: string) => {
     if (!url) return;
     const fullUrl = resolveMediaUrl(url);
     try {
       const cleanReg = (vehicleNo || 'lead').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filename = `Policy_Bundle_${cleanReg}_${Date.now()}.pdf`;
+      const filename = `${prefix}_${cleanReg}_${Date.now()}.pdf`;
       const localUri = `${FileSystem.documentDirectory}${filename}`;
 
       const downloadResult = await FileSystem.downloadAsync(fullUrl, localUri);
@@ -227,7 +229,8 @@ export default function PolicyApprovalsScreen() {
       if (!res?.compiledPdfUrl) throw new Error('Could not create the PDF. Please try again.');
       loadSubmissions();
       if (res.skipped?.length) Alert.alert('Some files are missing', `These files could not be read and are not in the PDF:\n\n• ${res.skipped.join('\n• ')}`);
-      previewPdf(res.compiledPdfUrl);
+      // Both buttons now show on the card; open the one that was missing
+      previewPdf((sub.compiledPdfUrl && res.companyPdfUrl) || res.compiledPdfUrl);
     } catch (compileErr: any) {
       Alert.alert('Compilation Error', compileErr.message || 'Could not compile Single PDF');
     } finally {
@@ -525,26 +528,50 @@ export default function PolicyApprovalsScreen() {
                   </View>
                 )}
 
-                {/* 4. Single Master PDF Action Strip */}
+                {/* 4. Company PDF (for the insurer) + Full PDF (internal) */}
                 <View style={styles.pdfStrip}>
                   {hasPdf ? (
-                    <>
-                      <Pressable
-                        style={styles.primaryPdfBtn}
-                        onPress={() => previewPdf(sub.compiledPdfUrl)}
-                      >
-                        <Ionicons name="eye" size={15} color="#FFFFFF" />
-                        <Text style={styles.primaryPdfBtnText}>Preview Single PDF</Text>
-                      </Pressable>
-
-                      <Pressable
-                        style={styles.secondaryPdfBtn}
-                        onPress={() => downloadPdf(sub.compiledPdfUrl, item.vehicleNo)}
-                      >
-                        <Ionicons name="download-outline" size={15} color="#0F172A" />
-                        <Text style={styles.secondaryPdfBtnText}>Save</Text>
-                      </Pressable>
-                    </>
+                    <View style={{ flex: 1, gap: 8 }}>
+                      {[
+                        { label: 'Company PDF', url: sub.companyPdfUrl, prefix: 'Company_PDF' },
+                        { label: 'Full PDF (internal)', url: sub.compiledPdfUrl, prefix: 'Full_PDF' },
+                      ].filter((r) => !!r.url).map((r) => (
+                        <View key={r.prefix} style={{ flexDirection: 'row', gap: 8 }}>
+                          <Pressable
+                            style={styles.primaryPdfBtn}
+                            onPress={() => previewPdf(r.url)}
+                            accessibilityLabel={`Open ${r.label}`}
+                          >
+                            <Ionicons name="eye" size={15} color="#FFFFFF" />
+                            <Text style={styles.primaryPdfBtnText}>{r.label}</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.secondaryPdfBtn}
+                            onPress={() => downloadPdf(r.url, item.vehicleNo, r.prefix)}
+                            accessibilityLabel={`Save ${r.label}`}
+                          >
+                            <Ionicons name="download-outline" size={15} color="#0F172A" />
+                            <Text style={styles.secondaryPdfBtnText}>Save</Text>
+                          </Pressable>
+                        </View>
+                      ))}
+                      {!sub.companyPdfUrl && (docs.some((d: any) => COMPANY_CATEGORIES.includes(d.category)) ? (
+                        // Forms made before there were two PDFs
+                        <Pressable
+                          style={[styles.compileBtn, { flex: 0 }]}
+                          onPress={() => handleCompileOnDemand(item)}
+                          disabled={isCompilingThis}
+                        >
+                          {isCompilingThis ? (
+                            <ActivityIndicator size="small" color={Colors.primary} />
+                          ) : (
+                            <Text style={styles.compileBtnText}>Create Company PDF</Text>
+                          )}
+                        </Pressable>
+                      ) : (
+                        <Text style={{ fontSize: 11, color: '#64748B' }}>No Company PDF: none of the company documents are uploaded.</Text>
+                      ))}
+                    </View>
                   ) : docs.length > 0 ? (
                     <Pressable
                       style={styles.compileBtn}
@@ -556,7 +583,7 @@ export default function PolicyApprovalsScreen() {
                       ) : (
                         <>
                           <Ionicons name="sparkles" size={15} color={Colors.primary} />
-                          <Text style={styles.compileBtnText}>Compile & Preview Single PDF</Text>
+                          <Text style={styles.compileBtnText}>Create Company PDF + Full PDF</Text>
                         </>
                       )}
                     </Pressable>
