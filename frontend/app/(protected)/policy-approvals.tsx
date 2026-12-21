@@ -817,7 +817,7 @@ export default function PolicyApprovalsScreen() {
                       </>
                     )}
 
-                    {(st === 'Approved' || st === 'Documents_Approved' || st === 'Pending_Review') && (
+                    {(st === 'Approved' || st === 'Documents_Approved') && (
                       <Pressable
                         style={[styles.toolBtn, styles.issueToolBtn]}
                         onPress={() => {
