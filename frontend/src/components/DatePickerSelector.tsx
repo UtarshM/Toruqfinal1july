@@ -153,7 +153,7 @@ export default function DatePickerSelector({
 
   return (
     <View style={styles.pickerField}>
-      <Text style={styles.label}>{label.toUpperCase()}</Text>
+      {!!label && <Text style={styles.label}>{label.toUpperCase()}</Text>}
       <Pressable style={styles.pickerTrigger} onPress={() => { setViewMode('days'); setModalVisible(true); }}>
         <Text style={[styles.pickerTriggerText, !value && styles.placeholderText]}>
           {getDisplayText()}

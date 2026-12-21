@@ -38,6 +38,7 @@ const MENU_GROUPS = [
       { name: 'Claims', href: '/claims' },
       { name: 'RTO Work', href: '/rto' },
       { name: 'Fitness', href: '/fitness' },
+      { name: 'Forms', href: '/forms' },
     ]
   },
   {
@@ -111,7 +112,7 @@ export default function Sidebar() {
         if (items.length === 0) return null
       }
       if (group.label === 'OPERATIONS') {
-        items = items.filter(i => ['Loans', 'Loan Inquiries', 'RTO Work'].includes(i.name))
+        items = items.filter(i => ['Loans', 'Loan Inquiries', 'RTO Work', 'Forms'].includes(i.name))
       }
       if (group.label === 'OVERVIEW') {
         items = items.filter(i => i.name === 'Dashboard')
@@ -125,13 +126,13 @@ export default function Sidebar() {
         items = items.filter(i => i.name === 'Settings' || i.name === 'Hisab' || i.name === 'HR')
       }
       if (group.label === 'OPERATIONS') {
-        items = items.filter(i => ['Claims', 'Loans', 'Loan Inquiries', 'RTO Work'].includes(i.name))
+        items = items.filter(i => ['Claims', 'Loans', 'Loan Inquiries', 'RTO Work', 'Forms'].includes(i.name))
       }
       items = items.filter(i => !['CRM', 'Reports', 'Import List', 'Import Leads', 'Policies To Be Done', 'Renewals'].includes(i.name))
     } else if (isManager && !isAdmin) {
       // Role-based filtering for Managers - full operational & management access (no profit/grid/roles)
       if (group.label === 'OPERATIONS') {
-        items = items.filter(i => ['Loans', 'Loan Inquiries', 'Claims', 'RTO Work', 'Fitness'].includes(i.name))
+        items = items.filter(i => ['Loans', 'Loan Inquiries', 'Claims', 'RTO Work', 'Fitness', 'Forms'].includes(i.name))
       }
       if (group.label === 'SALES') {
         items = items.filter(i => ['List', 'Leads', 'CRM', 'Rate Calculator', 'Quotation Guide', 'Policies PDF', 'Renewals', 'Follow-ups'].includes(i.name))

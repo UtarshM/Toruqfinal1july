@@ -1,6 +1,9 @@
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { claimData, claimScope, isAdminOrManager, CLAIM_FILE_FIELDS } from '@/lib/claims'
+import { FileError } from '@/lib/private-files'
+import { logActivity } from '@/lib/activity-logger'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,23 +18,8 @@ export async function GET(req: NextRequest) {
     const claimCoverageType = searchParams.get('claimCoverageType')
     const search = searchParams.get('search')
     
-    const where: any = {}
-    
-    // RBAC: Dynamic filtering based on role if assigned
-    if (context && context.role === 'EXECUTIVE') {
-      where.assignedTo = context.userId
-    } else if (context && context.role === 'MANAGER') {
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamIds = team.map(t => t.id)
-      where.OR = [
-        { assignedTo: context.userId },
-        { assignedTo: { in: teamIds } },
-        { assignedTo: null }
-      ]
-    }
+    // RBAC: executives see their own claims, managers their team's
+    const where: any = context ? await claimScope(context) : {}
 
     if (status && status !== 'all') {
       where.status = status
@@ -83,112 +71,66 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/** FileError carries a message meant for the user; anything else is a server fault. */
+function failure(where: string, error: any) {
+  if (error instanceof FileError) return NextResponse.json({ error: error.message }, { status: error.status })
+  console.error(`Claim ${where} Error:`, error)
+  return NextResponse.json({ error: 'Could not save the claim. Please try again.' }, { status: 500 })
+}
+
 export async function POST(req: NextRequest) {
   const { error, context } = await validateAuth(req, 'claims.create')
-  if (error) return error
+  if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {
     const body = await req.json()
-    
-    // Auto-link policy/lead info if policy_id / policyId is selected or match by policyNumber
-    const policyId = body.policyId || body.policy_id || null
-    let { customerName, policyNumber, vehicleNumber, leadId } = body
-    let finalPolicyId = policyId
 
-    if (finalPolicyId) {
-      const policy = await prisma.policy.findUnique({
-        where: { id: finalPolicyId },
-        include: { lead: true }
-      })
-      if (policy) {
-        customerName = customerName || policy.lead?.clientName || body.contactPersonName || 'Customer'
-        policyNumber = policyNumber || policy.policyNumber
-        vehicleNumber = vehicleNumber || policy.lead?.vehicleNo || body.vehicleRegNumber
-        leadId = leadId || policy.leadId
-      }
-    } else if (policyNumber && policyNumber.trim()) {
-      const policy = await prisma.policy.findFirst({
-        where: { policyNumber: policyNumber.trim() },
-        include: { lead: true }
-      })
-      if (policy) {
-        finalPolicyId = policy.id
-        customerName = customerName || policy.lead?.clientName || body.contactPersonName || 'Customer'
-        vehicleNumber = vehicleNumber || policy.lead?.vehicleNo || body.vehicleRegNumber
-        leadId = leadId || policy.leadId
-      }
+    // Link the policy (and its lead) when one is chosen or the number matches
+    const policyId = body.policyId || body.policy_id
+    const policyNumber = String(body.policyNumber || '').trim()
+    const policy = policyId
+      ? await prisma.policy.findUnique({ where: { id: policyId }, include: { lead: true } })
+      : policyNumber
+        ? await prisma.policy.findFirst({ where: { policyNumber }, include: { lead: true } })
+        : null
+    const link = {
+      policyId: policy?.id,
+      leadId: policy?.leadId || body.leadId || undefined,
+      policyNumber: policy?.policyNumber || policyNumber || null,
     }
 
-    // Standardize vehicle registration number
-    const vehicleReg = (body.vehicleRegNumber || vehicleNumber || body.vehicleNumber || '').toUpperCase().trim()
-    const customer = body.contactPersonName || customerName || body.customerName || 'Customer'
-    const mobile = body.contactPersonMobile || body.mobile || ''
-    const email = body.email || (context as any)?.email || ''
-
-    // Dates
-    const accidentDate = body.accidentDate ? new Date(body.accidentDate) : (body.incident_date ? new Date(body.incident_date) : null)
-    
-    // Amount & Loss
-    const estimatedLoss = body.estimatedLoss !== undefined && body.estimatedLoss !== '' ? parseFloat(body.estimatedLoss) : (body.claimAmount ? parseFloat(body.claimAmount) : (body.amount ? parseFloat(body.amount) : null))
-    const estimatedDays = body.estimatedTimeDays !== undefined && body.estimatedTimeDays !== '' ? parseInt(body.estimatedTimeDays, 10) : null
-
-    // Documents aggregation
-    const documents = {
-      policyPdf: body.policyPdfUrl || null,
-      claimInformDoc: body.claimInformDocUrl || null,
-      claimIntimationDoc: body.claimIntimationDocUrl || null,
-      spotPhotosVideos: body.spotPhotosVideosUrl || null,
-      kycDocs: body.kycDocsUrl || null,
-      policyCheckForm: body.policyCheckFormUrl || null,
-      ...(body.documents || {})
+    // App versions from before the 24-question form send only a policy, an amount and a date.
+    // Safe to remove once every phone has updated.
+    if (!('vehicleRegNumber' in body)) {
+      if (!policy) return NextResponse.json({ error: 'Please update the app to file a claim.' }, { status: 400 })
+      const amount = Number(body.claimAmount) || null
+      const incidentDate = body.incident_date ? new Date(body.incident_date) : null
+      const old = await prisma.claim.create({
+        data: {
+          ...link,
+          assignedTo: context.userId,
+          customerName: body.customerName || policy.lead?.clientName || 'Customer',
+          vehicleNumber: body.vehicleNumber || policy.lead?.vehicleNo || null,
+          claimType: body.claimType || 'OD',
+          claimAmount: amount,
+          estimatedLoss: amount,
+          incidentDate,
+          accidentDate: incidentDate,
+          email: context.email,
+        }
+      })
+      return NextResponse.json(old)
     }
 
+    const data = await claimData({ ...body, status: 'filed' }, null, context.userId)
+    const assignedTo = isAdminOrManager(context) && body.assignedTo ? body.assignedTo : context.userId
     const claim = await prisma.claim.create({
-      data: {
-        policyId: finalPolicyId || undefined,
-        leadId: leadId || undefined,
-        assignedTo: body.assigned_to || body.assignedTo || (context as any)?.userId || undefined,
-        customerName: customer,
-        policyNumber: policyNumber || body.policyNumber || null,
-        vehicleNumber: vehicleReg,
-        claimType: body.claimCoverageType || body.type || body.claimType || 'OD',
-        claimAmount: estimatedLoss,
-        status: body.status || 'filed',
-        incidentDate: accidentDate,
-        description: body.description || body.accidentLocation || null,
-        documents: documents,
-        
-        // 24 Full Specification Fields
-        email: email,
-        vehicleCategory: body.vehicleCategory || null,
-        insuranceCompany: body.insuranceCompany || null,
-        policyPdfUrl: body.policyPdfUrl || null,
-        contactPersonName: body.contactPersonName || customer,
-        contactPersonMobile: mobile,
-        accidentDate: accidentDate,
-        accidentTime: body.accidentTime || null,
-        accidentLocation: body.accidentLocation || null,
-        claimCoverageType: body.claimCoverageType || 'OD',
-        claimNumber: body.claimNumber || null,
-        claimInformDocUrl: body.claimInformDocUrl || null,
-        claimIntimationDocUrl: body.claimIntimationDocUrl || null,
-        spotPhotosVideosUrl: body.spotPhotosVideosUrl || null,
-        kycDocsUrl: body.kycDocsUrl || null,
-        policyCheckFormUrl: body.policyCheckFormUrl || null,
-        surveyorName: body.surveyorName || null,
-        surveyorMobile: body.surveyorMobile || null,
-        garageNameAddress: body.garageNameAddress || null,
-        garageContactName: body.garageContactName || null,
-        garageContactMobile: body.garageContactMobile || null,
-        estimatedLoss: estimatedLoss,
-        estimatedTimeDays: estimatedDays
-      }
+      data: { ...data, ...link, assignedTo, email: data.email || context.email } as any
     })
-
+    logActivity(context.userId, 'create', 'claim', claim.id, { vehicleNumber: claim.vehicleNumber })
     return NextResponse.json(claim)
   } catch (error: any) {
-    console.error('Claim POST Error:', error)
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
+    return failure('POST', error)
   }
 }
 
@@ -197,46 +139,30 @@ export async function PATCH(req: NextRequest) {
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {
-    const data = await req.json()
-    const { id, ...updates } = data
-
+    const { id, ...updates } = await req.json()
     if (!id) return NextResponse.json({ error: 'Missing ID' }, { status: 400 })
 
+    const existing = await prisma.claim.findFirst({ where: { AND: [{ id }, await claimScope(context)] } })
+    if (!existing) return NextResponse.json({ error: 'Claim not found' }, { status: 404 })
+
+    // Staff who file a claim can complete it later without the wider edit permission
+    const can = (p: string) => isAdminOrManager(context) || context.permissions.includes(p)
+    const ownClaim = existing.assignedTo === context.userId && can('claims.create')
     const keys = Object.keys(updates)
-    const isStatusUpdate = keys.every(k => k === 'status')
-    const isDocsUpdate = keys.every(k => k === 'documents' || k.endsWith('Url'))
+    const allowed = keys.every((k) =>
+      k === 'status'
+        ? can('claims.update_status') || can('claims.edit')
+        : can('claims.edit') || ownClaim || (k in CLAIM_FILE_FIELDS && can('claims.upload_documents'))
+    )
+    if (!allowed) return NextResponse.json({ error: 'You do not have permission to change this claim.' }, { status: 403 })
 
-    let requiredPermission = 'claims.edit'
-    if (isStatusUpdate) {
-      requiredPermission = 'claims.update_status'
-    } else if (isDocsUpdate) {
-      requiredPermission = 'claims.upload_documents'
-    }
-
-    const hasPermission = context.permissions.includes(requiredPermission) || context.permissions.includes('claims.edit')
-    if (!hasPermission) {
-      return NextResponse.json({ error: `Forbidden: Missing ${requiredPermission} permission` }, { status: 403 })
-    }
-
-    if (updates.incidentDate) updates.incidentDate = new Date(updates.incidentDate)
-    if (updates.accidentDate) updates.accidentDate = new Date(updates.accidentDate)
-    if (updates.settledDate) updates.settledDate = new Date(updates.settledDate)
-    if (updates.estimatedLoss !== undefined && updates.estimatedLoss !== '') {
-      updates.estimatedLoss = parseFloat(updates.estimatedLoss)
-      updates.claimAmount = updates.estimatedLoss
-    }
-    if (updates.estimatedTimeDays !== undefined && updates.estimatedTimeDays !== '') {
-      updates.estimatedTimeDays = parseInt(updates.estimatedTimeDays, 10)
-    }
-
-    const claim = await prisma.claim.update({
-      where: { id },
-      data: updates
-    })
+    const data = await claimData(updates, existing, context.userId)
+    if (!Object.keys(data).length) return NextResponse.json(existing)
+    const claim = await prisma.claim.update({ where: { id }, data })
+    logActivity(context.userId, 'update', 'claim', id, { fields: Object.keys(data) })
     return NextResponse.json(claim)
   } catch (error: any) {
-    console.error('Claim PATCH Error:', error)
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
+    return failure('PATCH', error)
   }
 }
 
@@ -250,9 +176,9 @@ export async function DELETE(req: NextRequest) {
 
     if (!id) return NextResponse.json({ error: 'Missing Claim ID' }, { status: 400 })
 
-    await prisma.claim.delete({
-      where: { id }
-    })
+    const { count } = await prisma.claim.deleteMany({ where: { AND: [{ id }, await claimScope(context)] } })
+    if (!count) return NextResponse.json({ error: 'Claim not found' }, { status: 404 })
+    logActivity(context.userId, 'delete', 'claim', id)
 
     return NextResponse.json({ success: true, message: 'Claim deleted successfully' })
   } catch (error: any) {

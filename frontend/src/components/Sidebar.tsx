@@ -76,6 +76,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
         { name: 'Claims Hub', icon: 'document-text-outline', route: '/(protected)/claims', visible: isAdmin || hasPermission('claims.view') || (!isHrManager && (isManager || roleUpper.includes('CLAIM'))) },
         { name: 'RTO Work', icon: 'car-outline', route: '/(protected)/rto', visible: isAdmin || hasPermission('rto.view') || (!isHrManager && (isManager || roleUpper.includes('RTO'))) },
         { name: 'Fitness Desk', icon: 'fitness-outline', route: '/(protected)/fitness', visible: isAdmin || hasPermission('fitness.view') || (!isHrManager && (isManager || roleUpper.includes('FITNESS'))) },
+        { name: 'Forms', icon: 'reader-outline', route: '/(protected)/forms', visible: true },
         { name: 'Cheques Clearing', icon: 'card-outline', route: '/(protected)/cheques', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
         { name: 'Credit', icon: 'wallet-outline', route: '/(protected)/ughrani', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
       ]
