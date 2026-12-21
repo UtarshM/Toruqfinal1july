@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
+import { refusePolicyForm } from '@/lib/policy-reviewers'
 
 function formatToDateMonthYear(dateVal: any): string {
   if (!dateVal) return ''
@@ -66,6 +67,8 @@ export async function GET(
     if (!lead) {
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
     }
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}
     const submission = cf.policySubmission || null
@@ -152,6 +155,8 @@ export async function POST(
 
     const lead = await prisma.lead.findUnique({ where: { id } })
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}
     const existingSubmission = cf.policySubmission || {

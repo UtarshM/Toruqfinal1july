@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
+import { refusePolicyForm } from '@/lib/policy-reviewers'
 import { v4 as uuidv4 } from 'uuid'
 
 export const DOCUMENT_CATEGORIES: Record<string, string> = {
@@ -35,6 +36,8 @@ export async function POST(
 
     const lead = await prisma.lead.findUnique({ where: { id } })
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const docEntry = {
       id: uuidv4(),

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import prisma from '@/lib/prisma'
+import { refusePolicyForm } from '@/lib/policy-reviewers'
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib'
 import sharp from 'sharp'
 
@@ -49,6 +50,8 @@ export async function POST(
     })
 
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}
     const submission = cf.policySubmission || { status: 'Draft', formData: {}, documents: [] }

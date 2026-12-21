@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import prisma from '@/lib/prisma'
+import { refusePolicyForm } from '@/lib/policy-reviewers'
 import path from 'path'
 
 export async function POST(
@@ -22,6 +23,8 @@ export async function POST(
 
     const lead = await prisma.lead.findUnique({ where: { id } })
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const originalName = file.name || 'issued_policy.pdf'
     const ext = path.extname(originalName) || '.pdf'

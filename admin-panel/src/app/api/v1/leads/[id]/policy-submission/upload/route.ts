@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import prisma from '@/lib/prisma'
+import { refusePolicyForm } from '@/lib/policy-reviewers'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -55,6 +56,8 @@ export async function POST(
 
     const lead = await prisma.lead.findUnique({ where: { id } })
     if (!lead) return NextResponse.json({ error: 'Lead not found in database' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     // Ensure documents bucket exists in Supabase Storage
     try {
@@ -179,6 +182,8 @@ export async function DELETE(
 
     const lead = await prisma.lead.findUnique({ where: { id } })
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}
     const submission = cf.policySubmission || { documents: [] }

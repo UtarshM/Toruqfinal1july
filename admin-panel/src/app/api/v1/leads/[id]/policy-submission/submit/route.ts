@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
 import { notifyManyLater } from '@/lib/notify'
-import { getPolicyReviewers } from '@/lib/policy-reviewers'
+import { getPolicyReviewers, refusePolicyForm } from '@/lib/policy-reviewers'
 
 export async function POST(
   req: NextRequest,
@@ -26,6 +26,8 @@ export async function POST(
     })
 
     if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const refused = refusePolicyForm(context, lead)
+    if (refused) return refused
 
     const cf = (lead.customFields && typeof lead.customFields === 'object') ? (lead.customFields as any) : {}
     const saved = cf.policySubmission || { status: 'Draft', formData: {}, documents: [] }
