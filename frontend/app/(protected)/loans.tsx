@@ -7,6 +7,7 @@ import { Colors, Spacing, FontSize, BorderRadius, StatusColors } from '../../src
 import { Ionicons } from '@expo/vector-icons';
 import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
+import { SheetView } from '../../src/components/SheetView';
 
 interface DropdownProps {
   label: string;
@@ -56,7 +57,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
@@ -106,7 +107,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
                 })
               )}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>
@@ -299,7 +300,7 @@ export default function LoansScreen() {
         onRequestClose={() => setNewLoan({ customerName: '', loanType: '', amount: '', tenureMonths: '', interestRate: '', bankName: '', status: 'ONLY INQUIRY', leadId: '' })}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Apply for Loan</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -432,7 +433,7 @@ export default function LoansScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

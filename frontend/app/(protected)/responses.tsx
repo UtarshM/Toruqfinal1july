@@ -7,6 +7,7 @@ import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
+import { SheetView } from '../../src/components/SheetView';
 
 export default function PredefinedResponsesScreen() {
   const router = useRouter();
@@ -189,7 +190,7 @@ export default function PredefinedResponsesScreen() {
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingId ? 'Edit Predefined Response' : 'Add Predefined Response'}
@@ -247,7 +248,7 @@ export default function PredefinedResponsesScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

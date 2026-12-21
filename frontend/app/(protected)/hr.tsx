@@ -10,6 +10,7 @@ import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
 import DatePickerSelector from '../../src/components/DatePickerSelector';
 import HrWorkspacePanel from '../../src/components/HrWorkspacePanel';
+import { SheetView } from '../../src/components/SheetView';
 
 interface DropdownProps {
   label: string;
@@ -60,7 +61,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
@@ -110,7 +111,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
                 })
               )}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>
@@ -458,7 +459,7 @@ export default function HRScreen() {
           onRequestClose={() => setLeaveModalVisible(false)}
         >
           <View style={styles.modalOverlay}>
-            <View style={styles.modalContent}>
+            <SheetView style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Apply for Leave</Text>
                 <Pressable onPress={() => setLeaveModalVisible(false)} style={styles.closeBtn}>
@@ -515,7 +516,7 @@ export default function HRScreen() {
                   )}
                 </Pressable>
               </ScrollView>
-            </View>
+            </SheetView>
           </View>
         </Modal>
       </SafeAreaView>
@@ -610,7 +611,7 @@ export default function HRScreen() {
         onRequestClose={() => setAddModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Create Employee Account</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -715,7 +716,7 @@ export default function HRScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 
@@ -727,7 +728,7 @@ export default function HRScreen() {
         onRequestClose={() => setEditModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Employee</Text>
               <Pressable onPress={() => setEditModalVisible(false)} style={styles.closeBtn}>
@@ -857,7 +858,7 @@ export default function HRScreen() {
                 <Text style={styles.submitBtnText}>Mark Leave</Text>
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 
@@ -869,7 +870,7 @@ export default function HRScreen() {
         onRequestClose={() => setLeaveModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Mark Leave — {selectedEmployee?.fullName || selectedEmployee?.name}</Text>
               <Pressable onPress={() => setLeaveModalVisible(false)} style={styles.closeBtn}>
@@ -925,7 +926,7 @@ export default function HRScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

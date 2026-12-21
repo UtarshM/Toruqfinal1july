@@ -11,6 +11,7 @@ import { Colors, Spacing, FontSize, BorderRadius } from '../src/utils/theme';
 
 // API host comes from the build config (staging builds talk to staging)
 import { BASE_URL } from '../src/utils/api';
+import { SheetView } from '../src/components/SheetView';
 
 interface DropdownProps {
   label: string;
@@ -56,7 +57,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{label}</Text>
               <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
@@ -106,7 +107,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
                 })
               )}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>

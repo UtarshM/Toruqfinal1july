@@ -7,6 +7,7 @@ import { Colors, Spacing, FontSize, BorderRadius, StatusColors } from '../../src
 import { Ionicons } from '@expo/vector-icons';
 import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
+import { SheetView } from '../../src/components/SheetView';
 
 export default function DataApprovalsScreen() {
   const router = useRouter();
@@ -254,7 +255,7 @@ export default function DataApprovalsScreen() {
         onRequestClose={() => setReviewModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {reviewAction === 'approve' ? 'Approve' : 'Reject'} Change Request
@@ -328,7 +329,7 @@ export default function DataApprovalsScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import SlideToConfirm from './SlideToConfirm';
+import { SheetView } from './SheetView';
 
 export interface Swipe {
   id: string;
@@ -256,7 +257,7 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
       {/* Note sheet for outdoor / personal */}
       <Modal visible={!!noteFor} transparent animationType="slide" onRequestClose={() => setNoteFor(null)}>
         <Pressable style={styles.backdrop} onPress={() => setNoteFor(null)} />
-        <View style={styles.sheet}>
+        <SheetView style={styles.sheet}>
           <View style={styles.grabber} />
           <Text style={styles.sheetTitle}>{noteFor === 'outdoor_duty' ? 'Out Door Duty' : 'Personal Work'}</Text>
           <Text style={styles.sheetSub}>
@@ -277,13 +278,13 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
           >
             <Text style={styles.sheetBtnText}>Confirm</Text>
           </Pressable>
-        </View>
+        </SheetView>
       </Modal>
 
       {/* Lunch: at office or outside office */}
       <Modal visible={lunchPick} transparent animationType="slide" onRequestClose={() => setLunchPick(false)}>
         <Pressable style={styles.backdrop} onPress={() => setLunchPick(false)} />
-        <View style={styles.sheet}>
+        <SheetView style={styles.sheet}>
           <View style={styles.grabber} />
           <Text style={styles.sheetTitle}>Lunch Out</Text>
           <Text style={styles.sheetSub}>Where are you having lunch?</Text>
@@ -308,7 +309,7 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
               <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
             </Pressable>
           ))}
-        </View>
+        </SheetView>
       </Modal>
     </View>
   );

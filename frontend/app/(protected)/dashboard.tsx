@@ -30,6 +30,7 @@ import HomeBanners from '../../src/components/home/HomeBanners';
 import WorkspaceSection from '../../src/components/home/WorkspaceSection';
 import ScoreboardSection from '../../src/components/home/ScoreboardSection';
 import HisabSummaryCard from '../../src/components/home/HisabSummaryCard';
+import { SheetPressable, SheetView } from '../../src/components/SheetView';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -423,7 +424,7 @@ export default function DashboardScreen() {
           style={styles.modalOverlay}
           onPress={() => setFabActionVisible(false)}
         >
-          <View style={styles.fabActionSheet}>
+          <SheetView style={styles.fabActionSheet}>
             <Text style={styles.fabSheetTitle}>Quick Actions</Text>
 
             {isAccountant ? (
@@ -601,7 +602,7 @@ export default function DashboardScreen() {
               <Ionicons name="call" size={20} color="#2563EB" />
               <Text style={styles.fabSheetItemText}>Call Support Desk</Text>
             </Pressable>
-          </View>
+          </SheetView>
         </Pressable>
       </Modal>
 
@@ -613,7 +614,7 @@ export default function DashboardScreen() {
         onRequestClose={() => setApplyMenuVisible(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setApplyMenuVisible(false)}>
-          <Pressable style={styles.menuSheetCard} onPress={(e) => e.stopPropagation()}>
+          <SheetPressable style={styles.menuSheetCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.menuSheetHeader}>
               <View style={styles.menuSheetHeaderIconWrap}>
                 <Ionicons name="document-text" size={22} color="#002FA7" />
@@ -696,7 +697,7 @@ export default function DashboardScreen() {
                 <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
               </Pressable>
             </View>
-          </Pressable>
+          </SheetPressable>
         </Pressable>
       </Modal>
 
@@ -926,7 +927,7 @@ export default function DashboardScreen() {
         onRequestClose={() => setPlusMenuVisible(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setPlusMenuVisible(false)}>
-          <Pressable style={styles.menuSheetCard} onPress={(e) => e.stopPropagation()}>
+          <SheetPressable style={styles.menuSheetCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.menuSheetHeader}>
               <View style={styles.menuSheetHeaderIconWrap}>
                 <Ionicons name="add-circle" size={24} color="#002FA7" />
@@ -1043,7 +1044,7 @@ export default function DashboardScreen() {
                 <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
               </Pressable>
             </View>
-          </Pressable>
+          </SheetPressable>
         </Pressable>
       </Modal>
     </SafeAreaView>

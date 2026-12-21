@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SheetView } from '../SheetView';
 
 export const C = {
   text: '#0F172A',
@@ -153,7 +154,7 @@ export function Sheet({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={ui.backdrop} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
-        <View style={ui.sheet}>
+        <SheetView style={ui.sheet}>
           <View style={ui.grabber} />
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={[ui.sheetTitle, { flex: 1 }]}>{title}</Text>
@@ -165,7 +166,7 @@ export function Sheet({
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingTop: 6 }}>
             {children}
           </ScrollView>
-        </View>
+        </SheetView>
       </KeyboardAvoidingView>
     </Modal>
   );

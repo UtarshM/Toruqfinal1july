@@ -17,6 +17,7 @@ import { useCacheStore } from '../../src/store/cacheStore';
 import { useAuth } from '../../src/context/AuthContext';
 import Sidebar from '../../src/components/Sidebar';
 import DatePickerSelector from '../../src/components/DatePickerSelector';
+import { SheetView } from '../../src/components/SheetView';
 
 export const MASTER_COMPANIES = [
   'ALL',
@@ -818,7 +819,7 @@ export default function PoliciesScreen() {
         onRequestClose={() => setAddModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add Policy</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -894,7 +895,7 @@ export default function PoliciesScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

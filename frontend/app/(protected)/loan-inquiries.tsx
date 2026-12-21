@@ -9,6 +9,7 @@ import { api } from '../../src/utils/api';
 import { Colors, Spacing, FontSize, BorderRadius } from '../../src/utils/theme';
 import { Ionicons } from '@expo/vector-icons';
 import Sidebar from '../../src/components/Sidebar';
+import { SheetView } from '../../src/components/SheetView';
 
 const STATUS_OPTIONS = [
   'ONLY INQUIRY',
@@ -286,7 +287,7 @@ export default function LoanInquiriesScreen() {
       {/* Add Inquiry Modal */}
       <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>New Loan Inquiry</Text>
               <Pressable onPress={() => setModalVisible(false)}>
@@ -453,7 +454,7 @@ export default function LoanInquiriesScreen() {
                 )}
               </Pressable>
             </View>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

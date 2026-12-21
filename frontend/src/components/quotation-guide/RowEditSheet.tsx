@@ -17,6 +17,7 @@ import {
   datasetFields,
   type QuotationGuideDataset,
 } from '../../data/quotationGuideData';
+import { SheetView } from '../SheetView';
 
 interface Props {
   visible: boolean;
@@ -48,7 +49,7 @@ export default function RowEditSheet({ visible, dataset, row, saving, error, onC
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={{ flex: 1 }} onPress={onClose} />
-        <View style={styles.sheet}>
+        <SheetView style={styles.sheet}>
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>Edit row</Text>
@@ -88,7 +89,7 @@ export default function RowEditSheet({ visible, dataset, row, saving, error, onC
               {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.btnPrimaryText}>Save</Text>}
             </Pressable>
           </View>
-        </View>
+        </SheetView>
       </KeyboardAvoidingView>
     </Modal>
   );

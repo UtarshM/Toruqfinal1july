@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Sidebar from '../../src/components/Sidebar';
 import { getCacheItem, setCacheItem } from '../../src/lib/db';
 import { DEFAULT_RATE_COMPANIES, DEFAULT_RATE_RELATIONSHIPS } from '../../src/lib/rate-data-seed';
+import { SheetView } from '../../src/components/SheetView';
 
 interface DropdownSelectorProps {
   label: string;
@@ -39,7 +40,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
 
       <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setVisible(false)} style={styles.modalCloseBtn}>
@@ -90,7 +91,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
                 ))
               )}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>

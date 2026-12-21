@@ -71,6 +71,7 @@ import {
   isCreditMode,
   isChequeMode,
 } from './policyFormOptions';
+import { SheetView } from './SheetView';
 
 export function formatToDateMonthYear(dateVal: any): string {
   if (!dateVal) return '';
@@ -1659,7 +1660,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.container}>
+      <SheetView gap={0} style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.backBtn}>
@@ -2638,7 +2639,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
           </View>
         </Modal>
 
-      </View>
+      </SheetView>
     </Modal>
   );
 }

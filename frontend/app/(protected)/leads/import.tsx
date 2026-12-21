@@ -13,6 +13,7 @@ import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
 
 import { BASE_URL } from '../../../src/utils/api';
+import { SheetView } from '../../../src/components/SheetView';
 
 interface ColumnMapping {
   dbField: string;
@@ -63,7 +64,7 @@ function HeaderDropdownSelector({ label, placeholder, options, selectedValue, on
 
       <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setVisible(false)} style={styles.modalCloseBtn}>
@@ -96,7 +97,7 @@ function HeaderDropdownSelector({ label, placeholder, options, selectedValue, on
                 </Pressable>
               ))}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>
@@ -769,7 +770,7 @@ export default function LeadImportScreen() {
         onRequestClose={() => setShowAddForm(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>Add Custom Mapping</Text>
               <Pressable onPress={() => setShowAddForm(false)} style={styles.modalCloseBtn}>
@@ -811,7 +812,7 @@ export default function LeadImportScreen() {
                 <Text style={styles.addMappingSubmitBtnText}>Add Field Mapping</Text>
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 

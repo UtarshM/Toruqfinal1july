@@ -9,6 +9,7 @@ import { useAuth } from '../../../src/context/AuthContext';
 import { usersService } from '../../../src/services/users';
 import LeadPolicySubmissionModal from '../../../src/components/LeadPolicySubmissionModal';
 import { getLocalLeadById, getLocalCallsForLead, upsertLocalLead, insertLocalCall } from '../../../src/lib/db';
+import { SheetView } from '../../../src/components/SheetView';
 
 interface DropdownProps {
   label: string;
@@ -58,7 +59,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
         onRequestClose={() => setModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.dropdownModalContent}>
+          <SheetView style={styles.dropdownModalContent}>
             <View style={styles.dropdownModalHeader}>
               <Text style={styles.dropdownModalTitle}>{label}</Text>
               <Pressable onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
@@ -108,7 +109,7 @@ function DropdownSelector({ label, placeholder, options, selectedValue, onSelect
                 })
               )}
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </View>
@@ -871,7 +872,7 @@ export default function LeadDetailScreen() {
         onRequestClose={() => setEditModalVisible(false)}
       >
         <View style={styles.bottomModalOverlay}>
-          <View style={styles.bottomModalContent}>
+          <SheetView style={styles.bottomModalContent}>
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>{lead?.name ? 'Edit Lead' : 'Lead Details'}</Text>
               <Pressable onPress={() => setEditModalVisible(false)} style={styles.closeBtn}>
@@ -995,7 +996,7 @@ export default function LeadDetailScreen() {
                 )}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 

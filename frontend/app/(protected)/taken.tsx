@@ -9,6 +9,7 @@ import Sidebar from '../../src/components/Sidebar';
 import { getDB } from '../../src/lib/db';
 import { useAuth } from '../../src/context/AuthContext';
 import { usersService, User } from '../../src/services/users';
+import { SheetView } from '../../src/components/SheetView';
 
 const { width } = Dimensions.get('window');
 const LANE_WIDTH = width * 0.8;
@@ -286,7 +287,7 @@ export default function TakenCasesScreen() {
       {/* ── Add Case Modal ── */}
       <Modal visible={addModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add Document Pipeline Case</Text>
               <Pressable onPress={() => setAddModalVisible(false)} style={styles.closeBtn}>
@@ -348,7 +349,7 @@ export default function TakenCasesScreen() {
                 {saving ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.submitBtnText}>Initialize Tracking</Text>}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>

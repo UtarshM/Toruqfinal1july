@@ -10,6 +10,7 @@ import { getDB } from '../../src/lib/db';
 import { useAuth } from '../../src/context/AuthContext';
 import { usersService, User } from '../../src/services/users';
 import { exportToCSV } from '../../src/utils/exportHelper';
+import { SheetView } from '../../src/components/SheetView';
 
 interface UghraniBook {
   id: string;
@@ -543,7 +544,7 @@ export default function UghraniScreen() {
       {/* ── Add Book Modal ── */}
       <Modal visible={addBookModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddBookModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Create Collection Book</Text>
               <Pressable onPress={() => setAddBookModalVisible(false)} style={styles.closeBtn}>
@@ -567,14 +568,14 @@ export default function UghraniScreen() {
                 {saving ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.submitBtnText}>Create Book</Text>}
               </Pressable>
             </View>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 
       {/* ── Add Assignment Modal ── */}
       <Modal visible={addAssignmentModalVisible} animationType="slide" transparent={true} onRequestClose={() => setAddAssignmentModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <SheetView style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Assign Collection Task</Text>
               <Pressable onPress={() => setAddAssignmentModalVisible(false)} style={styles.closeBtn}>
@@ -662,14 +663,14 @@ export default function UghraniScreen() {
                 {saving ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.submitBtnText}>Assign Task</Text>}
               </Pressable>
             </ScrollView>
-          </View>
+          </SheetView>
         </View>
       </Modal>
 
       {/* ── Log Collection Modal ── */}
       <Modal visible={collectModalVisible} animationType="slide" transparent={true} onRequestClose={() => setCollectModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { height: '50%' }]}>
+          <SheetView style={[styles.modalContent, { height: '50%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Record Collection</Text>
               <Pressable onPress={() => setCollectModalVisible(false)} style={styles.closeBtn}>
@@ -699,7 +700,7 @@ export default function UghraniScreen() {
                 <Text style={styles.submitBtnText}>Record Payment</Text>
               </Pressable>
             </View>
-          </View>
+          </SheetView>
         </View>
       </Modal>
     </SafeAreaView>
