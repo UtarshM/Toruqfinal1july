@@ -389,7 +389,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Issued Policy PDF file URL is required' }, { status: 400 })
       }
 
-      const finalPdfUrl = issuedPolicyPdfUrl || body.policyFileUrl || null
+      // Issuing again without a file keeps the PDF that is already there
+      const finalPdfUrl = issuedPolicyPdfUrl || body.policyFileUrl || submission.issuedPolicyPdfUrl || null
       const finalPolicyNo = policyNumber || body.policyData?.policyNumber || submission.formData?.policyNumber || `POL-${(lead.vehicleNo || 'NA').replace(/[^a-zA-Z0-9]/g, '')}-${Date.now().toString().slice(-4)}`
       const finalProvider = provider || body.policyData?.provider || submission.formData?.provider || 'Torque Insurance'
       const finalType = policyType || body.policyData?.type || submission.formData?.policyType || 'Motor'
@@ -595,6 +596,37 @@ export async function POST(req: NextRequest) {
         message: `Policy ${finalPolicyNo} uploaded and issued successfully. Scraped to monthly master sheet.`,
         policy: policyRecord
       })
+    }
+
+    // ==========================================
+    // ACTION 2b: ATTACH_POLICY_PDF (policy was issued without its PDF; dates and amounts stay)
+    // ==========================================
+    if (action === 'ATTACH_POLICY_PDF') {
+      if (!issuedPolicyPdfUrl || typeof issuedPolicyPdfUrl !== 'string') {
+        return NextResponse.json({ error: 'Issued Policy PDF file URL is required' }, { status: 400 })
+      }
+      if (submission.status !== 'Policy_Issued') {
+        return NextResponse.json({ error: 'This policy has not been issued yet.' }, { status: 409 })
+      }
+      const now = new Date().toISOString()
+      await prisma.lead.update({
+        where: { id: leadId },
+        data: {
+          customFields: {
+            ...cf,
+            policySubmission: {
+              ...submission,
+              issuedPolicyPdfUrl,
+              history: [...(submission.history || []), { action: 'POLICY_PDF_ADDED', by: managerName, userId: context.userId, timestamp: now }],
+              updatedAt: now,
+            },
+          },
+        },
+      })
+      if (submission.policyId) {
+        await prisma.renewalRecord.updateMany({ where: { policyId: submission.policyId }, data: { documents: [issuedPolicyPdfUrl] } })
+      }
+      return NextResponse.json({ success: true, message: 'Policy PDF added.' })
     }
 
     // ==========================================

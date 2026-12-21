@@ -167,6 +167,7 @@ export default function PoliciesScreen() {
               model: formData.model || 'N/A',
               gvw: formData.gvw || 'N/A',
               salesPersonName: p.lead?.assignee?.fullName || 'Direct',
+              companyPdfUrl: sub.companyPdfUrl || null,
               compiledPdfUrl: sub.compiledPdfUrl || null,
               issuedPolicyPdfUrl: sub.issuedPolicyPdfUrl || null,
               documents: sub.documents || [],
@@ -198,6 +199,7 @@ export default function PoliciesScreen() {
             model: formData.model || 'N/A',
             gvw: formData.gvw || 'N/A',
             salesPersonName: p.lead?.assignee?.fullName || p.salesPersonName || 'Direct',
+            companyPdfUrl: sub.companyPdfUrl || p.companyPdfUrl || null,
             compiledPdfUrl: sub.compiledPdfUrl || p.compiledPdfUrl || null,
             issuedPolicyPdfUrl: sub.issuedPolicyPdfUrl || p.issuedPolicyPdfUrl || null,
             documents: sub.documents || [],
@@ -565,7 +567,6 @@ export default function PoliciesScreen() {
         }
         renderItem={({ item }) => {
           const sc = StatusColors[item.status] || StatusColors.active || StatusColors.pending;
-          const pdfUrl = item.issuedPolicyPdfUrl || item.compiledPdfUrl;
           const expDateFormatted = item.endDate ? new Date(item.endDate).toLocaleDateString('en-IN') : 'N/A';
 
           return (
@@ -626,22 +627,35 @@ export default function PoliciesScreen() {
               </View>
 
               {/* Action Buttons Row */}
-              <View style={styles.cardActionRow}>
-                {pdfUrl ? (
+              <View style={[styles.cardActionRow, { flexWrap: 'wrap' }]}>
+                {item.issuedPolicyPdfUrl ? (
                   <Pressable
                     style={styles.cardPdfBtn}
                     onPress={(e) => {
                       e.stopPropagation();
-                      previewPdf(pdfUrl);
+                      previewPdf(item.issuedPolicyPdfUrl);
                     }}
                   >
                     <Ionicons name="document-text" size={14} color="#FFFFFF" />
-                    <Text style={styles.cardPdfBtnText}>Company Policy PDF</Text>
+                    <Text style={styles.cardPdfBtnText}>Policy PDF</Text>
                   </Pressable>
                 ) : (
                   <View style={styles.cardNoPdf}>
-                    <Text style={styles.cardNoPdfText}>No PDF Attached</Text>
+                    <Text style={styles.cardNoPdfText}>Policy PDF not uploaded</Text>
                   </View>
+                )}
+
+                {item.companyPdfUrl && (
+                  <Pressable
+                    style={styles.cardDocBtn}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      previewPdf(item.companyPdfUrl);
+                    }}
+                  >
+                    <Ionicons name="attach" size={14} color={Colors.primary} />
+                    <Text style={styles.cardDocBtnText}>Company PDF</Text>
+                  </Pressable>
                 )}
 
                 {item.compiledPdfUrl && (
@@ -653,7 +667,7 @@ export default function PoliciesScreen() {
                     }}
                   >
                     <Ionicons name="attach" size={14} color={Colors.primary} />
-                    <Text style={styles.cardDocBtnText}>7-Doc Bundle</Text>
+                    <Text style={styles.cardDocBtnText}>Full PDF</Text>
                   </Pressable>
                 )}
 
@@ -773,15 +787,29 @@ export default function PoliciesScreen() {
                   >
                     <Ionicons name="document-text" size={20} color="#FFFFFF" />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.bigDocBtnTitle}>Company Issued Policy PDF</Text>
+                      <Text style={styles.bigDocBtnTitle}>Policy PDF</Text>
                       <Text style={styles.bigDocBtnSub}>Official policy document issued by {selectedPolicy.provider}</Text>
                     </View>
                     <Ionicons name="open-outline" size={18} color="#FFFFFF" />
                   </Pressable>
                 ) : (
                   <View style={styles.noDocNotice}>
-                    <Text style={styles.noDocNoticeText}>No company issued policy PDF attached.</Text>
+                    <Text style={styles.noDocNoticeText}>Policy PDF not uploaded yet. The manager can add it in Policies To Be Done.</Text>
                   </View>
+                )}
+
+                {selectedPolicy.companyPdfUrl && (
+                  <Pressable
+                    style={[styles.bigDocBtn, { backgroundColor: Colors.primary, marginTop: 8 }]}
+                    onPress={() => previewPdf(selectedPolicy.companyPdfUrl)}
+                  >
+                    <Ionicons name="copy-outline" size={20} color="#FFFFFF" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.bigDocBtnTitle}>Company PDF</Text>
+                      <Text style={styles.bigDocBtnSub}>Documents for the insurance company</Text>
+                    </View>
+                    <Ionicons name="open-outline" size={18} color="#FFFFFF" />
+                  </Pressable>
                 )}
 
                 {selectedPolicy.compiledPdfUrl && (
@@ -791,7 +819,7 @@ export default function PoliciesScreen() {
                   >
                     <Ionicons name="copy-outline" size={20} color="#FFFFFF" />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.bigDocBtnTitle}>Consolidated 7-Doc Bundle PDF</Text>
+                      <Text style={styles.bigDocBtnTitle}>Full PDF (internal)</Text>
                       <Text style={styles.bigDocBtnSub}>Single merged PDF containing all client KYC & verification docs</Text>
                     </View>
                     <Ionicons name="open-outline" size={18} color="#FFFFFF" />

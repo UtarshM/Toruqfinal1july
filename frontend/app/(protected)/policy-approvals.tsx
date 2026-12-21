@@ -128,6 +128,7 @@ export default function PolicyApprovalsScreen() {
   const [premium, setPremium] = useState('');
   const [paidAmount, setPaidAmount] = useState('');
   const [visibleToSales, setVisibleToSales] = useState(true);
+  const [attachingLeadId, setAttachingLeadId] = useState<string | null>(null);
   const [pickedPolicyFile, setPickedPolicyFile] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [issuing, setIssuing] = useState(false);
 
@@ -299,6 +300,36 @@ export default function PolicyApprovalsScreen() {
     }
   };
 
+  const uploadPolicyFile = async (leadId: string, file: { uri: string; name: string; type: string }): Promise<string> => {
+    const base64Data = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.Base64 });
+    const ext = file.name.split('.').pop() || 'pdf';
+    const storagePath = `lead-documents/${leadId}/issued_company_policy_${Date.now()}.${ext}`;
+    const { error: uploadErr } = await supabase.storage
+      .from('documents')
+      .upload(storagePath, decode(base64Data), { contentType: file.type || 'application/pdf', upsert: true });
+    if (uploadErr) throw new Error(`The policy file could not be uploaded: ${uploadErr.message}`);
+    return supabase.storage.from('documents').getPublicUrl(storagePath).data.publicUrl;
+  };
+
+  // Policy issued earlier without its PDF: add only the file, dates and amounts stay as they are
+  const handleAttachPolicyPdf = async (item: any) => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/*'], copyToCacheDirectory: true });
+      const file = res.canceled ? null : res.assets?.[0];
+      if (!file) return;
+      setAttachingLeadId(item.leadId);
+      const url = await uploadPolicyFile(item.leadId, { uri: file.uri, name: file.name, type: file.mimeType || 'application/pdf' });
+      await api.post('/manager/submissions', { leadId: item.leadId, action: 'ATTACH_POLICY_PDF', issuedPolicyPdfUrl: url });
+      markStatus(item.leadId, { issuedPolicyPdfUrl: url });
+      Alert.alert('Policy PDF added', 'It now shows in Policies PDF.');
+      loadSubmissions();
+    } catch (e: any) {
+      Alert.alert('Policy PDF not added', e?.message || 'Please try again.');
+    } finally {
+      setAttachingLeadId(null);
+    }
+  };
+
   const handleConfirmIssueAndUploadPolicy = async () => {
     if (!issueItem) return;
     if (!policyNo.trim()) {
@@ -318,19 +349,7 @@ export default function PolicyApprovalsScreen() {
 
       // Upload policy file if attached
       if (pickedPolicyFile) {
-        const base64Data = await FileSystem.readAsStringAsync(pickedPolicyFile.uri, {
-          encoding: FileSystem.EncodingType.Base64
-        });
-        const ext = pickedPolicyFile.name.split('.').pop() || 'pdf';
-        const storagePath = `lead-documents/${issueItem.leadId}/issued_company_policy_${Date.now()}.${ext}`;
-        const { error: uploadErr } = await supabase.storage
-          .from('documents')
-          .upload(storagePath, decode(base64Data), {
-            contentType: pickedPolicyFile.type || 'application/pdf',
-            upsert: true
-          });
-        if (uploadErr) throw new Error(`The policy file could not be uploaded: ${uploadErr.message}`);
-        issuedPdfUrl = supabase.storage.from('documents').getPublicUrl(storagePath).data.publicUrl;
+        issuedPdfUrl = await uploadPolicyFile(issueItem.leadId, pickedPolicyFile);
       }
 
       // The server creates the policy, payment entry, renewal and monthly sheet row together
@@ -350,7 +369,7 @@ export default function PolicyApprovalsScreen() {
         endDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString()
       });
 
-      Alert.alert('Policy Issued Successfully! 🎉', `Policy #${pNo} recorded and saved to renewals.`);
+      Alert.alert('Policy Issued Successfully! 🎉', `Policy #${pNo} recorded and saved to renewals.${issuedPdfUrl ? '' : ' The policy PDF is not attached yet: add it from the Policy Issued tab.'}`);
       setIssueItem(null);
       setPolicyNo('');
       setPremium('');
@@ -722,6 +741,23 @@ export default function PolicyApprovalsScreen() {
                       >
                         <Ionicons name="cloud-upload" size={15} color="#FFFFFF" />
                         <Text style={styles.issueToolBtnText}>Issue Policy</Text>
+                      </Pressable>
+                    )}
+
+                    {(st === 'Issued' || st === 'Policy_Issued') && !hasIssuedPdf && (
+                      <Pressable
+                        style={[styles.toolBtn, styles.issueToolBtn]}
+                        onPress={() => handleAttachPolicyPdf(item)}
+                        disabled={attachingLeadId === item.leadId}
+                      >
+                        {attachingLeadId === item.leadId ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <>
+                            <Ionicons name="cloud-upload" size={15} color="#FFFFFF" />
+                            <Text style={styles.issueToolBtnText}>Upload Policy PDF</Text>
+                          </>
+                        )}
                       </Pressable>
                     )}
                   </View>

@@ -1,6 +1,7 @@
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { isPolicyReviewer } from '@/lib/policy-reviewers'
 
 export async function GET(req: NextRequest) {
   const { context, error } = await validateAuth(req, 'policy.view')
@@ -41,8 +42,8 @@ export async function GET(req: NextRequest) {
       where.lead = {
         assignedTo: context.userId
       }
-    } else if (isManager && !isAdmin) {
-      // Manager sees team members' policies
+    } else if (!isPolicyReviewer(context.role)) {
+      // Managers and Admins see every policy, like the approvals list; HR Manager only the own team's
       const team = await prisma.user.findMany({
         where: { managerId: context.userId },
         select: { id: true }
@@ -93,6 +94,8 @@ export async function GET(req: NextRequest) {
         salesPersonName: p.lead?.assignee?.fullName || 'Direct',
         clientPhone: p.lead?.clientPhone,
         visibleToSalesPerson: sub.visibleToSalesPerson !== false,
+        issuedPolicyPdfUrl: sub.issuedPolicyPdfUrl || null,
+        companyPdfUrl: sub.companyPdfUrl || null,
         compiledPdfUrl: sub.compiledPdfUrl || null,
         documentsCount: sub.documents?.length || 0,
         submissionStatus: sub.status || 'Approved'

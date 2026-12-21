@@ -437,15 +437,26 @@ export default function PoliciesPage() {
                         }`}>
                           {p.status}
                         </span>
-                        {p.compiledPdfUrl && (
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {[
+                          { label: 'Policy PDF', url: p.issuedPolicyPdfUrl, cls: 'bg-emerald-600 hover:bg-emerald-700 text-white' },
+                          { label: 'Company PDF', url: p.companyPdfUrl, cls: 'bg-blue-600 hover:bg-blue-700 text-white' },
+                          { label: 'Full PDF', url: p.compiledPdfUrl, cls: 'bg-slate-100 hover:bg-slate-200 text-slate-700' },
+                        ].filter((f) => f.url).map((f) => (
                           <a
-                            href={p.compiledPdfUrl}
-                            download={`policy_${p.lead?.clientName || 'customer'}.pdf`}
-                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
-                            title="Download Merged Customer PDF"
+                            key={f.label}
+                            href={f.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors ${f.cls}`}
                           >
-                            <Download size={13} />
+                            <Download size={11} />
+                            {f.label}
                           </a>
+                        ))}
+                        {!p.issuedPolicyPdfUrl && (
+                          <span className="text-[10px] font-bold text-amber-700 whitespace-nowrap">Policy PDF not uploaded</span>
                         )}
                       </div>
                     </td>
