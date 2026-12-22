@@ -10,6 +10,7 @@ const LABELS: Record<string, string> = {
   entry_type: 'Type',
   amount: 'Amount',
   payment_mode: 'Mode',
+  category: 'Category',
   description: 'Description',
   note: 'Note',
   staff_name: 'Staff',

@@ -40,6 +40,7 @@ export const ACCESS: AccessRight[] = [
   { key: 'fitness.all', group: 'Work desks', label: 'Fitness', hint: 'See and work on all fitness work', roles: ['MANAGER'], bundle: ['fitness.view', 'fitness.create', 'fitness.edit', 'fitness.update_status'] },
   { key: 'loans.all', group: 'Work desks', label: 'Loans', hint: 'All vehicle loans, and change or delete any loan inquiry', roles: ['LOAN', 'MANAGER', 'HR'], bundle: ['loan.view', 'loan.create', 'loan.edit', 'loan.update_status', 'loan.track_conversion'] },
   { key: 'hisab.view', group: 'Accounts', label: 'Hisab: see', hint: 'Daily Hisab, summary and change log', roles: ['ACCOUNTANT', 'MANAGER'], bundle: [] },
+  { key: 'hisab.categories', group: 'Accounts', label: 'Hisab categories', hint: 'Create, rename and remove Hisab categories', roles: ['MANAGER'], bundle: [] },
   { key: 'hisab.edit', group: 'Accounts', label: 'Hisab: add and change', hint: 'Add, change and delete Hisab entries', roles: ['ACCOUNTANT', 'MANAGER'], bundle: [] },
   { key: 'cheques.all', group: 'Accounts', label: 'Cheques', hint: 'Cheque clearing: see, add, change and delete', roles: ['ACCOUNTANT', 'MANAGER'], bundle: [] },
   { key: 'credit.all', group: 'Accounts', label: 'Credit', hint: 'Credit books and every collection task', roles: ['ACCOUNTANT', 'MANAGER'], bundle: [] },

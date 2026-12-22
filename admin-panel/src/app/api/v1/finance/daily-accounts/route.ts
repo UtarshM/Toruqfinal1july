@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
     const type = typeParam && typeParam !== 'ALL' ? normalizeType(typeParam) : null
 
     const staffParam = str(searchParams.get('staff'), 120)
+    const categoryParam = str(searchParams.get('category'), 60)
 
     const where: string[] = ['entry_date = $1::date']
     const params: unknown[] = [date]
@@ -65,6 +66,10 @@ export async function GET(req: NextRequest) {
       where.push(
         `(staff_user_id = ${p} OR (staff_user_id IS NULL AND LOWER(TRIM(COALESCE(staff_name, ''))) = LOWER(${p})))`
       )
+    }
+    if (categoryParam && categoryParam !== 'ALL') {
+      params.push(categoryParam)
+      where.push(`LOWER(COALESCE(category, '')) = LOWER($${params.length})`)
     }
     if (mode) {
       params.push(mode.toLowerCase())
@@ -78,7 +83,7 @@ export async function GET(req: NextRequest) {
       params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
       const p = `$${params.length}`
       where.push(
-        `(COALESCE(description,'') ILIKE ${p} OR COALESCE(note,'') ILIKE ${p} OR COALESCE(staff_name,'') ILIKE ${p}
+        `(COALESCE(description,'') ILIKE ${p} OR COALESCE(category,'') ILIKE ${p} OR COALESCE(note,'') ILIKE ${p} OR COALESCE(staff_name,'') ILIKE ${p}
           OR COALESCE(gadi_number,'') ILIKE ${p} OR COALESCE(created_by_name,'') ILIKE ${p})`
       )
     }
@@ -92,6 +97,7 @@ export async function GET(req: NextRequest) {
           to_char(entry_date, 'YYYY-MM-DD') AS "entryDate",
           CASE WHEN UPPER(COALESCE(entry_type,'INCOME')) = 'EXPENSE' THEN 'EXPENSE' ELSE 'INCOME' END AS "entryType",
           amount::float8 AS amount,
+          COALESCE(category, '') AS category,
           COALESCE(description, '') AS description,
           COALESCE(note, '') AS note,
           COALESCE(gadi_number, '') AS "gadiNumber",
@@ -182,6 +188,7 @@ export async function POST(req: NextRequest) {
     }
 
     const description = str(body.description, 1000)
+    const category = str(body.category, 60)
     const note = str(body.note, 500)
     const gadiNumber = str(body.gadiNumber, 30).toUpperCase()
     const staffName = str(body.staffName, 120)
@@ -196,8 +203,8 @@ export async function POST(req: NextRequest) {
       `
       INSERT INTO "daily_accounts"
         (entry_date, entry_type, amount, description, note, gadi_number, staff_name, staff_user_id,
-         payment_mode, created_by, created_by_name)
-      VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         payment_mode, created_by, created_by_name, category)
+      VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING id::text
       `,
       entryDate,
@@ -210,7 +217,8 @@ export async function POST(req: NextRequest) {
       staffUserId,
       paymentMode,
       context.userId,
-      createdByName
+      createdByName,
+      category
     )
 
     const newId = inserted?.[0]?.id
@@ -265,6 +273,7 @@ export async function PATCH(req: NextRequest) {
       set('payment_mode', m)
     }
     if (body.description !== undefined) set('description', str(body.description, 1000))
+    if (body.category !== undefined) set('category', str(body.category, 60))
     if (body.note !== undefined) set('note', str(body.note, 500))
     if (body.gadiNumber !== undefined) set('gadi_number', str(body.gadiNumber, 30).toUpperCase())
     if (body.staffName !== undefined) set('staff_name', str(body.staffName, 120))

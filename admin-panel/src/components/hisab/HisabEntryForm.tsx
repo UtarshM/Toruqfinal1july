@@ -10,10 +10,16 @@ export interface HisabFormValues {
   entryDate: string
   entryType: HisabType
   amount: string
+  category: string
   description: string
   staffName: string
   staffUserId: string | null
   paymentMode: HisabMode
+}
+
+export interface CategoryOption {
+  name: string
+  type: 'INCOME' | 'EXPENSE' | 'BOTH'
 }
 
 export interface StaffOption {
@@ -29,6 +35,7 @@ export const emptyHisabForm = (date?: string): HisabFormValues => ({
   entryDate: date || todayIST(),
   entryType: 'INCOME',
   amount: '',
+  category: '',
   description: '',
   staffName: '',
   staffUserId: null,
@@ -42,6 +49,8 @@ const labelCls = 'text-[11px] font-bold text-slate-600 uppercase block mb-1'
 interface Props {
   initial: HisabFormValues
   staff: StaffOption[]
+  /** Categories made by Admin / Manager (Hisab Categories page) */
+  categories?: CategoryOption[]
   submitLabel: string
   onSubmit: (values: HisabFormValues) => Promise<void>
   onCancel?: () => void
@@ -49,11 +58,16 @@ interface Props {
   resetOnSuccess?: boolean
 }
 
-export default function HisabEntryForm({ initial, staff, submitLabel, onSubmit, onCancel, resetOnSuccess }: Props) {
+export default function HisabEntryForm({ initial, staff, categories = [], submitLabel, onSubmit, onCancel, resetOnSuccess }: Props) {
   const [v, setV] = useState<HisabFormValues>(initial)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const listId = React.useId()
+
+  // Only categories for this type; keep an old category on an entry being edited
+  const typeCats = categories.filter((c) => c.type === 'BOTH' || c.type === v.entryType)
+  const catNames = typeCats.map((c) => c.name)
+  if (v.category && !catNames.includes(v.category)) catNames.unshift(v.category)
 
   const set = <K extends keyof HisabFormValues>(k: K, val: HisabFormValues[K]) => setV((p) => ({ ...p, [k]: val }))
 
@@ -64,6 +78,7 @@ export default function HisabEntryForm({ initial, staff, submitLabel, onSubmit, 
     if (!Number.isFinite(amt) || amt <= 0) return setErr('Enter an amount greater than 0.')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v.entryDate)) return setErr('Enter a valid date as DD/MM/YYYY (not in the future).')
     if (v.entryDate > todayIST()) return setErr('Date cannot be in the future.')
+    if (typeCats.length > 0 && !v.category) return setErr('Pick a category.')
     setBusy(true)
     try {
       await onSubmit(v)
@@ -97,7 +112,10 @@ export default function HisabEntryForm({ initial, staff, submitLabel, onSubmit, 
               <button
                 key={t}
                 type="button"
-                onClick={() => set('entryType', t)}
+                onClick={() => setV((p) => {
+                  const ok = categories.some((c) => c.name === p.category && (c.type === 'BOTH' || c.type === t))
+                  return { ...p, entryType: t, category: ok ? p.category : '' }
+                })}
                 aria-pressed={v.entryType === t}
                 className={`py-2.5 rounded-xl text-xs font-black border cursor-pointer ${
                   v.entryType === t
@@ -145,6 +163,21 @@ export default function HisabEntryForm({ initial, staff, submitLabel, onSubmit, 
               </button>
             ))}
           </div>
+        </div>
+
+        <div>
+          <label htmlFor={`${listId}-cat`} className={labelCls}>Category{typeCats.length > 0 ? ' *' : ''}</label>
+          <select
+            id={`${listId}-cat`}
+            value={v.category}
+            onChange={(e) => set('category', e.target.value)}
+            className={inputCls}
+          >
+            <option value="">{catNames.length ? '— Pick category —' : 'No categories yet'}</option>
+            {catNames.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
         </div>
 
         <div>

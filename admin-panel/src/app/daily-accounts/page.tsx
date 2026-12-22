@@ -12,6 +12,7 @@ import HisabDateInput, { isoToDmy } from '@/components/hisab/HisabDateInput'
 import HisabEntryForm, {
   HisabFormValues,
   StaffOption,
+  CategoryOption,
   emptyHisabForm,
   todayIST,
 } from '@/components/hisab/HisabEntryForm'
@@ -21,6 +22,7 @@ interface HisabItem {
   entryDate: string
   entryType: 'INCOME' | 'EXPENSE'
   amount: number
+  category: string
   description: string
   note: string
   gadiNumber: string
@@ -38,6 +40,7 @@ const toPayload = (v: HisabFormValues) => ({
   entryDate: v.entryDate,
   entryType: v.entryType,
   amount: Number(v.amount),
+  category: v.category,
   description: v.description.trim(),
   staffName: v.staffName.trim(),
   staffUserId: v.staffUserId,
@@ -81,6 +84,7 @@ export default function DailyAccountsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(false)
   const [staff, setStaff] = useState<StaffOption[]>([])
+  const [categories, setCategories] = useState<CategoryOption[]>([])
   const [banner, setBanner] = useState('')
   const [editing, setEditing] = useState<HisabItem | null>(null)
   const [exporting, setExporting] = useState(false)
@@ -127,6 +131,9 @@ export default function DailyAccountsPage() {
         setStaff(list.filter((u) => u?.id && u.name).map((u) => ({ id: String(u.id), fullName: String(u.name) })))
       })
       .catch(() => setStaff([]))
+    fetchApi(`${API}/categories`)
+      .then((res: unknown) => setCategories(((res as { items?: CategoryOption[] } | null)?.items || [])))
+      .catch(() => setCategories([]))
   }, [canViewAndEdit])
 
   const load = useCallback(async () => {
@@ -198,7 +205,7 @@ export default function DailyAccountsPage() {
         all.push(...(res?.items || []))
         if (p >= (res?.totalPages || 1)) break
       }
-      const header = ['Date', 'Type', 'Amount', 'Payment Mode', 'Description', 'Staff Name', 'Gadi Number', 'Note', 'Entered By', 'Entered At']
+      const header = ['Date', 'Type', 'Amount', 'Payment Mode', 'Category', 'Description', 'Staff Name', 'Gadi Number', 'Note', 'Entered By', 'Entered At']
       const lines = [header.map(csvCell).join(',')]
       for (const r of all) {
         lines.push(
@@ -207,6 +214,7 @@ export default function DailyAccountsPage() {
             r.entryType === 'EXPENSE' ? 'Expense' : 'Income',
             r.amount,
             r.paymentMode,
+            r.category,
             r.description,
             r.staffName,
             r.gadiNumber,
@@ -354,6 +362,7 @@ export default function DailyAccountsPage() {
             key={`create-${date}`}
             initial={emptyHisabForm(date)}
             staff={staff}
+            categories={categories}
             submitLabel="Save Entry"
             onSubmit={handleCreate}
             resetOnSuccess
@@ -447,7 +456,10 @@ export default function DailyAccountsPage() {
                               <span className="px-2 py-0.5 rounded-md font-bold bg-blue-50 text-[#002FA7]">{item.paymentMode}</span>
                             </td>
                             <td className="py-3 px-4">
-                              <div className="font-bold text-slate-800">{item.description || item.note || '—'}</div>
+                              {item.category && (
+                                <span className="inline-block mb-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700">{item.category}</span>
+                              )}
+                              <div className="font-bold text-slate-800">{item.description || item.note || (item.category ? '' : '—')}</div>
                               {(item.gadiNumber || (item.description && item.note)) && (
                                 <div className="text-[11px] text-slate-500">
                                   {[item.gadiNumber, item.description ? item.note : ''].filter(Boolean).join(' · ')}
@@ -543,12 +555,14 @@ export default function DailyAccountsPage() {
                   entryDate: editing.entryDate,
                   entryType: editing.entryType,
                   amount: String(editing.amount),
+                  category: editing.category || '',
                   description: editing.description,
                   staffName: editing.staffName,
                   staffUserId: editing.staffUserId,
                   paymentMode: editing.paymentMode,
                 }}
                 staff={staff}
+                categories={categories}
                 submitLabel="Save Changes"
                 onSubmit={handleEdit}
                 onCancel={() => setEditing(null)}

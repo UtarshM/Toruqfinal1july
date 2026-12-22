@@ -34,6 +34,7 @@ interface HisabItem {
   entryDate: string;
   entryType: EntryType;
   amount: number;
+  category?: string;
   description: string;
   note: string;
   gadiNumber: string;
@@ -49,10 +50,16 @@ interface FormState {
   entryDate: string;
   entryType: EntryType;
   amount: string;
+  category: string;
   description: string;
   staffName: string;
   staffUserId: string | null;
   paymentMode: Mode;
+}
+
+interface Category {
+  name: string;
+  type: 'INCOME' | 'EXPENSE' | 'BOTH';
 }
 
 interface Staff {
@@ -96,6 +103,7 @@ const emptyForm = (date: string): FormState => ({
   entryDate: date,
   entryType: 'INCOME',
   amount: '',
+  category: '',
   description: '',
   staffName: '',
   staffUserId: null,
@@ -195,6 +203,17 @@ export default function DailyAccountsScreen() {
     load();
   }, [load]);
 
+  // Categories made by Admin / Manager (menu: Hisab Categories)
+  const [categories, setCategories] = useState<Category[]>([]);
+  useEffect(() => {
+    if (!canViewAndEdit) return;
+    api.get<{ items: Category[] }>('/finance/daily-accounts/categories')
+      .then((r) => setCategories(r?.items || []))
+      .catch(() => setCategories([]));
+  }, [canViewAndEdit]);
+  const typeCats = categories.filter((c) => c.type === 'BOTH' || c.type === form.entryType).map((c) => c.name);
+  if (form.category && !typeCats.includes(form.category)) typeCats.unshift(form.category);
+
   const loadMore = async () => {
     if (loadingMore || items.length >= total) return;
     setLoadingMore(true);
@@ -226,6 +245,7 @@ export default function DailyAccountsScreen() {
       entryDate: item.entryDate,
       entryType: item.entryType,
       amount: String(item.amount),
+      category: item.category || '',
       description: item.description || '',
       staffName: item.staffName || '',
       staffUserId: item.staffUserId,
@@ -248,11 +268,16 @@ export default function DailyAccountsScreen() {
       Alert.alert('Invalid date', 'Date cannot be in the future.');
       return;
     }
+    if (typeCats.length > 0 && !form.category) {
+      Alert.alert('Required', 'Pick a category.');
+      return;
+    }
     setSaving(true);
     const payload = {
       entryDate: form.entryDate,
       entryType: form.entryType,
       amount,
+      category: form.category,
       description: form.description.trim(),
       staffName: form.staffName.trim(),
       staffUserId: form.staffUserId,
@@ -477,7 +502,7 @@ export default function DailyAccountsScreen() {
             ) : (
               items.map((item) => {
                 const isExp = item.entryType === 'EXPENSE';
-                const title = item.description || item.note || item.gadiNumber || (isExp ? 'Expense' : 'Income');
+                const title = item.description || item.note || item.gadiNumber || item.category || (isExp ? 'Expense' : 'Income');
                 const sub = [item.gadiNumber && item.gadiNumber !== title ? item.gadiNumber : '', item.description ? item.note : '']
                   .filter(Boolean)
                   .join(' · ');
@@ -488,6 +513,7 @@ export default function DailyAccountsScreen() {
                         <Ionicons name={isExp ? 'arrow-up' : 'arrow-down'} size={14} color={isExp ? C.red : C.green} />
                       </View>
                       <View style={{ flex: 1 }}>
+                        {item.category && item.category !== title ? <Text style={styles.catTag}>{item.category}</Text> : null}
                         <Text style={styles.ledgerTitle} numberOfLines={2}>{title}</Text>
                         {sub ? <Text style={styles.ledgerDesc}>{sub}</Text> : null}
                       </View>
@@ -588,7 +614,10 @@ export default function DailyAccountsScreen() {
                       <Pressable
                         key={t}
                         style={[styles.modeChip, active && { backgroundColor: t === 'INCOME' ? C.green : C.red, borderColor: t === 'INCOME' ? C.green : C.red }]}
-                        onPress={() => setForm({ ...form, entryType: t })}
+                        onPress={() => {
+                          const ok = categories.some((c) => c.name === form.category && (c.type === 'BOTH' || c.type === t));
+                          setForm({ ...form, entryType: t, category: ok ? form.category : '' });
+                        }}
                       >
                         <Text style={[styles.modeChipText, active && styles.modeChipTextActive]}>
                           {t === 'INCOME' ? 'Income' : 'Expense'}
@@ -620,6 +649,28 @@ export default function DailyAccountsScreen() {
                     </Pressable>
                   ))}
                 </View>
+
+                <Text style={styles.label}>Category{typeCats.length > 0 ? ' *' : ''}</Text>
+                {typeCats.length === 0 ? (
+                  <Text style={styles.catEmpty}>No categories yet. Admin or Manager can add them in the menu: Hisab Categories.</Text>
+                ) : (
+                  <View style={styles.catWrap}>
+                    {typeCats.map((n) => {
+                      const on = form.category === n;
+                      return (
+                        <Pressable
+                          key={n}
+                          style={[styles.catChip, on && styles.modeChipActive]}
+                          onPress={() => setForm({ ...form, category: on ? '' : n })}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: on }}
+                        >
+                          <Text style={[styles.modeChipText, on && styles.modeChipTextActive]}>{n}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
 
                 <Text style={styles.label}>Staff Name</Text>
                 <TextInput
@@ -807,6 +858,10 @@ const styles = StyleSheet.create({
     color: C.ink,
   },
   modeRow: { flexDirection: 'row', gap: 8 },
+  catWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  catChip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: C.border },
+  catEmpty: { fontSize: 12, color: '#94A3B8' },
+  catTag: { alignSelf: 'flex-start', fontSize: 10, fontWeight: '800', color: '#B45309', backgroundColor: '#FFFBEB', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, marginBottom: 2, overflow: 'hidden' },
   modeChip: {
     flex: 1,
     paddingVertical: 10,

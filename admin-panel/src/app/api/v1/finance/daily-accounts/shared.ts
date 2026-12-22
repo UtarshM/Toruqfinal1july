@@ -54,6 +54,19 @@ export async function ensureDailyAccountsTable() {
      )`,
     `CREATE INDEX IF NOT EXISTS "daily_accounts_log_date_idx" ON "daily_accounts_log"("entry_date", "changed_at" DESC)`,
     `CREATE INDEX IF NOT EXISTS "daily_accounts_log_entry_idx" ON "daily_accounts_log"("entry_id")`,
+    // Categories (made by Admin / Manager, picked from a drop-down when adding an entry)
+    `ALTER TABLE "daily_accounts" ADD COLUMN IF NOT EXISTS "category" TEXT DEFAULT ''`,
+    `CREATE TABLE IF NOT EXISTS "hisab_categories" (
+       "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       "name" TEXT NOT NULL,
+       "type" TEXT NOT NULL DEFAULT 'BOTH',
+       "active" BOOLEAN NOT NULL DEFAULT true,
+       "created_by" TEXT,
+       "created_by_name" TEXT DEFAULT '',
+       "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+       "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "hisab_categories_name_uq" ON "hisab_categories"(LOWER("name"))`,
   ]
   for (const sql of stmts) {
     await prisma.$executeRawUnsafe(sql).catch((e) => {
@@ -139,13 +152,13 @@ export const KIND_SQL = `CASE WHEN UPPER(COALESCE(entry_type, 'INCOME')) = 'EXPE
 
 
 // ───────────── change log ─────────────
-const LOG_FIELDS = ['entry_date', 'entry_type', 'amount', 'payment_mode', 'description', 'note', 'staff_name', 'staff_user_id', 'gadi_number']
+const LOG_FIELDS = ['entry_date', 'entry_type', 'amount', 'payment_mode', 'category', 'description', 'note', 'staff_name', 'staff_user_id', 'gadi_number']
 
 /** Current values of one entry (for the change log). */
 export async function snapshotEntry(id: string): Promise<Record<string, unknown> | null> {
   const rows = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
     `SELECT to_char(entry_date, 'YYYY-MM-DD') AS entry_date, entry_type, amount::float AS amount, payment_mode,
-            description, note, staff_name, staff_user_id, gadi_number
+            COALESCE(category, '') AS category, description, note, staff_name, staff_user_id, gadi_number
        FROM "daily_accounts" WHERE id = $1::uuid`,
     id
   )
