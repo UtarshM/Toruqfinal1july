@@ -789,7 +789,7 @@ export default function ManagerDocumentsPage() {
                       )}
 
                       {/* Step 2 Action: Upload Issued Policy PDF (Creates Policy) */}
-                      {isManagerOrAdmin && (isDocsApproved || isPolicyIssued) && (
+                      {(isManagerOrAdmin || permissions.includes('policy.issue')) && (isDocsApproved || isPolicyIssued) && (
                         <button
                           onClick={() => handleOpenUploadPolicyModal(item)}
                           className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer ${

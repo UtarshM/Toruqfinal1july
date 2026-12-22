@@ -13,6 +13,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useCacheStore } from '../../src/store/cacheStore';
 import Sidebar from '../../src/components/Sidebar';
 import { SheetView } from '../../src/components/SheetView';
+import ExtraAccessSheet from '../../src/components/ExtraAccessSheet';
 
 interface DropdownProps {
   label: string;
@@ -168,7 +169,10 @@ export default function UsersScreen() {
   });
 
   const roleUpper = currentUser?.role?.toUpperCase() || '';
-  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('ADMIN') || roleUpper.includes('HR') || roleUpper === 'HR MANAGER' || roleUpper === 'HR';
+  const isAdmin = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper.includes('ADMIN') || roleUpper.includes('HR') || roleUpper === 'HR MANAGER' || roleUpper === 'HR' || roleUpper.includes('MANAGER');
+  // Admin and Manager give extra access (the role stays the same)
+  const canGiveAccess = roleUpper.includes('SUPER') || roleUpper === 'ADMIN' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'));
+  const [accessUserId, setAccessUserId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!isAdmin) return;
@@ -540,6 +544,15 @@ export default function UsersScreen() {
                     <Ionicons name="pencil-outline" size={14} color={Colors.primary} />
                     <Text style={styles.editUserHeaderBtnText}>Edit Name & Details</Text>
                   </Pressable>
+                  {canGiveAccess && (
+                    <Pressable
+                      style={[styles.editUserHeaderBtn, { marginTop: 8 }]}
+                      onPress={() => setAccessUserId(selectedUser.id)}
+                    >
+                      <Ionicons name="shield-checkmark-outline" size={14} color={Colors.primary} />
+                      <Text style={styles.editUserHeaderBtnText}>Extra access</Text>
+                    </Pressable>
+                  )}
                 </View>
 
                 {/* Revision Remark Warning */}
@@ -910,6 +923,7 @@ export default function UsersScreen() {
           </SheetView>
         </View>
       </Modal>
+      <ExtraAccessSheet userId={accessUserId} onClose={() => setAccessUserId(null)} />
     </SafeAreaView>
   );
 }

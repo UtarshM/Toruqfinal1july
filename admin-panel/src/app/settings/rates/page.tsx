@@ -41,7 +41,7 @@ interface PendingCreate {
 }
 
 export default function QuotationRelationshipPage() {
-  const { user, isLoading: authLoading } = useAuth()
+  const { user, isLoading: authLoading, permissions } = useAuth()
 
   // Baseline Data loaded from server / cache
   const [rules, setRules] = useState<Rule[]>([])
@@ -85,7 +85,7 @@ export default function QuotationRelationshipPage() {
 
   const roleName = (typeof user?.role === 'string' ? user.role : user?.role?.name || '').toUpperCase()
   const isSuperAdminEmail = user?.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  const isAdmin = roleName === 'SUPER ADMIN' || roleName === 'SUPER_ADMIN' || roleName.includes('SUPER') || isSuperAdminEmail
+  const isAdmin = roleName === 'SUPER ADMIN' || roleName === 'SUPER_ADMIN' || roleName.includes('SUPER') || isSuperAdminEmail || permissions.includes('rates.settings')
 
   // 1. Instant 0ms Load from Local Cache on Mount
   useEffect(() => {

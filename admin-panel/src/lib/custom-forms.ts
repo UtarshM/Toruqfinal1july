@@ -82,7 +82,7 @@ const toForm = (r: any): CustomForm => ({
 })
 
 export const isUuid = (v: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)
-export const canManageForms = isAdminOrManager
+export const canManageForms = (ctx: AuthContext) => isAdminOrManager(ctx) || ctx.permissions.includes('forms.manage')
 
 export function canFillForm(form: CustomForm, ctx: AuthContext): boolean {
   if (form.status !== 'published') return false

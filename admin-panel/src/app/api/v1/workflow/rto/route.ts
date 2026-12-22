@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { can, seesAll } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
@@ -19,20 +20,10 @@ export async function GET(req: NextRequest) {
 
     const where: any = {}
     
-    if (context && context.role === 'EXECUTIVE') {
-      where.assignedTo = context.userId
-    } else if (context && context.role === 'MANAGER') {
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamIds = team.map(t => t.id)
-      where.OR = [
-        { assignedTo: context.userId },
-        { assignedTo: { in: teamIds } },
-        { assignedTo: null }
-      ]
+    if (!seesAll(context, 'rto.all')) {
+      where.assignedTo = context!.userId
     }
+
 
     if (workType && workType !== 'all') {
       where.workType = workType
@@ -172,6 +163,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!context || !can(context, 'rto.all')) return NextResponse.json({ error: 'You do not have access to change RTO work.' }, { status: 403 })
 
   try {
     const data = await req.json()
@@ -219,8 +211,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const { error } = await validateAuth(req)
+  const { error, context } = await validateAuth(req)
   if (error) return error
+  if (!context || !can(context, 'rto.all')) return NextResponse.json({ error: 'You do not have access to change RTO work.' }, { status: 403 })
 
   try {
     const { searchParams } = new URL(req.url)

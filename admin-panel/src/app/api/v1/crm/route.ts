@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
@@ -17,15 +18,8 @@ export async function GET(req: NextRequest) {
     const where: any = {}
     
     // RBAC: Dynamic filtering based on role via associated lead
-    if (context && context.role === 'EXECUTIVE') {
-      where.lead = { assignedTo: context.userId }
-    } else if (context && context.role === 'MANAGER') {
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamIds = team.map(t => t.id)
-      where.lead = { assignedTo: { in: [context.userId, ...teamIds] } }
+    if (!seesAll(context, 'crm.all')) {
+      where.lead = { assignedTo: context!.userId }
     }
 
     if (search) {

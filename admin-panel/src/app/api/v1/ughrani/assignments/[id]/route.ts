@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { can } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 
 export async function PATCH(
@@ -14,6 +15,15 @@ export async function PATCH(
   try {
     const body = await req.json()
     const updateData: any = {}
+    // Staff without Credit access may only report collection on their own task
+    if (!can(context, 'credit.all')) {
+      const own = await prisma.ughraniAssignment.findUnique({ where: { id }, select: { agentId: true } })
+      if (!own || own.agentId !== context.userId) {
+        return NextResponse.json({ error: 'You do not have access to Credit.' }, { status: 403 })
+      }
+      delete body.agent_id
+      delete body.agentId
+    }
 
     if (body.status !== undefined) {
       updateData.status = String(body.status).toLowerCase()
@@ -89,6 +99,7 @@ export async function DELETE(
 ) {
   const { error, context } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!context || !can(context, 'credit.all')) return NextResponse.json({ error: 'You do not have access to Credit.' }, { status: 403 })
 
   const { id } = await props.params
 

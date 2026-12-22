@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import type { Prisma } from '@prisma/client'
 import type { AuthContext } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
@@ -42,12 +43,8 @@ export const isAdminOrManager = (ctx: AuthContext) => {
 
 /** Which claims this user may see. */
 export async function claimScope(ctx: AuthContext): Promise<Prisma.ClaimWhereInput> {
-  if (ctx.role === 'EXECUTIVE') return { assignedTo: ctx.userId }
-  if (ctx.role === 'MANAGER') {
-    const team = await prisma.user.findMany({ where: { managerId: ctx.userId }, select: { id: true } })
-    return { OR: [{ assignedTo: { in: [ctx.userId, ...team.map((t) => t.id)] } }, { assignedTo: null }] }
-  }
-  return {}
+  if (seesAll(ctx, 'claims.all')) return {}
+  return { assignedTo: ctx.userId }
 }
 
 const digits = (v: string) => v.replace(/\D/g, '')

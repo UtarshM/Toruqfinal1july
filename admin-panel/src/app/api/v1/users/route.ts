@@ -50,9 +50,8 @@ export async function GET(req: NextRequest) {
     const where: any = {}
     
     // If user is a manager, only show their team (unless viewing onboarding requests who don't have an assigned manager yet)
-    if (isManager && !isOnboarding) {
-      where.managerId = context!.userId
-    }
+    // Managers see every staff member (they manage all staff)
+    void isManager
 
     const queryArgs: any = {
       where,

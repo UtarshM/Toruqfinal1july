@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     let users: { id: string; fullName: string | null }[]
     if (all && canViewOthers) {
       users = await prisma.user.findMany({
-        where: { isActive: true, deletedAt: null, ...(roles.manager && !roles.hrAdmin ? { managerId: context.userId } : {}) },
+        where: { isActive: true, deletedAt: null,  },
         select: { id: true, fullName: true },
         orderBy: { fullName: 'asc' },
       })

@@ -6,6 +6,7 @@ import {
   logHisabChange,
   snapshotEntry,
   canViewOrEditDailyAccounts,
+  canEditHisab,
   todayIST,
   parseDateParam,
   parseDateInput,
@@ -155,7 +156,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canViewOrEditDailyAccounts(context)) {
+  if (!canEditHisab(context)) {
     return NextResponse.json({ error: 'Only Admin, Manager and Accountant can use Hisab.' }, { status: 403 })
   }
 
@@ -225,7 +226,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canViewOrEditDailyAccounts(context)) return forbidden('edit')
+  if (!canEditHisab(context)) return forbidden('edit')
 
   try {
     await ensureDailyAccountsTable()
@@ -295,7 +296,7 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canViewOrEditDailyAccounts(context)) return forbidden('delete')
+  if (!canEditHisab(context)) return forbidden('delete')
 
   try {
     await ensureDailyAccountsTable()

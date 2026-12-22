@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 export async function GET(req: NextRequest) {
-  const { userProfile, error } = await validateAuth(req, undefined, true)
+  const { context, userProfile, error } = await validateAuth(req, undefined, true)
   if (error) return error
 
   if (!userProfile) {
@@ -14,7 +14,8 @@ export async function GET(req: NextRequest) {
   // Extract clean deduplicated string permissions from role + direct permissions
   const rolePerms = (userProfile.role?.permissions || []).map((p: any) => typeof p === 'string' ? p : p.name)
   const directPerms = (userProfile.permissions || []).map((p: any) => typeof p === 'string' ? p : p.name)
-  const mergedPermissions = Array.from(new Set([...rolePerms, ...directPerms]))
+  // Includes role rights and rights given to this person (lib/access.ts)
+  const mergedPermissions = Array.from(new Set([...rolePerms, ...directPerms, ...(context?.permissions || [])]))
 
   const isSuperAdminEmail = userProfile.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
   const roleName = isSuperAdminEmail ? 'Super Admin' : (userProfile.role?.name || 'Staff')

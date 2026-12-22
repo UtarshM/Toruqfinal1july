@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { intParam } from '@/lib/params'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
@@ -64,19 +65,14 @@ export async function GET(req: NextRequest) {
     const isAdminOrManager = roleUpper.includes('ADMIN') || roleUpper.includes('MANAGER')
     const isExecutive = !isAdminOrManager && (roleUpper.endsWith('EXECUTIVE') || roleUpper.includes('SALES') || roleUpper.includes('EXECUTIVE') || roleUpper === 'VIEWER')
     
-    if (isExecutive) {
+    // Staff who don't see all staff's work get only their own list; the filters below can't widen it
+    const seeAll = seesAll(context) || !isExecutive
+    if (!seeAll) {
       where.assignedTo = context!.userId
-    } else if (roleUpper === 'MANAGER') {
-      const team = await prisma.user.findMany({
-        where: { managerId: context!.userId },
-        select: { id: true }
-      })
-      const teamIds = team.map(t => t.id)
-      where.assignedTo = { in: [context!.userId, ...teamIds] }
     }
 
     // Specific Assignee filter
-    if (assignedToParam && assignedToParam !== 'all') {
+    if (seeAll && assignedToParam && assignedToParam !== 'all') {
       if (assignedToParam === 'unassigned' || assignedToParam === 'unallotted') {
         where.assignedTo = null
       } else {
@@ -86,9 +82,10 @@ export async function GET(req: NextRequest) {
 
     // Status & Assignment filtering
     if (status === 'assigned' || status === 'allotted' || assignedParam === 'true') {
-      where.assignedTo = { not: null }
+      if (seeAll) where.assignedTo = { not: null }
     } else if (status === 'unassigned' || status === 'unallotted' || assignedParam === 'false') {
-      where.assignedTo = null
+      if (seeAll) where.assignedTo = null
+      else where.id = { in: [] }
     } else if (status === 'Follow Up' || status === 'Follow-up' || status?.toLowerCase() === 'followup') {
       where.status = { in: ['Follow Up', 'Follow-up'] }
     } else if (status && status !== 'all') {

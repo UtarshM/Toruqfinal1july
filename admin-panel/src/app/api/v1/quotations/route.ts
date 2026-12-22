@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -54,15 +55,8 @@ export async function GET(req: NextRequest) {
     if (leadId) where.leadId = leadId
 
     // RBAC: Dynamic filtering based on role
-    if (context && context.role === 'EXECUTIVE') {
-      where.createdBy = context.userId
-    } else if (context && context.role === 'MANAGER') {
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamIds = team.map(t => t.id)
-      where.createdBy = { in: [context.userId, ...teamIds] }
+    if (!seesAll(context)) {
+      where.createdBy = context!.userId
     }
 
     const quotations = await prisma.quotation.findMany({

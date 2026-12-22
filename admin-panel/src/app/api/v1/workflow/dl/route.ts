@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { can } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
@@ -121,8 +122,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const { error } = await validateAuth(req)
+  const { error, context } = await validateAuth(req)
   if (error) return error
+  if (!context || !can(context, 'dl.all')) return NextResponse.json({ error: 'You do not have access to change driving licence work.' }, { status: 403 })
 
   try {
     const body = await req.json()
@@ -163,8 +165,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const { error } = await validateAuth(req)
+  const { error, context } = await validateAuth(req)
   if (error) return error
+  if (!context || !can(context, 'dl.all')) return NextResponse.json({ error: 'You do not have access to change driving licence work.' }, { status: 403 })
 
   try {
     const { searchParams } = new URL(req.url)

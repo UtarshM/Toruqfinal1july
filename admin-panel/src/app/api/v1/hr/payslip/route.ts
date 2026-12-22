@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const sp = new URL(req.url).searchParams
     const r = roleOf(context)
     const requested = sp.get('userId')
-    const userId = requested && (r.hrAdmin || r.accountant) ? requested : context.userId
+    const userId = requested && (r.hrAdmin || r.manager || context.permissions.includes('salaries.view')) ? requested : context.userId
     const month = sp.get('month')
 
     if (!month) {

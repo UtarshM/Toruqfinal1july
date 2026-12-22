@@ -18,7 +18,7 @@ export async function GET(
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const roleUpper = (context.role || '').toUpperCase()
-  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER')
+  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || !!context?.permissions.includes('leads.import')
   if (!isAdmin) {
     return NextResponse.json({ error: 'Forbidden: Spreadsheets are only accessible to Admins' }, { status: 403 })
   }
@@ -369,7 +369,7 @@ export async function DELETE(
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const roleUpper = (context.role || '').toUpperCase()
-  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER')
+  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || !!context?.permissions.includes('leads.import')
   if (!isAdmin) {
     return NextResponse.json({ error: 'Forbidden: Only Admins can delete spreadsheets' }, { status: 403 })
   }
@@ -470,7 +470,7 @@ export async function PATCH(
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const roleUpper = (context.role || '').toUpperCase()
-  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER')
+  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || !!context?.permissions.includes('leads.import')
   if (!isAdmin) {
     return NextResponse.json({ error: 'Forbidden: Only Admins can rename spreadsheets' }, { status: 403 })
   }

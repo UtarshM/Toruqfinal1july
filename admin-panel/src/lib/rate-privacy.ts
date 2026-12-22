@@ -11,6 +11,7 @@ export function canSeeRateMargins(ctx: { role?: string | null; permissions?: str
     r === 'SUPER_ADMIN' ||
     r === 'ADMIN' ||
     (ctx.permissions || []).includes('*') ||
+    (ctx.permissions || []).includes('profit.view') ||
     (ctx.email || '').toLowerCase() === 'torqueautoadvisor@gmail.com'
   )
 }

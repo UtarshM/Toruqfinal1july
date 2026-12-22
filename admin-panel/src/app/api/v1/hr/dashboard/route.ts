@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     const dayStart = new Date(`${today}T00:00:00.000Z`)
     const [users, swipes, leaves, shiftsRows, empShiftRows, holidays, weekOff] = await Promise.all([
       prisma.user.findMany({
-        where: { isActive: true, deletedAt: null, ...(roles.hrAdmin ? {} : { managerId: context.userId }) },
+        where: { isActive: true, deletedAt: null,  },
         select: { id: true, fullName: true, email: true, role: { select: { name: true } } },
         orderBy: { fullName: 'asc' },
       }),

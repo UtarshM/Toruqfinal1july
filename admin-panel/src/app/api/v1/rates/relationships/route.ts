@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
   const role = context.role?.toUpperCase() || ''
   const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail && !context?.permissions.includes('rates.settings')) {
     return NextResponse.json({ error: 'Forbidden: Super Admin access required' }, { status: 403 })
   }
 
@@ -132,7 +132,7 @@ export async function DELETE(req: NextRequest) {
 
   const role = context.role?.toUpperCase() || ''
   const isSuperAdminEmail = context.email?.toLowerCase() === 'torqueautoadvisor@gmail.com'
-  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail) {
+  if (role !== 'SUPER ADMIN' && role !== 'SUPER_ADMIN' && !role.includes('SUPER') && !isSuperAdminEmail && !context?.permissions.includes('rates.settings')) {
     return NextResponse.json({ error: 'Forbidden: Super Admin access required' }, { status: 403 })
   }
 

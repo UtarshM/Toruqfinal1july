@@ -7,12 +7,13 @@ import {
   UserPlus, Shield, Mail, Edit3, Trash2,
   CheckCircle2, Circle, XCircle, X, Search, RefreshCw,
   User, BookOpen, AlertCircle, Clock, Check, UserMinus, ShieldAlert,
-  Key, Eye, EyeOff, Phone, Calendar, GraduationCap, Building2,
+  Key, ShieldCheck, Eye, EyeOff, Phone, Calendar, GraduationCap, Building2,
   Briefcase, FileText, ChevronRight, Lock, ExternalLink, Copy, Sparkles,
   Download, FileDown, FileCheck, Image as ImageIcon,
   RotateCcw, AlertTriangle, MessageSquare, Send
 } from 'lucide-react'
 import { formatDateDMY } from '@/lib/date-format'
+import ExtraAccessModal from '@/components/users/ExtraAccessModal'
 import { getFriendlyDocName, getGoogleDriveEmbedUrl, getDocTypeInfo, resolveDocUrl } from '@/lib/document-utils'
 
 export default function UsersPage() {
@@ -42,6 +43,8 @@ export default function UsersPage() {
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editUser, setEditUser] = useState<any>(null)
+  const [accessUserId, setAccessUserId] = useState<string | null>(null)
+  const canGiveAccess = isSuperAdmin || roleName === 'ADMIN' || isManager
   
   // Profile Modal State
   const [selectedUserProfile, setSelectedUserProfile] = useState<any>(null)
@@ -565,7 +568,9 @@ export default function UsersPage() {
     if (!editUser) return
     setSaving(true)
     const targetId = editUser.id
-    const formUpdates = { ...editForm }
+    // Extra access is saved in its own window (ExtraAccessModal), so it is not sent here
+    const { extraPermissionIds: _extra, ...formUpdates } = editForm
+    void _extra
     try {
       const res = await apiFetch(`/api/v1/users/${targetId}`, {
         method: 'PATCH',
@@ -592,7 +597,6 @@ export default function UsersPage() {
     }
   }
 
-  const policyApprovePerm = allPermissions.find((p: any) => p.name === 'policy.approve')
 
   const openEdit = (user: any) => {
     setEditUser(user)
@@ -846,6 +850,17 @@ export default function UsersPage() {
                               title="Change Password"
                             >
                               <Key size={15}/>
+                            </button>
+                          )}
+                          {canGiveAccess && (
+                            <button
+                              type="button"
+                              onClick={() => setAccessUserId(u.id)}
+                              className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all cursor-pointer"
+                              title="Extra access"
+                              aria-label={`Extra access for ${u.fullName}`}
+                            >
+                              <ShieldCheck size={15}/>
                             </button>
                           )}
                           <button
@@ -1768,25 +1783,6 @@ export default function UsersPage() {
                     </div>
                  </div>
 
-                 {isSuperAdmin && policyApprovePerm && (
-                    <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 cursor-pointer">
-                       <input
-                          type="checkbox"
-                          className="mt-0.5 w-4 h-4"
-                          checked={editForm.extraPermissionIds.includes(policyApprovePerm.id)}
-                          onChange={e => setEditForm({
-                             ...editForm,
-                             extraPermissionIds: e.target.checked
-                                ? [...editForm.extraPermissionIds, policyApprovePerm.id]
-                                : editForm.extraPermissionIds.filter(id => id !== policyApprovePerm.id)
-                          })}
-                       />
-                       <span>
-                          <span className="block text-xs font-bold text-gray-800">Can approve policies</span>
-                          <span className="block text-xs text-gray-500">Checks, approves and reverts the policy forms of other staff. The role stays the same.</span>
-                       </span>
-                    </label>
-                 )}
               </div>
 
               <div className="flex gap-3 pt-4 border-t border-gray-100">
@@ -1804,6 +1800,18 @@ export default function UsersPage() {
               </div>
            </div>
         </div>
+      )}
+      {accessUserId && (
+        <ExtraAccessModal
+          userId={accessUserId}
+          onClose={(changed) => {
+            setAccessUserId(null)
+            if (changed) {
+              setNotification({ type: 'success', message: 'Access saved.' })
+              fetchData(true)
+            }
+          }}
+        />
       )}
     </AdminLayout>
   )

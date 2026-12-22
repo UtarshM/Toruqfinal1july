@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { withRights } from '@/lib/access'
 
 export interface AuthContext {
   userId: string
@@ -139,7 +140,8 @@ export async function validateAuth(
       // Merge role permissions + individual extra permissions (deduplicated)
       const rolePermNames = profile.role?.permissions.map((p: any) => p.name) || []
       const extraPermNames = profile.permissions.map((p: any) => p.name) || []
-      const permissions = Array.from(new Set([...rolePermNames, ...extraPermNames]))
+      // Role rights and rights given to this person (see lib/access.ts) are added too
+      const permissions = withRights(profile.role?.name, Array.from(new Set([...rolePermNames, ...extraPermNames])), extraPermNames)
 
       context = {
         userId: profile.id,

@@ -80,6 +80,18 @@ export default function Sidebar() {
   const isManager = role === 'MANAGER' || (role.includes('MANAGER') && !isHr)
   const isExecutive = !isAdmin && !isManager && !isHr
 
+  // Menu items that open for anyone holding the access right (by role or given to them; lib/access.ts)
+  const RIGHT_FOR: Record<string, string> = {
+    'Hisab': 'hisab.view', 'Cheques': 'cheques.all', 'Credit': 'credit.all', 'Finance': 'finance.view',
+    'Reports': 'reports.view', 'Claims': 'claims.all', 'RTO Work': 'rto.all', 'Fitness': 'fitness.all',
+    'Loans': 'loans.all', 'Import List': 'leads.import', 'Imported Spreadsheets': 'leads.import',
+    'Quotation Relationship': 'rates.settings', 'Policies To Be Done': 'policy.approve', 'Users': 'staff.manage',
+    'Onboarding Approvals': 'staff.manage', 'Data Approvals': 'data.approve', 'CRM': 'crm.all',
+    'Policies PDF': 'leads.see_all', 'Renewals': 'leads.see_all', 'HR': 'hr.manage',
+  }
+  // Desks that only open with their right (the server refuses everyone else)
+  const NEEDS_RIGHT = ['Claims', 'RTO Work', 'Fitness', 'Loans']
+
   const filteredGroups = MENU_GROUPS.map(group => {
     let items = group.items
 
@@ -153,6 +165,17 @@ export default function Sidebar() {
           'Settings'
         ].includes(i.name))
       }
+    }
+
+    // Add items this person was given a right to, and drop desks they can't open
+    if (!isAdmin) {
+      const kept = new Set(items.map(i => i.name))
+      items = group.items.filter(i => {
+        const right = RIGHT_FOR[i.name]
+        const has = !!right && permissions.includes(right)
+        if (NEEDS_RIGHT.includes(i.name) && isExecutive) return has
+        return kept.has(i.name) || has
+      })
     }
 
     return { ...group, items }

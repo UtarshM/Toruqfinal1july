@@ -59,7 +59,7 @@ const csvCell = (s: unknown) => {
 }
 
 export default function DailyAccountsPage() {
-  const { user } = useAuth()
+  const { user, permissions } = useAuth()
   const roleUpper = (user?.role?.name || (typeof user?.role === 'string' ? user.role : '') || '').toUpperCase()
   const isSuperAdmin =
     roleUpper === 'SUPER ADMIN' ||
@@ -70,7 +70,7 @@ export default function DailyAccountsPage() {
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
   const isAccountant =
     roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE')
-  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant
+  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant || permissions.includes('hisab.view')
 
   const [date, setDateState] = useState(todayIST())
   const [summary, setSummary] = useState<HisabSummary | null>(null)

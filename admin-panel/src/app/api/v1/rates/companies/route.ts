@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const role = context.role?.toUpperCase()
-  if (role !== 'SUPER ADMIN' && role !== 'ADMIN') {
+  if (role !== 'SUPER ADMIN' && role !== 'ADMIN' && !role.includes('SUPER') && !context?.permissions.includes('rates.settings')) {
     return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
   }
 

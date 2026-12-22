@@ -72,9 +72,6 @@ export async function GET(req: NextRequest) {
       }
     }
     
-    if (roleUpper === 'MANAGER') {
-      employeeWhere.managerId = context!.userId
-    }
 
     const employeeStats = await prisma.user.findMany({
       where: employeeWhere,

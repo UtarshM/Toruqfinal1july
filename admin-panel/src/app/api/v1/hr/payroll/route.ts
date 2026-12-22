@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 function canSeeAll(ctx: { role?: string | null; permissions?: string[] }) {
   const r = roleOf(ctx)
-  return r.hrAdmin || r.manager || r.accountant
+  return r.hrAdmin || r.manager || (ctx.permissions || []).includes('salaries.view')
 }
 
 // GET /hr/payroll?month=YYYY-MM — everyone's payroll (HR / Manager / Accountant / Super Admin) or my own row
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const r = roleOf(context)
-  if (!r.hrAdmin && !r.accountant) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!r.hrAdmin && !r.manager && !context.permissions.includes('salaries.view')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   try {
     await ensurePayrollTables()
     const body = await req.json()
