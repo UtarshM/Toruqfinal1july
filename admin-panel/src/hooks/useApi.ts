@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useAuth } from '@/context/AuthContext'
-import { getValidAccessToken } from '@/lib/api'
+import { getValidAccessToken, safeRefreshToken } from '@/lib/api'
 
 /**
  * Returns an authenticated fetch that automatically attaches the
@@ -19,16 +19,29 @@ export function useApi() {
       headers['Content-Type'] = 'application/json'
     }
 
-    let activeToken = token
+    // Always prefer a fresh session token: the one kept in memory can be expired
+    let activeToken = (await getValidAccessToken()) || token
     if (!activeToken) {
-      activeToken = await getValidAccessToken()
+      activeToken = await safeRefreshToken()
     }
 
     if (activeToken) {
       headers['Authorization'] = `Bearer ${activeToken}`
     }
 
-    return fetch(url, { ...options, headers })
+    const expired = () =>
+      new Response(JSON.stringify({ error: 'Your login has expired. Please log out, log in again, and try once more.' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    if (!activeToken) return expired()
+
+    const res = await fetch(url, { ...options, headers })
+    if (res.status !== 401) return res
+    // Token was refused: renew the login once and retry
+    const fresh = await safeRefreshToken()
+    if (!fresh || fresh === activeToken) return expired()
+    return fetch(url, { ...options, headers: { ...headers, Authorization: `Bearer ${fresh}` } })
   }, [token, user])
 
   return apiFetch
