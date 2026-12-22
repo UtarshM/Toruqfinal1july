@@ -20,7 +20,7 @@ const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().sl
 const noRight = () => NextResponse.json({ error: 'Only Admin and Manager can change Hisab categories.' }, { status: 403 })
 const fail = (e: unknown) => {
   const msg = e instanceof Error ? e.message : 'Internal Server Error'
-  if (/hisab_categories_name_uq|unique/i.test(msg)) {
+  if (/hisab_categories_name_uq|unique|23505|already exists/i.test(msg)) {
     return NextResponse.json({ error: 'A category with this name already exists.' }, { status: 409 })
   }
   console.error('[HisabCategories]', e)

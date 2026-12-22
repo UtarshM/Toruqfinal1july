@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
               .map((f) => ({ field: f, label: LABELS[f], from: show(f, before[f]), to: show(f, after[f]) }))
           : []
       const e = r.action === 'delete' ? before : after
-      const summary = `${e.entry_type === 'EXPENSE' ? 'Expense' : 'Income'} ₹${Number(e.amount || 0).toLocaleString('en-IN')} · ${e.payment_mode || ''}${e.description ? ` · ${e.description}` : ''}`
+      const summary = `${e.entry_type === 'EXPENSE' ? 'Expense' : 'Income'} ₹${Number(e.amount || 0).toLocaleString('en-IN')} · ${e.payment_mode || ''}${e.category ? ` · ${e.category}` : ''}${e.description ? ` · ${e.description}` : ''}`
       return {
         id: r.id,
         entryId: r.entry_id,
