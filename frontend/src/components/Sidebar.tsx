@@ -86,6 +86,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
       items: [
         { name: 'Policies To Be Done', icon: 'shield-checkmark-outline', route: '/(protected)/policy-approvals', visible: isAdmin || isManager || hasPermission('policy.view') || hasPermission('policy.approve') },
         { name: 'Hisab', icon: 'receipt-outline', route: '/(protected)/daily-accounts', visible: isAdmin || roleUpper === 'ADMIN' || isManager || isAccountant || hasPermission('hisab.view') },
+        { name: 'Hisab Categories', icon: 'pricetags-outline', route: '/(protected)/hisab-categories', visible: isAdmin || roleUpper === 'ADMIN' || isManager || hasPermission('hisab.categories') },
         { name: 'Finance & Ledger', icon: 'wallet-outline', route: '/(protected)/finance', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') || hasPermission('finance.view') },
         { name: 'Data Approvals', icon: 'checkmark-done-outline', route: '/(protected)/data-approvals', visible: isAdmin || isManager || hasPermission('data.approve') || hasPermission('data.approve') },
         { name: 'Users & Staff', icon: 'person-outline', route: '/(protected)/users', visible: isAdmin || isHrManager || hasPermission('user.view') || hasPermission('staff.manage') || isManager },

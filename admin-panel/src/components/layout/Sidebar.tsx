@@ -50,6 +50,7 @@ const MENU_GROUPS = [
       { name: 'Roles & Permissions', href: '/roles' },
       { name: 'Data Approvals', href: '/data' },
       { name: 'Hisab', href: '/daily-accounts' },
+      { name: 'Hisab Categories', href: '/settings/hisab-categories' },
       { name: 'Finance', href: '/finance' },
       { name: 'Cheques', href: '/cheques' },
       { name: 'Credit', href: '/ughrani' },
@@ -82,7 +83,7 @@ export default function Sidebar() {
 
   // Menu items that open for anyone holding the access right (by role or given to them; lib/access.ts)
   const RIGHT_FOR: Record<string, string> = {
-    'Hisab': 'hisab.view', 'Cheques': 'cheques.all', 'Credit': 'credit.all', 'Finance': 'finance.view',
+    'Hisab': 'hisab.view', 'Hisab Categories': 'hisab.categories', 'Cheques': 'cheques.all', 'Credit': 'credit.all', 'Finance': 'finance.view',
     'Reports': 'reports.view', 'Claims': 'claims.all', 'RTO Work': 'rto.all', 'Fitness': 'fitness.all',
     'Loans': 'loans.all', 'Import List': 'leads.import', 'Imported Spreadsheets': 'leads.import',
     'Quotation Relationship': 'rates.settings', 'Policies To Be Done': 'policy.approve', 'Users': 'staff.manage',
@@ -110,6 +111,9 @@ export default function Sidebar() {
       const ru = String(role || '')
       const canHisab = isAdmin || ru === 'ADMIN' || (ru.includes('MANAGER') && !ru.includes('HR')) || ru.includes('ACCOUNT') || ru.includes('FINANCE')
       if (!canHisab) items = items.filter(i => i.name !== 'Hisab')
+      // Categories: Admin and Manager (or the given right)
+      const canCats = isAdmin || ru === 'ADMIN' || (ru.includes('MANAGER') && !ru.includes('HR'))
+      if (!canCats) items = items.filter(i => i.name !== 'Hisab Categories')
     }
 
     // Roles & Permissions and Home Banners are strictly admin-only configuration
@@ -153,6 +157,7 @@ export default function Sidebar() {
       if (group.label === 'MANAGEMENT') {
         items = items.filter(i => [
           'Policies To Be Done',
+          'Hisab Categories',
           'Onboarding Approvals',
           'Users',
           'Data Approvals',
