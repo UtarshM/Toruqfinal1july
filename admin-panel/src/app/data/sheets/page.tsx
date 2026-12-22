@@ -66,9 +66,9 @@ const DATE_PRESETS = [
 ]
 
 export default function ImportedSheetsPage() {
-  const { user, isLoading: authLoading } = useAuth()
+  const { user, isLoading: authLoading, permissions } = useAuth()
   const roleName = (typeof user?.role === 'string' ? user.role : user?.role?.name || '').toUpperCase()
-  const isAdmin = roleName.includes('ADMIN') || roleName.includes('SUPER')
+  const isAdmin = roleName.includes('ADMIN') || roleName.includes('SUPER') || permissions.includes('leads.import')
 
   const [files, setFiles] = useState<SpreadsheetFile[]>([])
   const [loading, setLoading] = useState(true)

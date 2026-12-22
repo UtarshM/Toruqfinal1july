@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   try {
     await ensurePayrollTables()
     const r = roleOf(context)
-    const all = (r.hrAdmin || r.accountant) && new URL(req.url).searchParams.get('me') !== '1'
+    const all = (r.hrAdmin || r.manager || context.permissions.includes('salaries.view')) && new URL(req.url).searchParams.get('me') !== '1'
     const users = await prisma.user.findMany({
       where: { isActive: true, deletedAt: null, ...(all ? {} : { id: context.userId }) },
       select: { id: true, fullName: true, email: true, role: { select: { name: true } } },

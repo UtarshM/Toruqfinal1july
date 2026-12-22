@@ -105,7 +105,7 @@ const emptyForm = (date: string): FormState => ({
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export default function DailyAccountsScreen() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const params = useLocalSearchParams<{ add?: string }>();
   const rawRole = user?.role as unknown;
   const roleUpper = String(
@@ -116,7 +116,7 @@ export default function DailyAccountsScreen() {
   const isAdmin = roleUpper === 'ADMIN' || roleUpper.includes('ADMIN');
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'));
   const isAccountant = roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE');
-  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant;
+  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant || hasPermission('hisab.view');
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [date, setDateState] = useState(todayIST());

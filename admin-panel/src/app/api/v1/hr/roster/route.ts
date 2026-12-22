@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
       where: {
         isActive: true,
         deletedAt: null,
-        ...(roles.hrAdmin ? {} : roles.manager ? { OR: [{ managerId: context.userId }, { id: context.userId }] } : { id: context.userId }),
+        ...(roles.hrAdmin || roles.manager ? {} : { id: context.userId }),
       },
       select: { id: true, fullName: true, email: true, role: { select: { name: true } } },
       orderBy: { fullName: 'asc' },
@@ -105,7 +105,7 @@ export async function PUT(req: NextRequest) {
 
     const userIds = Array.from(new Set(all.map((e) => String(e.userId))))
     if (userIds.some((u) => !UUID.test(u))) return NextResponse.json({ error: 'Invalid userId' }, { status: 400 })
-    if (!roles.hrAdmin) {
+    if (!roles.hrAdmin && !roles.manager) {
       const team = await prisma.user.findMany({ where: { managerId: context.userId, id: { in: userIds } }, select: { id: true } })
       if (team.length !== userIds.length) return NextResponse.json({ error: 'You can only plan shifts for your team' }, { status: 403 })
     }

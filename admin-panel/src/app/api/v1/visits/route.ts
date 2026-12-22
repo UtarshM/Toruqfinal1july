@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
@@ -14,15 +15,9 @@ export async function GET(req: NextRequest) {
   
   const where: any = {}
   
-  if (context?.role === 'EXECUTIVE') {
-    where.userId = context.userId
-  } else if (context?.role === 'MANAGER') {
-    const team = await prisma.user.findMany({
-      where: { managerId: context.userId },
-      select: { id: true }
-    })
-    const teamIds = team.map(t => t.id)
-    where.userId = { in: [context.userId, ...teamIds] }
+  // Own visits only, unless this person sees all staff's work
+  if (!seesAll(context, 'crm.all')) {
+    where.userId = context!.userId
   }
 
   if (status) where.status = status

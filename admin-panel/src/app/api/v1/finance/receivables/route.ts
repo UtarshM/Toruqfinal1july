@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Role-based scope (Accountant, Admin have global view; Manager sees team)
-    if (isManager && !isAdmin && !isAccountant) {
+    if (!isAdmin && !isAccountant && !seesAll(context)) {
       const team = await prisma.user.findMany({
         where: { managerId: context.userId },
         select: { id: true }

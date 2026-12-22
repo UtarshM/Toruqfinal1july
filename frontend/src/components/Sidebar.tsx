@@ -49,7 +49,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
       label: 'OVERVIEW',
       items: [
         { name: 'Dashboard', icon: 'home-outline', route: '/(protected)/dashboard', visible: true },
-        { name: 'Reports', icon: 'bar-chart-outline', route: '/(protected)/reports', visible: isAdmin || isManager || hasPermission('dashboard.view_admin') || hasPermission('dashboard.view_manager') || hasPermission('report.view') },
+        { name: 'Reports', icon: 'bar-chart-outline', route: '/(protected)/reports', visible: isAdmin || isManager || hasPermission('dashboard.view_admin') || hasPermission('dashboard.view_manager') || hasPermission('report.view') || hasPermission('reports.view') },
       ]
     },
     {
@@ -59,11 +59,11 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
         { name: 'Today Follow-ups', icon: 'calendar-outline', route: '/(protected)/follow-ups', visible: isAdmin || isManager || hasPermission('lead.view') || (!isHrManager && !isAccountant) },
         { name: 'Rate Calculator', icon: 'calculator-outline', route: '/(protected)/rate-calculator', visible: true },
         { name: 'Quotation Guide', icon: 'book-outline', route: '/(protected)/quotation-guide', visible: true },
-        { name: 'Quotation Relationship', icon: 'options-outline', route: '/(protected)/rates-management', visible: isAdmin },
+        { name: 'Quotation Relationship', icon: 'options-outline', route: '/(protected)/rates-management', visible: isAdmin || hasPermission('rates.settings') },
         { name: 'Policies PDF', icon: 'shield-checkmark-outline', route: '/(protected)/policies', visible: isAdmin || isManager || hasPermission('quotation.generate_pdf') || hasPermission('policy.view') },
         { name: 'Renewals', icon: 'refresh-circle-outline', route: '/(protected)/renewals', visible: isAdmin || isManager || hasPermission('lead.view') },
         { name: 'SOPs & Guidelines', icon: 'library-outline', route: '/(protected)/sops', visible: isAdmin || isManager || true },
-        { name: 'Import List', icon: 'cloud-upload-outline', route: '/(protected)/leads/import', visible: isAdmin || hasPermission('lead.import') },
+        { name: 'Import List', icon: 'cloud-upload-outline', route: '/(protected)/leads/import', visible: isAdmin || hasPermission('lead.import') || hasPermission('leads.import') },
         { name: 'Spreadsheets', icon: 'grid-outline', route: '/(protected)/sheets', visible: isAdmin || hasPermission('data.view') || hasPermission('data.manage_documents') },
         { name: 'CRM Pipeline', icon: 'person-add-outline', route: '/(protected)/crm', visible: isAdmin || hasPermission('crm.view') || (!isAccountant && !isHrManager) },
       ]
@@ -73,23 +73,23 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
       items: [
         { name: 'Loan Inquiries', icon: 'clipboard-outline', route: '/(protected)/loan-inquiries', visible: isAdmin || hasPermission('loan.view') || (!isAccountant && !isHrManager) },
         { name: 'Vehicle Loans', icon: 'cash-outline', route: '/(protected)/loans', visible: isAdmin || hasPermission('loan.view') || (!isAccountant && !isHrManager) },
-        { name: 'Claims Hub', icon: 'document-text-outline', route: '/(protected)/claims', visible: isAdmin || hasPermission('claims.view') || (!isHrManager && (isManager || roleUpper.includes('CLAIM'))) },
-        { name: 'RTO Work', icon: 'car-outline', route: '/(protected)/rto', visible: isAdmin || hasPermission('rto.view') || (!isHrManager && (isManager || roleUpper.includes('RTO'))) },
-        { name: 'Fitness Desk', icon: 'fitness-outline', route: '/(protected)/fitness', visible: isAdmin || hasPermission('fitness.view') || (!isHrManager && (isManager || roleUpper.includes('FITNESS'))) },
-        { name: 'Cheques Clearing', icon: 'card-outline', route: '/(protected)/cheques', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
-        { name: 'Credit', icon: 'wallet-outline', route: '/(protected)/ughrani', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
+        { name: 'Claims Hub', icon: 'document-text-outline', route: '/(protected)/claims', visible: isAdmin || hasPermission('claims.view') || (!isHrManager && (isManager || roleUpper.includes('CLAIM'))) || hasPermission('claims.all') },
+        { name: 'RTO Work', icon: 'car-outline', route: '/(protected)/rto', visible: isAdmin || hasPermission('rto.view') || (!isHrManager && (isManager || roleUpper.includes('RTO'))) || hasPermission('rto.all') },
+        { name: 'Fitness Desk', icon: 'fitness-outline', route: '/(protected)/fitness', visible: isAdmin || hasPermission('fitness.view') || (!isHrManager && (isManager || roleUpper.includes('FITNESS'))) || hasPermission('fitness.all') },
+        { name: 'Cheques Clearing', icon: 'card-outline', route: '/(protected)/cheques', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') || hasPermission('cheques.all') },
+        { name: 'Credit', icon: 'wallet-outline', route: '/(protected)/ughrani', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') || hasPermission('credit.all') },
       ]
     },
     {
       label: 'MANAGEMENT & FINANCE',
       items: [
         { name: 'Policies To Be Done', icon: 'shield-checkmark-outline', route: '/(protected)/policy-approvals', visible: isAdmin || isManager || hasPermission('policy.view') || hasPermission('policy.approve') },
-        { name: 'Hisab', icon: 'receipt-outline', route: '/(protected)/daily-accounts', visible: isAdmin || roleUpper === 'ADMIN' || isManager || isAccountant },
-        { name: 'Finance & Ledger', icon: 'wallet-outline', route: '/(protected)/finance', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') },
-        { name: 'Data Approvals', icon: 'checkmark-done-outline', route: '/(protected)/data-approvals', visible: isAdmin || isManager || hasPermission('data.approve') },
-        { name: 'Users & Staff', icon: 'person-outline', route: '/(protected)/users', visible: isAdmin || isHrManager || hasPermission('user.view') },
+        { name: 'Hisab', icon: 'receipt-outline', route: '/(protected)/daily-accounts', visible: isAdmin || roleUpper === 'ADMIN' || isManager || isAccountant || hasPermission('hisab.view') },
+        { name: 'Finance & Ledger', icon: 'wallet-outline', route: '/(protected)/finance', visible: isAdmin || isManager || isAccountant || hasPermission('accounts.view') || hasPermission('finance.view') },
+        { name: 'Data Approvals', icon: 'checkmark-done-outline', route: '/(protected)/data-approvals', visible: isAdmin || isManager || hasPermission('data.approve') || hasPermission('data.approve') },
+        { name: 'Users & Staff', icon: 'person-outline', route: '/(protected)/users', visible: isAdmin || isHrManager || hasPermission('user.view') || hasPermission('staff.manage') || isManager },
         { name: 'Onboarding Approvals', icon: 'checkmark-circle-outline', route: '/(protected)/onboarding-approvals', visible: isAdmin || isHrManager || isManager || hasPermission('user.create') },
-        { name: 'Payroll & Salaries', icon: 'cash-outline', route: '/(protected)/payroll', visible: isAdmin || isManager || isHrManager || hasPermission('accounts.manage_salary') },
+        { name: 'Payroll & Salaries', icon: 'cash-outline', route: '/(protected)/payroll', visible: isAdmin || isManager || isHrManager || hasPermission('accounts.manage_salary') || hasPermission('salaries.view') },
         { name: 'HR Desk', icon: 'people-circle-outline', route: '/(protected)/hr', visible: true },
         { name: 'Customer Responses', icon: 'chatbubbles-outline', route: '/(protected)/responses', visible: isAdmin || hasPermission('template.view') },
         { name: 'Roles & Permissions', icon: 'ribbon-outline', route: '/(protected)/roles', visible: isAdmin },

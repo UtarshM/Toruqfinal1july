@@ -35,7 +35,7 @@ interface UghraniAssignment {
 
 export default function UghraniScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   
@@ -67,7 +67,7 @@ export default function UghraniScreen() {
   const [collectAmount, setCollectAmount] = useState('');
 
   const roleUpper = user?.role?.toUpperCase() || '';
-  const isAdminOrManager = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper === 'MANAGER';
+  const isAdminOrManager = roleUpper === 'SUPER ADMIN' || roleUpper === 'ADMIN' || roleUpper === 'MANAGER' || hasPermission('credit.all');
   const currentAgentId = user?.id || '';
 
   // Load from SQLite

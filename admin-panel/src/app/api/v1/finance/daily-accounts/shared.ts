@@ -63,7 +63,19 @@ export async function ensureDailyAccountsTable() {
   tableEnsured = true
 }
 
-export function canViewOrEditDailyAccounts(context: { role: string; email?: string | null }) {
+/** Hisab: Admin, Manager and Accountant, and staff given "Hisab: see" (lib/access.ts) */
+export function canViewOrEditDailyAccounts(context: { role: string; email?: string | null; permissions?: string[] }) {
+  if ((context.permissions || []).includes('hisab.view')) return true
+  return canViewHisabByRole(context)
+}
+
+/** Adding, changing and deleting entries needs "Hisab: add and change" */
+export function canEditHisab(context: { role: string; email?: string | null; permissions?: string[] }) {
+  if ((context.permissions || []).includes('hisab.edit')) return true
+  return canViewHisabByRole(context)
+}
+
+function canViewHisabByRole(context: { role: string; email?: string | null }) {
   const roleUpper = (context.role || '').toUpperCase()
   const isSuperAdmin =
     roleUpper === 'SUPER ADMIN' ||

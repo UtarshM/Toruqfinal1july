@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const roleUpper = (context.role || '').toUpperCase()
-  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER')
+  const isAdmin = roleUpper.includes('ADMIN') || roleUpper.includes('SUPER') || !!context?.permissions.includes('leads.import')
   if (!isAdmin) {
     return NextResponse.json({ error: 'Forbidden: Only Admins can download spreadsheets' }, { status: 403 })
   }

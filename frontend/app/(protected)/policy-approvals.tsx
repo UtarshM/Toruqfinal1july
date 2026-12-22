@@ -94,6 +94,7 @@ export default function PolicyApprovalsScreen() {
   const isManagerOrAdmin = !roleUpper.includes('HR') && (roleUpper.includes('MANAGER') || roleUpper.includes('ADMIN') || roleUpper.includes('SUPER'));
   // Staff given "Can approve policies" check, approve and revert other people's forms; they never issue
   const isApprover = hasPermission('policy.approve') && !roleUpper.includes('HR');
+  const canIssue = isManagerOrAdmin || hasPermission('policy.issue');
   const canReview = (item: any) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id);
 
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
@@ -740,7 +741,7 @@ export default function PolicyApprovalsScreen() {
                       </>
                     )}
 
-                    {isManagerOrAdmin && (st === 'Approved' || st === 'Documents_Approved') && (
+                    {canIssue && (st === 'Approved' || st === 'Documents_Approved') && (
                       <Pressable
                         style={[styles.toolBtn, styles.issueToolBtn]}
                         onPress={() => {
@@ -764,7 +765,7 @@ export default function PolicyApprovalsScreen() {
                       </Pressable>
                     )}
 
-                    {isManagerOrAdmin && (st === 'Issued' || st === 'Policy_Issued') && !hasIssuedPdf && (
+                    {canIssue && (st === 'Issued' || st === 'Policy_Issued') && !hasIssuedPdf && (
                       <Pressable
                         style={[styles.toolBtn, styles.issueToolBtn]}
                         onPress={() => handleAttachPolicyPdf(item)}

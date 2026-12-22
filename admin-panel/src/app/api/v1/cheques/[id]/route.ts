@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { can } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 
 export async function PATCH(
@@ -8,6 +9,7 @@ export async function PATCH(
 ) {
   const { error, context } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!context || !can(context, 'cheques.all')) return NextResponse.json({ error: 'You do not have access to Cheques.' }, { status: 403 })
 
   const { id } = await props.params
 
@@ -93,6 +95,7 @@ export async function DELETE(
 ) {
   const { error, context } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!context || !can(context, 'cheques.all')) return NextResponse.json({ error: 'You do not have access to Cheques.' }, { status: 403 })
 
   const { id } = await props.params
 

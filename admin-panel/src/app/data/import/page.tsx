@@ -63,13 +63,13 @@ const sanitizeFieldKey = (label: string): string => {
 
 export default function LeadImportPage() {
   const apiFetch = useApi()
-  const { user } = useAuth()
+  const { user, permissions } = useAuth()
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const roleName = user?.role?.name?.toUpperCase() || ''
   const isExecutive = roleName.endsWith('EXECUTIVE') || roleName === 'VIEWER'
-  const isAdmin = roleName === 'ADMIN' || roleName === 'SUPER ADMIN'
+  const isAdmin = roleName === 'ADMIN' || roleName === 'SUPER ADMIN' || roleName.includes('SUPER') || permissions.includes('leads.import')
 
   // States
   const [step, setStep] = useState(1) // 1: Upload, 2: Map & Preview, 3: Completed

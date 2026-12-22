@@ -38,9 +38,8 @@ export async function GET(req: NextRequest) {
     }
     // Managers (without HR permissions) only see their own team's leave requests
     const roleU = (context.role || '').toUpperCase()
-    if (!isSelf && roleU === 'MANAGER' && !context.permissions.some(p => ['hr.view', 'hr.manage_leave'].includes(p))) {
-      where.user = { managerId: context.userId }
-    }
+    // Managers see every staff member's leave (they manage all staff)
+    void roleU; void isSelf
 
     const [leaves, total] = await Promise.all([
       prisma.leaveRequest.findMany({

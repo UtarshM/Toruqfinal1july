@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { can } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 
 export async function GET(req: NextRequest) {
   const { error, context } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!context || !can(context, 'credit.all')) return NextResponse.json({ error: 'You do not have access to Credit.' }, { status: 403 })
 
   try {
     const rawBooks = await prisma.ughraniBook.findMany({
@@ -65,6 +67,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const { error, context } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!context || !can(context, 'credit.all')) return NextResponse.json({ error: 'You do not have access to Credit.' }, { status: 403 })
 
   try {
     const body = await req.json()

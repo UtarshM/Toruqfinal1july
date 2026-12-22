@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -37,20 +38,10 @@ export async function GET(req: NextRequest) {
     }
 
     // Role-based scope filtering
-    if (isExecutive) {
-      // Sales executive only sees their own assigned leads' policies
+    // Own policies only, unless this person sees all staff's work (Admin, Manager, given right)
+    if (!seesAll(context)) {
       where.lead = {
         assignedTo: context.userId
-      }
-    } else if (!isPolicyReviewer(context.role)) {
-      // Managers and Admins see every policy, like the approvals list; HR Manager only the own team's
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamMemberIds = [context.userId, ...team.map(t => t.id)]
-      where.lead = {
-        assignedTo: { in: teamMemberIds }
       }
     }
 
@@ -244,16 +235,11 @@ export async function DELETE(req: NextRequest) {
     }
 
     let deleteWhere: any = { id: { in: ids } }
-    if (isManager && !isAdmin) {
-      const team = await prisma.user.findMany({
-        where: { managerId: context.userId },
-        select: { id: true }
-      })
-      const teamMemberIds = [context.userId, ...team.map(t => t.id)]
+    if (!seesAll(context)) {
       deleteWhere = {
         id: { in: ids },
         lead: {
-          assignedTo: { in: teamMemberIds }
+          assignedTo: context.userId
         }
       }
     }

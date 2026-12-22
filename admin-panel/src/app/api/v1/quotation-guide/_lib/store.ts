@@ -31,6 +31,7 @@ export function canEditGuide(ctx?: Pick<AuthContext, 'role' | 'permissions'> | n
     r === 'SUPER_ADMIN' ||
     r === 'ADMIN' ||
     (r.includes('MANAGER') && !r.includes('HR')) ||
+    (ctx.permissions || []).includes('guide.edit') ||
     (ctx.permissions || []).includes('*')
   )
 }

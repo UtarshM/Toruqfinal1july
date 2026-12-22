@@ -1,3 +1,4 @@
+import { can } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
@@ -193,6 +194,14 @@ export async function PATCH(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'Inquiry ID is required' }, { status: 400 })
     }
+    // Without Loans access, staff change only inquiries allotted to them
+    if (!can(context, 'loans.all')) {
+      const own = await prisma.loanInquiry.findUnique({ where: { id }, select: { assignedTo: true } })
+      if (!own || own.assignedTo !== context.userId) {
+        return NextResponse.json({ error: 'You can change only loan inquiries allotted to you.' }, { status: 403 })
+      }
+      delete updates.assignedTo
+    }
 
     const dataToUpdate: any = {}
 
@@ -277,6 +286,9 @@ export async function DELETE(req: NextRequest) {
 
     if (!id) {
       return NextResponse.json({ error: 'Missing ID parameter' }, { status: 400 })
+    }
+    if (!can(context, 'loans.all')) {
+      return NextResponse.json({ error: 'You do not have access to delete loan inquiries.' }, { status: 403 })
     }
 
     await prisma.loanInquiry.delete({

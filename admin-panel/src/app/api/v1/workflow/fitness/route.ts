@@ -1,3 +1,4 @@
+import { seesAll } from '@/lib/access'
 import { validateAuth } from '@/lib/auth-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
@@ -9,15 +10,8 @@ export async function GET(req: NextRequest) {
     try {
       const where: any = {}
       
-      if (context && context.role === 'EXECUTIVE') {
-        where.assignedTo = context.userId
-      } else if (context && context.role === 'MANAGER') {
-        const team = await prisma.user.findMany({
-          where: { managerId: context.userId },
-          select: { id: true }
-        })
-        const teamIds = team.map(t => t.id)
-        where.assignedTo = { in: [context.userId, ...teamIds] }
+      if (!seesAll(context, 'fitness.all')) {
+        where.assignedTo = context!.userId
       }
 
       const fitness = await prisma.fitnessWork.findMany({

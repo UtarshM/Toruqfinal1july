@@ -96,7 +96,9 @@ export function roleOf(ctx: { role?: string | null; permissions?: string[] }) {
   const hr = r === 'HR MANAGER' || r === 'HR' || r.startsWith('HR ')
   const manager = r === 'MANAGER'
   const accountant = r.includes('ACCOUNTANT')
-  return { superAdmin, hr, manager, accountant, hrAdmin: superAdmin || hr, canApproveOutdoor: superAdmin || hr || manager }
+  // Staff given "HR setup" (lib/access.ts) manage HR like HR does
+  const hrRight = (ctx.permissions || []).includes('hr.manage')
+  return { superAdmin, hr, manager, accountant, hrAdmin: superAdmin || hr || hrRight, canApproveOutdoor: superAdmin || hr || manager }
 }
 
 // ───────────────────────── leave ─────────────────────────

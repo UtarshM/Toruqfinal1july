@@ -284,7 +284,8 @@ export async function POST(req: NextRequest) {
 
     // Staff with the approval right only approve and revert, and never their own form
     if (!isPolicyReviewer(context.role)) {
-      if (!['APPROVE', 'APPROVE_DOCS', 'REVERT'].includes(action)) {
+      const issuing = ['UPLOAD_POLICY', 'UPLOAD_ISSUED_POLICY', 'ISSUE_POLICY', 'ATTACH_POLICY_PDF'].includes(action) && context.permissions.includes('policy.issue')
+      if (!['APPROVE', 'APPROVE_DOCS', 'REVERT'].includes(action) && !issuing) {
         return NextResponse.json({ error: 'You can approve and revert forms. Only a Manager or Admin can issue the policy.' }, { status: 403 })
       }
       if (lead.assignedTo === context.userId) {
