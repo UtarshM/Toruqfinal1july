@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { notifyLater } from '@/lib/notify'
 import { canApprovePolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
+import { latestChecks } from '@/lib/policy-check-store'
 import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
 
@@ -218,6 +219,14 @@ export async function GET(req: NextRequest) {
       if (b.submission.status === 'Documents_Approved' && a.submission.status === 'Policy_Issued') return 1
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     })
+
+    // Policy Check Form: a new policy PDF makes the policy "check pending" again
+    const issued = submissions.filter(s => s.submission.status === 'Policy_Issued' && s.submission.issuedPolicyPdfUrl)
+    const checks = await latestChecks(issued.map(s => s.leadId)).catch(e => { console.error('[policy checks]', e); return null })
+    for (const s of issued) {
+      const c = checks?.get(s.leadId)
+      if (checks) s.policyCheck = c && c.policyPdfUrl === s.submission.issuedPolicyPdfUrl ? { result: c.result, problems: c.problems, by: c.by, at: c.at } : { result: 'PENDING' }
+    }
 
     const stats = {
       total: submissions.length,

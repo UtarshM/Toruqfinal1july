@@ -14,6 +14,7 @@ import { reviewRateLabel } from '@/lib/policy-form-options'
 import { formatToDateMonthYear, isCreditPaymentMode, paymentModeLabel, showsReceivedBaki } from '@/components/leads/LeadPolicySubmissionModal'
 import { normalizeNcbStatus, showsNcbAndInspection, NCB_WITHOUT, computeBaki } from '@/lib/policy-form-options'
 import { formatDateDMY, formatDateTimeDMY } from '@/lib/date-format'
+import PolicyCheckModal from '@/components/policies/PolicyCheckModal'
 
 /** Credit-type payment details + manager approval badge (staff salary shows the upaad line). */
 function PaymentApprovalInfo({ sub }: { sub: { status: string; formData: Record<string, string | undefined> | null } }) {
@@ -119,6 +120,8 @@ interface PolicySubmissionItem {
     [key: string]: any
   }
   updatedAt: string
+  /** Policy Check Form result; only once the policy PDF is uploaded. */
+  policyCheck?: { result: 'PENDING' | 'CHECKED' | 'PROBLEM'; problems?: number; by?: string; at?: string }
 }
 
 export default function ManagerDocumentsPage() {
@@ -168,6 +171,8 @@ export default function ManagerDocumentsPage() {
   const [policyFile, setPolicyFile] = useState<File | null>(null)
   const [isUploadingPolicy, setIsUploadingPolicy] = useState(false)
   const policyFileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const [checkLeadId, setCheckLeadId] = useState<string | null>(null)
 
   // Preview Modal State
   const [selectedPreviewSubmission, setSelectedPreviewSubmission] = useState<PolicySubmissionItem | null>(null)
@@ -674,6 +679,16 @@ export default function ManagerDocumentsPage() {
                             : 'Reverted'}
                         </span>
 
+                        {item.policyCheck && (
+                          <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${
+                            item.policyCheck.result === 'CHECKED' ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                              : item.policyCheck.result === 'PROBLEM' ? 'bg-rose-100 text-rose-800 border-rose-200'
+                              : 'bg-amber-100 text-amber-800 border-amber-200'
+                          }`} title={item.policyCheck.by ? `${item.policyCheck.by}, ${formatDateDMY(item.policyCheck.at)}` : undefined}>
+                            {item.policyCheck.result === 'CHECKED' ? 'Checked' : item.policyCheck.result === 'PROBLEM' ? `Problem found (${item.policyCheck.problems})` : 'Check pending'}
+                          </span>
+                        )}
+
                         {item.vehicleNo && (
                           <span className="font-mono text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
                             {item.vehicleNo}
@@ -775,6 +790,18 @@ export default function ManagerDocumentsPage() {
                           <Download size={14} />
                           <span>Policy PDF</span>
                         </a>
+                      )}
+
+                      {/* Step 3 Action: check the issued policy */}
+                      {isPolicyIssued && sub.issuedPolicyPdfUrl && canReview(item) && (
+                        <button
+                          onClick={() => setCheckLeadId(item.leadId)}
+                          className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          title="Fill the Policy Check Form"
+                        >
+                          <CheckCircle2 size={14} />
+                          <span>Policy Check</span>
+                        </button>
                       )}
 
                       {/* Step 1 Action: Approve Documents (Only) */}
@@ -951,6 +978,10 @@ export default function ManagerDocumentsPage() {
         </div>
 
       </div>
+
+      {checkLeadId && (
+        <PolicyCheckModal leadId={checkLeadId} onClose={(saved) => { setCheckLeadId(null); if (saved) fetchSubmissions() }} />
+      )}
 
       {/* MODAL 1: APPROVE DOCUMENTS */}
       {approveModalLead && (

@@ -34,6 +34,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useCacheStore } from '../../src/store/cacheStore';
 import AppFooter from '../../src/components/AppFooter';
 import LeadPolicySubmissionModal, { formatToDateMonthYear } from '../../src/components/LeadPolicySubmissionModal';
+import PolicyCheckSheet from '../../src/components/PolicyCheckSheet';
 import { policyFormSections } from '../../src/utils/policyFormRows';
 import { saveFileToDevice } from '../../src/utils/fileSaver';
 
@@ -123,6 +124,8 @@ export default function PolicyApprovalsScreen() {
   const [revertItem, setRevertItem] = useState<any>(null);
   const [revertReason, setRevertReason] = useState('');
   const [reverting, setReverting] = useState(false);
+
+  const [checkLeadId, setCheckLeadId] = useState<string | null>(null);
 
   // Issue Policy Modal State
   const [issueItem, setIssueItem] = useState<any>(null);
@@ -516,6 +519,13 @@ export default function PolicyApprovalsScreen() {
                   </View>
                 </View>
 
+                {item.policyCheck && (
+                  <Text style={[styles.checkLabel, item.policyCheck.result === 'CHECKED' ? { color: '#047857' } : item.policyCheck.result === 'PROBLEM' ? { color: '#E11D48' } : { color: '#B45309' }]}>
+                    {item.policyCheck.result === 'CHECKED' ? 'Policy check: Checked'
+                      : item.policyCheck.result === 'PROBLEM' ? `Policy check: Problem found (${item.policyCheck.problems})` : 'Policy check: Check pending'}
+                  </Text>
+                )}
+
                 {/* 2. Submitter Info */}
                 <View style={styles.submitterBar}>
                   <View style={styles.subLeft}>
@@ -748,6 +758,13 @@ export default function PolicyApprovalsScreen() {
                       </Pressable>
                     )}
 
+                    {st === 'Policy_Issued' && hasIssuedPdf && (
+                      <Pressable style={[styles.toolBtn, styles.issueToolBtn]} onPress={() => setCheckLeadId(item.leadId)}>
+                        <Ionicons name="checkbox-outline" size={15} color="#FFFFFF" />
+                        <Text style={styles.issueToolBtnText}>Policy Check</Text>
+                      </Pressable>
+                    )}
+
                     {canIssue && (st === 'Issued' || st === 'Policy_Issued') && !hasIssuedPdf && (
                       <Pressable
                         style={[styles.toolBtn, styles.issueToolBtn]}
@@ -771,6 +788,12 @@ export default function PolicyApprovalsScreen() {
           }}
         />
       )}
+
+      <PolicyCheckSheet
+        leadId={checkLeadId}
+        onOpenPaper={previewPdf}
+        onClose={(saved) => { setCheckLeadId(null); if (saved) loadSubmissions(); }}
+      />
 
       {/* APPROVE MODAL */}
       <Modal visible={!!approveItem} transparent animationType="fade" onRequestClose={() => !approving && setApproveItem(null)}>
@@ -1112,6 +1135,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 1
   },
+  checkLabel: { fontSize: 12, fontWeight: '800', marginTop: 8 },
   badgePillText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.3 },
 
   submitterBar: {
