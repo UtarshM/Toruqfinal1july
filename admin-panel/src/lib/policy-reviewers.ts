@@ -14,6 +14,11 @@ export function canApprovePolicies(context: { role: string; permissions: string[
   return isPolicyReviewer(context.role) || (context.permissions.includes(POLICY_APPROVE) && !context.role.toUpperCase().includes('HR'))
 }
 
+/** Fills the Policy Check Form of other people's forms: everyone who approves, and staff given only "Policy Check". */
+export function canCheckPolicies(context: { role: string; permissions: string[] }): boolean {
+  return canApprovePolicies(context) || (context.permissions.includes('policy.check') && !context.role.toUpperCase().includes('HR'))
+}
+
 /**
  * A policy form is only for the staff member who has the lead, and for reviewers. Returns the refusal, or null.
  * `viewOnly` also lets in staff who were given policy approval: they read forms and PDFs but never change them.

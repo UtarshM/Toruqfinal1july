@@ -28,6 +28,7 @@ export const ACCESS: AccessRight[] = [
   { key: 'leads.assign', group: 'Lists and policies', label: 'Allot and move lists', hint: 'Give customers to staff and move them between staff', roles: ['MANAGER'], bundle: ['lead.assign', 'leads.assign', 'lead.change_status'] },
   { key: 'leads.import', group: 'Lists and policies', label: 'Import lists', hint: 'Import Excel and Google Sheets, see imported spreadsheets', roles: [], bundle: ['lead.import', 'leads.import', 'data.view'] },
   { key: 'policy.approve', group: 'Lists and policies', label: 'Approve policies', hint: "Check, approve and revert other staff's policy forms (never their own)", roles: ['MANAGER'], bundle: [] },
+  { key: 'policy.check', group: 'Lists and policies', label: 'Policy Check', hint: "Fill the Policy Check Form for other staff's policies. Cannot approve or revert", roles: ['MANAGER'], bundle: [] },
   { key: 'policy.issue', group: 'Lists and policies', label: 'Issue policies', hint: 'Enter the policy number and upload the issued policy PDF', roles: ['MANAGER'], bundle: [] },
   { key: 'guide.edit', group: 'Rates', label: 'Edit Quotation Guide', hint: 'Change the Quotation Guide tables', roles: ['MANAGER'], bundle: [] },
   { key: 'rates.settings', group: 'Rates', label: 'Rate settings', hint: 'Companies, categories and Quotation Relationship', roles: [], bundle: ['rate.view', 'rate.configure_tables', 'rate.edit_rules', 'rate.manage_addons'] },

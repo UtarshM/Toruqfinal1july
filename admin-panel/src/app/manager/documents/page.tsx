@@ -134,6 +134,9 @@ export default function ManagerDocumentsPage() {
   const isApprover = permissions.includes('policy.approve') && !role.includes('HR')
   const canReview = (item: PolicySubmissionItem) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id)
 
+  // Staff given only "Policy Check" fill the check form and nothing else
+  const canCheck = (item: PolicySubmissionItem) => canReview(item) || (permissions.includes('policy.check') && !role.includes('HR') && item.assignee?.id !== user?.id)
+
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialSearch = searchParams?.get('search') || ''
 
@@ -188,10 +191,10 @@ export default function ManagerDocumentsPage() {
       return r === 'PENDING' && !i.submission.issuedPolicyPdfUrl ? 1 : order[r]
     }
     return loaded
-      .filter(i => CHECK_STATUSES.includes(i.submission.status) && canReview(i))
+      .filter(i => CHECK_STATUSES.includes(i.submission.status) && canCheck(i))
       .sort((a, b) => rank(a) - rank(b))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, checkOnly, isManagerOrAdmin, isApprover, user?.id])
+  }, [loaded, checkOnly, isManagerOrAdmin, isApprover, permissions, user?.id])
 
   // Preview Modal State
   const [selectedPreviewSubmission, setSelectedPreviewSubmission] = useState<PolicySubmissionItem | null>(null)
@@ -201,6 +204,7 @@ export default function ManagerDocumentsPage() {
     setLoading(true)
     try {
       const params = new URLSearchParams()
+      if (checkOnly) params.set('check', '1')
       if (statusFilter !== 'all') params.set('status', statusFilter)
       if (search.trim()) params.set('search', search.trim())
 
@@ -477,7 +481,7 @@ export default function ManagerDocumentsPage() {
     return formatDateTimeDMY(dateStr)
   }
 
-  if (user && !isManagerOrAdmin && !isApprover) {
+  if (user && !isManagerOrAdmin && !isApprover && !(checkOnly && permissions.includes('policy.check') && !role.includes('HR'))) {
     return (
       <AdminLayout>
         <div className="py-20 px-4 text-center max-w-md mx-auto space-y-4">
@@ -816,7 +820,7 @@ export default function ManagerDocumentsPage() {
                       )}
 
                       {/* Step 3 Action: check the issued policy */}
-                      {(checkOnly || (isPolicyIssued && sub.issuedPolicyPdfUrl)) && canReview(item) && (
+                      {(checkOnly || (isPolicyIssued && sub.issuedPolicyPdfUrl)) && canCheck(item) && (
                         <button
                           onClick={() => setCheckLeadId(item.leadId)}
                           className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"

@@ -179,6 +179,11 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
               </View>
 
               <View>
+                <Text style={s.label}>CATEGORY</Text>
+                <View style={s.wrap}>{data.categories.map((c) => choice(c, form.category === c, Colors.primary, () => set({ category: c })))}</View>
+              </View>
+
+              <View>
                 <Text style={s.label}>MONTH & YEAR</Text>
                 <View style={s.month}>
                   <Pressable onPress={() => moveMonth(-1)} hitSlop={10} accessibilityLabel="Previous month"><Ionicons name="chevron-back" size={20} color={Colors.primary} /></Pressable>
@@ -198,11 +203,8 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
                 </View>
               </View>
 
-              <View>
-                <Text style={s.label}>CATEGORY</Text>
-                <View style={s.wrap}>{data.categories.map((c) => choice(c, form.category === c, Colors.primary, () => set({ category: c })))}</View>
-              </View>
-              {!form.category ? <Text style={s.sub}>Choose the category to see its questions.</Text> : null}
+              {form.category ? <Text style={s.title}>{form.category} checklist: {asked.length} questions</Text>
+                : <Text style={s.sub}>Choose the category to see its checklist.</Text>}
 
               {asked.map((q, i) => {
                 const v = form.answers[q.key] || '';

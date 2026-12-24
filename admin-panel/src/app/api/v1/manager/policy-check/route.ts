@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
-import { canApprovePolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
+import { canCheckPolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
 import { CHECK_CATEGORIES, CHECK_QUESTIONS, CHECK_STATUSES, PREMIUM_LIMIT, SIGN_H, SIGN_W, askedQuestions, blankCheckForm, isProblem, readCheckForm } from '@/lib/policy-check'
 import { checksOf, saveCheck } from '@/lib/policy-check-store'
 
 const refuse = (error: string, status: number) => NextResponse.json({ error }, { status })
 
-/** The submitted policy form this person may check: Admin, Manager, and staff with the approval right (never their own form). */
+/** The submitted policy form this person may check: Admin, Manager, and staff with the approval or Policy Check right (never their own form). */
 async function open(req: NextRequest, leadIdFrom: () => Promise<unknown>) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return { refused: error || refuse('Unauthorized', 401) }
-  if (!canApprovePolicies(context)) return { refused: refuse('You do not have the right to check policies.', 403) }
+  if (!canCheckPolicies(context)) return { refused: refuse('You do not have the right to check policies.', 403) }
   const leadId = String((await leadIdFrom()) || '')
   if (!leadId) return { refused: refuse('leadId is required', 400) }
   const lead = await prisma.lead.findFirst({

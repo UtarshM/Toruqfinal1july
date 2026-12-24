@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { notifyLater } from '@/lib/notify'
 import { CHECK_STATUSES } from '@/lib/policy-check'
-import { canApprovePolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
+import { canApprovePolicies, canCheckPolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
 import { latestChecks } from '@/lib/policy-check-store'
 import { ensureHrFeatureTables } from '@/lib/hr-features'
 import { updateMonthlyMasterSheet } from '../monthly-sheet/route'
@@ -129,8 +129,11 @@ Other Works: ${otherWorks}`
 }
 
 export async function GET(req: NextRequest) {
-  const { context, error } = await validateAuth(req, 'leads.view')
+  // ?check=1 is the Policy Check tab: its own right is enough there, and opens nothing more on the other screens
+  const forCheck = new URL(req.url).searchParams.get('check') === '1'
+  const { context, error } = await validateAuth(req, forCheck ? undefined : 'leads.view')
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (forCheck && !canCheckPolicies(context)) return NextResponse.json({ error: 'You do not have the right to check policies.' }, { status: 403 })
 
   try {
     const { searchParams } = new URL(req.url)
@@ -153,7 +156,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Managers and Admins see the forms of all staff; everyone else only their own
-    if (!canApprovePolicies(context)) where.assignedTo = context.userId
+    if (!canApprovePolicies(context) && !forCheck) where.assignedTo = context.userId
 
     const leads = await prisma.lead.findMany({
       where,
