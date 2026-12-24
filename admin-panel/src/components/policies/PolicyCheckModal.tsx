@@ -22,7 +22,8 @@ const box = 'w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl tex
 const small = 'block text-xs font-bold text-slate-600 mb-1'
 
 function Signature({ strokes, onChange }: { strokes: number[][]; onChange?: (s: number[][]) => void }) {
-  const drawing = useRef(false)
+  // What is being drawn now; fast moves can come before the next render
+  const drawing = useRef<number[][] | null>(null)
   const at = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     return [((e.clientX - r.left) / r.width) * SIGN_W, ((e.clientY - r.top) / r.height) * SIGN_H]
@@ -34,16 +35,18 @@ function Signature({ strokes, onChange }: { strokes: number[][]; onChange?: (s: 
       aria-label="Signature"
       className={`w-full max-w-[420px] bg-white border border-slate-300 rounded-xl ${onChange ? 'touch-none cursor-crosshair' : ''}`}
       onPointerDown={onChange && ((e) => {
-        drawing.current = true
+        drawing.current = [...strokes, at(e)]
         e.currentTarget.setPointerCapture(e.pointerId)
-        onChange([...strokes, at(e)])
+        onChange(drawing.current)
       })}
       onPointerMove={onChange && ((e) => {
-        if (!drawing.current || !strokes.length) return
-        onChange([...strokes.slice(0, -1), [...strokes[strokes.length - 1], ...at(e)]])
+        const all = drawing.current
+        if (!all) return
+        drawing.current = [...all.slice(0, -1), [...all[all.length - 1], ...at(e)]]
+        onChange(drawing.current)
       })}
-      onPointerUp={() => { drawing.current = false }}
-      onPointerCancel={() => { drawing.current = false }}
+      onPointerUp={() => { drawing.current = null }}
+      onPointerCancel={() => { drawing.current = null }}
     >
       {strokes.map((s, i) => (
         <polyline key={i} points={s.join(' ')} fill="none" stroke="#0f172a" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
