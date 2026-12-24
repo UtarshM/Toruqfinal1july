@@ -19,7 +19,7 @@ import {
   Clipboard
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -98,6 +98,8 @@ export default function PolicyApprovalsScreen() {
   const canReview = (item: any) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id);
 
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
+  // Same screen opened from the menu tab "Policy Check": only issued policies to check, pending first
+  const [checkOnly] = useState(usePathname().endsWith('/policy-check'));
 
   const copyToClipboard = (val: string, label: string) => {
     if (!val || val === 'N/A') return;
@@ -166,18 +168,25 @@ export default function PolicyApprovalsScreen() {
   // Tabs and search work on the loaded list, without asking the server again
   const submissions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (items || []).filter((item: any) => {
+    const list = (items || []).filter((item: any) => {
       const sub = item.submission || {};
       const st = sub.status || 'Draft';
-      if (activeTab === 'Pending_Review' && st !== 'Pending_Review') return false;
-      if (activeTab === 'Approved' && st !== 'Approved' && st !== 'Documents_Approved') return false;
-      if (activeTab === 'Issued' && st !== 'Issued' && st !== 'Policy_Issued') return false;
-      if (activeTab === 'Reverted' && st !== 'Reverted') return false;
+      if (checkOnly) {
+        if (st !== 'Policy_Issued' || !sub.issuedPolicyPdfUrl || !canReview(item)) return false;
+      } else if (activeTab === 'Pending_Review' && st !== 'Pending_Review') return false;
+      if (!checkOnly && activeTab === 'Approved' && st !== 'Approved' && st !== 'Documents_Approved') return false;
+      if (!checkOnly && activeTab === 'Issued' && st !== 'Issued' && st !== 'Policy_Issued') return false;
+      if (!checkOnly && activeTab === 'Reverted' && st !== 'Reverted') return false;
       if (!q) return true;
       return [item.clientName, item.vehicleNo, item.clientPhone, item.assignee?.fullName || sub.salesPersonName]
         .some((v) => String(v || '').toLowerCase().includes(q));
     });
-  }, [items, activeTab, search]);
+    if (!checkOnly) return list;
+    const order: Record<string, number> = { PENDING: 0, PROBLEM: 1, CHECKED: 2 };
+    const rank = (i: any) => order[i.policyCheck?.result || 'PENDING'];
+    return list.sort((a: any, b: any) => rank(a) - rank(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, activeTab, search, checkOnly, isManagerOrAdmin, isApprover, user?.id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -418,8 +427,8 @@ export default function PolicyApprovalsScreen() {
           <Ionicons name="arrow-back" size={22} color={Colors.text} />
         </Pressable>
         <View style={{ flex: 1, paddingHorizontal: 4 }}>
-          <Text style={styles.headerTitle}>Policies To Be Done</Text>
-          <Text style={styles.headerSubtitle}>Manager Verification & Issuance</Text>
+          <Text style={styles.headerTitle}>{checkOnly ? 'Policy Check' : 'Policies To Be Done'}</Text>
+          <Text style={styles.headerSubtitle}>{checkOnly ? 'Check every issued policy PDF' : 'Manager Verification & Issuance'}</Text>
         </View>
         <Pressable onPress={onRefresh} style={styles.iconBtn}>
           <Ionicons name="refresh" size={20} color={Colors.primary} />
@@ -444,7 +453,7 @@ export default function PolicyApprovalsScreen() {
       </View>
 
       {/* Modern Filter Chips */}
-      <View style={styles.filterContainer}>
+      {!checkOnly && <View style={styles.filterContainer}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
           {TABS.map(tab => {
             const isActive = activeTab === tab.key;
@@ -461,7 +470,7 @@ export default function PolicyApprovalsScreen() {
             );
           })}
         </ScrollView>
-      </View>
+      </View>}
 
       {/* Main Submissions List */}
       {loading && !items ? (
@@ -482,7 +491,7 @@ export default function PolicyApprovalsScreen() {
               </View>
               <Text style={styles.emptyTitle}>{loadError ? 'Could not load the forms' : 'No Submissions Found'}</Text>
               <Text style={styles.emptySubtitle}>
-                {loadError ? `${loadError} Tap refresh to try again.` : search ? 'No results matched your search query.' : `No submissions found in this tab.`}
+                {loadError ? `${loadError} Tap refresh to try again.` : search ? 'No results matched your search query.' : checkOnly ? 'No issued policies to check.' : 'No submissions found in this tab.'}
               </Text>
             </View>
           }
@@ -1028,7 +1037,7 @@ export default function PolicyApprovalsScreen() {
       )}
 
       {/* Sticky Footer */}
-      <AppFooter active="policy-approvals" />
+      <AppFooter active={checkOnly ? 'policy-check' : 'policy-approvals'} />
     </SafeAreaView>
   );
 }

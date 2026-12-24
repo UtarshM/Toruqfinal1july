@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useMemo, useRef } from 'react'
+import { usePathname } from 'next/navigation'
 import AdminLayout from '@/components/layout/AdminLayout'
 import {
   Shield, CheckCircle2, AlertCircle, Clock, Search, Eye, Download,
@@ -135,11 +136,14 @@ export default function ManagerDocumentsPage() {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialSearch = searchParams?.get('search') || ''
 
-  const [submissions, setSubmissions] = useState<PolicySubmissionItem[]>([])
+  // Same screen opened from the menu tab "Policy Check": only issued policies to check, pending first
+  const checkOnly = usePathname() === '/manager/policy-check'
+
+  const [loaded, setSubmissions] = useState<PolicySubmissionItem[]>([])
   const [stats, setStats] = useState({ total: 0, pending: 0, docsApproved: 0, policyIssued: 0, reverted: 0 })
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<'all' | 'Pending_Review' | 'Documents_Approved' | 'Policy_Issued' | 'Reverted'>(
-    initialSearch ? 'all' : 'Pending_Review'
+    checkOnly ? 'Policy_Issued' : initialSearch ? 'all' : 'Pending_Review'
   )
   const [search, setSearch] = useState(initialSearch)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -173,6 +177,15 @@ export default function ManagerDocumentsPage() {
   const policyFileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [checkLeadId, setCheckLeadId] = useState<string | null>(null)
+
+  const submissions = useMemo(() => {
+    if (!checkOnly) return loaded
+    const order = { PENDING: 0, PROBLEM: 1, CHECKED: 2 }
+    return loaded
+      .filter(i => i.submission.issuedPolicyPdfUrl && canReview(i))
+      .sort((a, b) => order[a.policyCheck?.result || 'PENDING'] - order[b.policyCheck?.result || 'PENDING'])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, checkOnly, isManagerOrAdmin, isApprover, user?.id])
 
   // Preview Modal State
   const [selectedPreviewSubmission, setSelectedPreviewSubmission] = useState<PolicySubmissionItem | null>(null)
@@ -490,10 +503,10 @@ export default function ManagerDocumentsPage() {
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
-              Policies To Be Done (Approvals & Issuance)
+              {checkOnly ? 'Policy Check' : 'Policies To Be Done (Approvals & Issuance)'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
-              Review verified 7-doc bundles, approve documents for company issuance, and upload final policy PDFs to trigger finance & renewal archives.
+              {checkOnly ? 'Check every issued policy PDF. Policies still to check are on top.' : 'Review verified 7-doc bundles, approve documents for company issuance, and upload final policy PDFs to trigger finance & renewal archives.'}
             </p>
           </div>
 
@@ -519,7 +532,7 @@ export default function ManagerDocumentsPage() {
         </div>
 
         {/* Stats Filter Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        {!checkOnly && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
           <button
             onClick={() => setStatusFilter('Pending_Review')}
             className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
@@ -599,7 +612,7 @@ export default function ManagerDocumentsPage() {
               Changes Requested
             </p>
           </button>
-        </div>
+        </div>}
 
         {/* Search Bar */}
         <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3">
@@ -613,7 +626,7 @@ export default function ManagerDocumentsPage() {
               className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
-          {statusFilter !== 'all' && (
+          {!checkOnly && statusFilter !== 'all' && (
             <button
               onClick={() => setStatusFilter('all')}
               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-bold transition-all cursor-pointer"
@@ -632,7 +645,7 @@ export default function ManagerDocumentsPage() {
             </div>
           ) : submissions.length === 0 ? (
             <div className="bg-white p-12 rounded-3xl border border-slate-100 text-center text-slate-400 italic shadow-sm">
-              No submissions found for the selected filter.
+              {checkOnly ? 'No issued policies to check.' : 'No submissions found for the selected filter.'}
             </div>
           ) : (
             submissions.map(item => {
