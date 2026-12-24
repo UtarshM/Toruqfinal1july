@@ -124,7 +124,11 @@ export default function DailyAccountsScreen() {
   const isAdmin = roleUpper === 'ADMIN' || roleUpper.includes('ADMIN');
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'));
   const isAccountant = roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE');
-  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant || hasPermission('hisab.view');
+  const byRole = isSuperAdmin || isAdmin || isManager || isAccountant;
+  const canView = byRole || hasPermission('hisab.view');
+  const canEdit = byRole || hasPermission('hisab.edit');
+  // "Hisab: add only" shows just the form: no entries, no totals
+  const canAdd = canEdit || hasPermission('hisab.add');
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [date, setDateState] = useState(todayIST());
@@ -159,7 +163,7 @@ export default function DailyAccountsScreen() {
   }, [search]);
 
   useEffect(() => {
-    if (!canViewAndEdit) return;
+    if (!canView && !canAdd) return;
     // All active staff (not just a manager's own team). Free text stays allowed.
     api
       .get<{ items?: { id?: string; name?: string }[] }>('/finance/daily-accounts/staff')
@@ -168,7 +172,7 @@ export default function DailyAccountsScreen() {
         setStaff(list.filter((u) => u?.id && u.name).map((u) => ({ id: String(u.id), fullName: String(u.name) })));
       })
       .catch(() => setStaff([]));
-  }, [canViewAndEdit]);
+  }, [canView, canAdd]);
 
   const fetchPage = useCallback(
     async (p: number) => {
@@ -181,7 +185,7 @@ export default function DailyAccountsScreen() {
   );
 
   const load = useCallback(async () => {
-    if (!canViewAndEdit) return;
+    if (!canView) return;
     setLoading(true);
     try {
       const [list, sum] = await Promise.all([
@@ -197,7 +201,7 @@ export default function DailyAccountsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [canViewAndEdit, date, fetchPage]);
+  }, [canView, date, fetchPage]);
 
   useEffect(() => {
     load();
@@ -206,11 +210,11 @@ export default function DailyAccountsScreen() {
   // Categories made by Admin / Manager (menu: Hisab Categories)
   const [categories, setCategories] = useState<Category[]>([]);
   useEffect(() => {
-    if (!canViewAndEdit) return;
+    if (!canView && !canAdd) return;
     api.get<{ items: Category[] }>('/finance/daily-accounts/categories')
       .then((r) => setCategories(r?.items || []))
       .catch(() => setCategories([]));
-  }, [canViewAndEdit]);
+  }, [canView, canAdd]);
   const typeCats = categories.filter((c) => c.type === 'BOTH' || c.type === form.entryType).map((c) => c.name);
   if (form.category && !typeCats.includes(form.category)) typeCats.unshift(form.category);
 
@@ -229,13 +233,13 @@ export default function DailyAccountsScreen() {
   };
 
   const openAdd = useCallback(() => {
-    setForm(emptyForm(canViewAndEdit ? date : todayIST()));
+    setForm(emptyForm(canView ? date : todayIST()));
     setSheetOpen(true);
-  }, [canViewAndEdit, date]);
+  }, [canView, date]);
 
   // Home card "+ Add entry" deep-links here with ?add=1
   useEffect(() => {
-    if (params.add === '1' && canViewAndEdit) openAdd();
+    if (params.add === '1' && canAdd) openAdd();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.add]);
 
@@ -288,7 +292,7 @@ export default function DailyAccountsScreen() {
       else await api.post('/finance/daily-accounts', payload);
       setSheetOpen(false);
       bumpLog();
-      if (!canViewAndEdit) {
+      if (!canView) {
         Alert.alert('Saved', 'Hisab entry recorded.');
       } else if (form.entryDate !== date) {
         setDate(form.entryDate);
@@ -345,7 +349,7 @@ export default function DailyAccountsScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Hisab</Text>
           <Text style={styles.headerSub}>
-            {canViewAndEdit ? `Hisab for ${toDmy(date)}` : 'Daily income & expense'}
+            {canView ? `Hisab for ${toDmy(date)}` : 'Daily income & expense'}
           </Text>
         </View>
       </View>
@@ -365,12 +369,14 @@ export default function DailyAccountsScreen() {
         }
         keyboardShouldPersistTaps="handled"
       >
-        {!canViewAndEdit ? (
+        {!canView ? (
           <View style={styles.privateNoticeCard}>
-            <Ionicons name="lock-closed" size={26} color={C.muted} />
-            <Text style={styles.privateTitle}>No access</Text>
+            <Ionicons name={canAdd ? 'create-outline' : 'lock-closed'} size={26} color={C.muted} />
+            <Text style={styles.privateTitle}>{canAdd ? 'Add only' : 'No access'}</Text>
             <Text style={styles.privateDesc}>
-              Hisab is private. Only Admin, Manager and Accountant can see or add entries.
+              {canAdd
+                ? 'Tap Add to save a Hisab entry. Only Admin, Manager and Accountant can see, change or delete entries.'
+                : 'Hisab is private. Only Admin, Manager and Accountant can see it.'}
             </Text>
           </View>
         ) : (
@@ -532,16 +538,16 @@ export default function DailyAccountsScreen() {
                       <Pressable style={styles.iconBtn} onPress={() => setHistoryId(item.id)} accessibilityLabel="Entry history">
                         <Ionicons name="time-outline" size={15} color={C.primary} />
                       </Pressable>
-                      <Pressable style={styles.iconBtn} onPress={() => openEdit(item)} accessibilityLabel="Edit entry">
+                      {canEdit && <Pressable style={styles.iconBtn} onPress={() => openEdit(item)} accessibilityLabel="Edit entry">
                         <Ionicons name="create-outline" size={15} color={C.primary} />
-                      </Pressable>
-                      <Pressable
+                      </Pressable>}
+                      {canEdit && <Pressable
                         style={[styles.iconBtn, { backgroundColor: '#FFF1F2' }]}
                         onPress={() => confirmDelete(item)}
                         accessibilityLabel="Delete entry"
                       >
                         <Ionicons name="trash-outline" size={15} color={C.red} />
-                      </Pressable>
+                      </Pressable>}
                     </View>
                   </View>
                 );
@@ -726,12 +732,12 @@ export default function DailyAccountsScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {canViewAndEdit && (
+      {canView && (
         <HisabEntryHistorySheet entryId={historyId} refreshKey={logKey} onClose={() => setHistoryId(null)} />
       )}
 
       {/* Floating Add button (bottom right, above the footer) */}
-      {canViewAndEdit && (
+      {canAdd && (
         <Pressable
           style={({ pressed }) => [styles.fab, pressed && { transform: [{ scale: 0.95 }] }]}
           onPress={openAdd}

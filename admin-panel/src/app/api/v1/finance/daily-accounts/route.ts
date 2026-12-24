@@ -7,6 +7,7 @@ import {
   snapshotEntry,
   canViewOrEditDailyAccounts,
   canEditHisab,
+  canAddHisab,
   todayIST,
   parseDateParam,
   parseDateInput,
@@ -158,12 +159,12 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** POST — create an entry. Only Super Admin / Admin / Manager / Accountant (Hisab is private). */
+/** POST — create an entry. Admin, Manager, Accountant and staff given an adding right. */
 export async function POST(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canEditHisab(context)) {
-    return NextResponse.json({ error: 'Only Admin, Manager and Accountant can use Hisab.' }, { status: 403 })
+  if (!canAddHisab(context)) {
+    return NextResponse.json({ error: 'You do not have the right to add Hisab entries.' }, { status: 403 })
   }
 
   try {

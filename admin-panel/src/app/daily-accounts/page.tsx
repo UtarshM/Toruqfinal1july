@@ -73,7 +73,11 @@ export default function DailyAccountsPage() {
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
   const isAccountant =
     roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE')
-  const canViewAndEdit = isSuperAdmin || isAdmin || isManager || isAccountant || permissions.includes('hisab.view')
+  const byRole = isSuperAdmin || isAdmin || isManager || isAccountant
+  const canView = byRole || permissions.includes('hisab.view')
+  const canEdit = byRole || permissions.includes('hisab.edit')
+  // "Hisab: add only" shows just the form: no entries, no totals
+  const canAdd = canEdit || permissions.includes('hisab.add')
 
   const [date, setDateState] = useState(todayIST())
   const [summary, setSummary] = useState<HisabSummary | null>(null)
@@ -123,7 +127,7 @@ export default function DailyAccountsPage() {
   }, [search])
 
   useEffect(() => {
-    if (!canViewAndEdit) return
+    if (!canView && !canAdd) return
     // All active staff (not just a manager's own team). Free text stays allowed in the form.
     fetchApi(`${API}/staff`)
       .then((res: unknown) => {
@@ -134,10 +138,10 @@ export default function DailyAccountsPage() {
     fetchApi(`${API}/categories`)
       .then((res: unknown) => setCategories(((res as { items?: CategoryOption[] } | null)?.items || [])))
       .catch(() => setCategories([]))
-  }, [canViewAndEdit])
+  }, [canView, canAdd])
 
   const load = useCallback(async () => {
-    if (!canViewAndEdit) return
+    if (!canView) return
     setLoading(true)
     try {
       const qs = new URLSearchParams({ date, page: String(page), pageSize: String(PAGE_SIZE) })
@@ -155,7 +159,7 @@ export default function DailyAccountsPage() {
     } finally {
       setLoading(false)
     }
-  }, [canViewAndEdit, date, page, debouncedSearch, staffKey])
+  }, [canView, date, page, debouncedSearch, staffKey])
 
   useEffect(() => {
     const t = setTimeout(load, 0)
@@ -281,14 +285,14 @@ export default function DailyAccountsPage() {
             </div>
             <div>
               <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-                Hisab{canViewAndEdit ? <span className="text-slate-500 font-bold text-lg"> for {isoToDmy(date)}</span> : null}
+                Hisab{canView ? <span className="text-slate-500 font-bold text-lg"> for {isoToDmy(date)}</span> : null}
               </h1>
               <p className="text-xs font-medium text-slate-500">
                 Daily income &amp; expense — Cash, Online and Other. Opening balance carries over from the previous day.
               </p>
             </div>
           </div>
-          {canViewAndEdit ? (
+          {canView ? (
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -328,14 +332,14 @@ export default function DailyAccountsPage() {
             </div>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-              <Lock size={13} /> Submit-Only Access
+              <Lock size={13} /> {canAdd ? 'Add only' : 'No access'}
             </span>
           )}
         </div>
 
-        {canViewAndEdit && <HisabSummaryCards summary={summary} loading={loading && !summary} />}
+        {canView && <HisabSummaryCards summary={summary} loading={loading && !summary} />}
 
-        {canViewAndEdit && summary && (
+        {canView && summary && (
           <HisabStaffTable
             rows={summary.byStaff || []}
             activeKey={staffKey}
@@ -345,6 +349,7 @@ export default function DailyAccountsPage() {
         )}
 
         {/* Entry form */}
+        {canAdd && (
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
@@ -357,7 +362,6 @@ export default function DailyAccountsPage() {
               <CheckCircle2 size={15} /> {banner}
             </div>
           )}
-{canViewAndEdit && (
           <HisabEntryForm
             key={`create-${date}`}
             initial={emptyHisabForm(date)}
@@ -367,15 +371,15 @@ export default function DailyAccountsPage() {
             onSubmit={handleCreate}
             resetOnSuccess
           />
-          )}
         </div>
+        )}
 
-        {!canViewAndEdit ? (
+        {!canView ? (
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center space-y-2">
             <Lock size={24} className="mx-auto text-slate-400" />
             <div className="text-sm font-black text-slate-800">Hisab Records Are Private</div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Only <strong>Admin</strong>, <strong>Manager</strong> and <strong>Accountant</strong> can see or add Hisab entries.
+              {canAdd ? 'You can add entries. ' : ''}Only <strong>Admin</strong>, <strong>Manager</strong> and <strong>Accountant</strong> can see, change or delete them.
             </p>
           </div>
         ) : (
@@ -472,13 +476,13 @@ export default function DailyAccountsPage() {
                               <div className="text-[10px] text-slate-400">{fmtDateTime(item.createdAt)}</div>
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <button
+                              {canEdit && <button
                                 type="button"
                                 onClick={() => setEditing(item)}
                                 className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Edit3 size={12} /> Edit
-                              </button>
+                              </button>}
                               <button
                                 type="button"
                                 onClick={() => setHistoryId(item.id)}
@@ -487,14 +491,14 @@ export default function DailyAccountsPage() {
                               >
                                 <History size={12} /> History
                               </button>
-                              <button
+                              {canEdit && <button
                                 type="button"
                                 onClick={() => handleDelete(item)}
                                 aria-label="Delete entry"
                                 className="ml-1.5 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg font-bold inline-flex items-center cursor-pointer"
                               >
                                 <Trash2 size={12} />
-                              </button>
+                              </button>}
                             </td>
                           </tr>
                         )

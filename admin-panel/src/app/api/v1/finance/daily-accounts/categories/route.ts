@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
 import { can } from '@/lib/access'
-import { ensureDailyAccountsTable, canViewOrEditDailyAccounts } from '../shared'
+import { ensureDailyAccountsTable, canAddHisab, canViewOrEditDailyAccounts } from '../shared'
 
 /**
- * Hisab categories. Everyone who can see Hisab gets the list (for the drop-down);
+ * Hisab categories. Everyone who can see Hisab or add to it gets the list (for the drop-down);
  * Admin, Manager and staff given "Hisab categories" create, rename and remove them.
  * Removing only hides a category: old entries keep their category name.
  */
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const canManage = can(context, 'hisab.categories')
-  if (!canViewOrEditDailyAccounts(context) && !canManage) {
+  if (!canViewOrEditDailyAccounts(context) && !canAddHisab(context) && !canManage) {
     return NextResponse.json({ error: 'You do not have access to Hisab.' }, { status: 403 })
   }
   try {
