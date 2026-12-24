@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
-import { canViewOrEditDailyAccounts } from '../shared'
+import { canAddHisab, canViewOrEditDailyAccounts } from '../shared'
 
 /**
  * GET /api/v1/finance/daily-accounts/staff
  * Staff Name suggestions for the Hisab form: ALL active users (not limited to a
- * manager's own team). Same permission as viewing the Hisab list.
+ * manager's own team). For everyone who can see Hisab or add to it.
  */
 export async function GET(req: NextRequest) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!canViewOrEditDailyAccounts(context)) {
+  if (!canViewOrEditDailyAccounts(context) && !canAddHisab(context)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 

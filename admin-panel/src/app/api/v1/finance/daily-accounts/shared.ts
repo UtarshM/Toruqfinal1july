@@ -82,10 +82,15 @@ export function canViewOrEditDailyAccounts(context: { role: string; email?: stri
   return canViewHisabByRole(context)
 }
 
-/** Adding, changing and deleting entries needs "Hisab: add and change" */
+/** Changing and deleting entries needs "Hisab: add and change" */
 export function canEditHisab(context: { role: string; email?: string | null; permissions?: string[] }) {
   if ((context.permissions || []).includes('hisab.edit')) return true
   return canViewHisabByRole(context)
+}
+
+/** Adding also works with "Hisab: add only", which never opens, changes or deletes entries */
+export function canAddHisab(context: { role: string; email?: string | null; permissions?: string[] }) {
+  return canEditHisab(context) || (context.permissions || []).includes('hisab.add')
 }
 
 function canViewHisabByRole(context: { role: string; email?: string | null }) {

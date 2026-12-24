@@ -177,7 +177,7 @@ export default function Sidebar() {
       const kept = new Set(items.map(i => i.name))
       items = group.items.filter(i => {
         const right = RIGHT_FOR[i.name]
-        const has = !!right && permissions.includes(right)
+        const has = (!!right && permissions.includes(right)) || (i.name === 'Hisab' && permissions.includes('hisab.add'))
         if (NEEDS_RIGHT.includes(i.name) && isExecutive) return has
         return kept.has(i.name) || has
       })
