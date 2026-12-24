@@ -10,6 +10,9 @@ export const NA = 'N.A.'
 /** A bigger difference than this between quotation and policy premium must be reported. */
 export const PREMIUM_LIMIT = 200
 
+/** Every submitted form is in Policy Check; drafts and forms sent back to staff are not */
+export const CHECK_STATUSES = ['Pending_Review', 'Documents_Approved', 'Approved', 'Policy_Issued']
+
 export interface CheckQuestion {
   key: string
   text: string
