@@ -131,6 +131,13 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <label>
+                  <span className={small}>Category</span>
+                  <select value={form.category} onChange={(e) => set({ category: e.target.value })} className={box}>
+                    <option value="">Choose…</option>
+                    {data.categories.map((c) => <option key={c}>{c}</option>)}
+                  </select>
+                </label>
                 <div>
                   <span className={small}>Month &amp; Year</span>
                   <div className="flex gap-1">
@@ -143,17 +150,12 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
                   </div>
                 </div>
                 <label><span className={small}>Reg No.</span><input value={form.regNo} maxLength={20} onChange={(e) => set({ regNo: e.target.value.toUpperCase() })} className={box} /></label>
-                <label>
-                  <span className={small}>Category</span>
-                  <select value={form.category} onChange={(e) => set({ category: e.target.value })} className={box}>
-                    <option value="">Choose…</option>
-                    {data.categories.map((c) => <option key={c}>{c}</option>)}
-                  </select>
-                </label>
                 <label><span className={small}>GVW</span><input value={form.gvw} maxLength={20} onChange={(e) => set({ gvw: e.target.value })} className={box} /></label>
               </div>
 
-              {!form.category ? <p className="text-sm font-semibold text-slate-600">Choose the category to see its questions.</p> : (
+              {!form.category ? <p className="text-sm font-semibold text-slate-600">Choose the category to see its checklist.</p> : (
+                <div>
+                <h4 className="text-sm font-black text-slate-900 mb-2">{form.category} checklist: {askedQuestions(form).length} questions</h4>
                 <ol className="space-y-2">
                   {askedQuestions(form).map((q, i) => {
                     const v = form.answers[q.key] || ''
@@ -186,6 +188,7 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
                     )
                   })}
                 </ol>
+                </div>
               )}
 
               <label className="block"><span className={small}>Special note</span><textarea rows={2} maxLength={1000} value={form.specialNote} onChange={(e) => set({ specialNote: e.target.value })} className={box} /></label>

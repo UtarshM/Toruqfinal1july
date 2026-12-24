@@ -153,7 +153,7 @@ export function blankCheckForm(fd: Record<string, any>, vehicleNo: string, check
   const category = sub === '2W' || sub === 'LMV' ? sub
     : sub === SUB_3W_PASSENGER ? '3W-PCV'
     : sub === GCV_3W ? '3W-GCV'
-    : sub === GCV_HEAVY ? gvwClassOf(v.gvw)?.cls || ''
+    : sub === GCV_HEAVY ? gvwClassOf(v.gvw)?.cls || 'OTHER' // no GVW yet: LGV, MGV, HGV and OTHER share one checklist
     : (PASSENGER_SUBS as readonly string[]).includes(sub) ? 'LPV'
     : sub ? 'OTHER' : ''
   const date = (raw: unknown) => {

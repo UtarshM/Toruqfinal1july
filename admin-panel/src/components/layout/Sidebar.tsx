@@ -176,8 +176,8 @@ export default function Sidebar() {
     if (!isAdmin) {
       const kept = new Set(items.map(i => i.name))
       items = group.items.filter(i => {
-        // Admin, Manager and staff given "Approve policies"; the server refuses everyone else
-        if (i.name === 'Policy Check') return !isHr && (isManager || role.includes('ADMIN') || permissions.includes('policy.approve'))
+        // Admin, Manager and staff given "Approve policies" or "Policy Check"; the server refuses everyone else
+        if (i.name === 'Policy Check') return !isHr && (isManager || role.includes('ADMIN') || permissions.includes('policy.approve') || permissions.includes('policy.check'))
         const right = RIGHT_FOR[i.name]
         const has = (!!right && permissions.includes(right)) || (i.name === 'Hisab' && permissions.includes('hisab.add'))
         if (NEEDS_RIGHT.includes(i.name) && isExecutive) return has

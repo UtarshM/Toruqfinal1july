@@ -83,7 +83,6 @@ const DOCUMENT_CATEGORIES: Record<string, string> = {
   amount_due_date_ss: 'Amount & Due Date Confirmation Screenshot',
 };
 
-const LIST_CACHE_KEY = '/manager/submissions';
 // Same list as COMPANY_CATEGORIES in the server's compile-pdf route
 const COMPANY_CATEGORIES = ['RC_BOOK', 'QUOTATION', 'PREVIOUS_POLICY', 'PAN_CARD', 'AADHAAR_CARD', 'GST_CERTIFICATE', 'CHEQUE_PHOTO', 'INSPECTION_REPORT'];
 
@@ -97,9 +96,14 @@ export default function PolicyApprovalsScreen() {
   const canIssue = isManagerOrAdmin || hasPermission('policy.issue');
   const canReview = (item: any) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id);
 
+  // Staff given only "Policy Check" fill the check form and nothing else
+  const canCheck = (item: any) => canReview(item) || (hasPermission('policy.check') && !roleUpper.includes('HR') && item.assignee?.id !== user?.id);
+
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
   // Same screen opened from the menu tab "Policy Check": every submitted form of all staff, still-to-check first
   const [checkOnly] = useState(usePathname().endsWith('/policy-check'));
+  // The two lists differ for staff with only "Policy Check", so each keeps its own copy
+  const LIST_CACHE_KEY = checkOnly ? '/manager/submissions?check=1' : '/manager/submissions';
 
   const copyToClipboard = (val: string, label: string) => {
     if (!val || val === 'N/A') return;
@@ -148,7 +152,7 @@ export default function PolicyApprovalsScreen() {
   const loadSubmissions = useCallback(async () => {
     try {
       // The server decides whose forms this person may see (Manager and Admin: all staff)
-      const res = await api.get<any>('/manager/submissions');
+      const res = await api.get<any>(LIST_CACHE_KEY);
       useCacheStore.getState().setCache(LIST_CACHE_KEY, res?.submissions || []);
       setLoadError('');
     } catch (e: any) {
@@ -172,7 +176,7 @@ export default function PolicyApprovalsScreen() {
       const sub = item.submission || {};
       const st = sub.status || 'Draft';
       if (checkOnly) {
-        if (!['Pending_Review', 'Documents_Approved', 'Approved', 'Policy_Issued'].includes(st) || !canReview(item)) return false;
+        if (!['Pending_Review', 'Documents_Approved', 'Approved', 'Policy_Issued'].includes(st) || !canCheck(item)) return false;
       } else if (activeTab === 'Pending_Review' && st !== 'Pending_Review') return false;
       if (!checkOnly && activeTab === 'Approved' && st !== 'Approved' && st !== 'Documents_Approved') return false;
       if (!checkOnly && activeTab === 'Issued' && st !== 'Issued' && st !== 'Policy_Issued') return false;
@@ -619,7 +623,7 @@ export default function PolicyApprovalsScreen() {
                         <Text style={{ fontSize: 11, color: '#64748B' }}>No Company PDF: none of the company documents are uploaded.</Text>
                       ))}
                     </View>
-                  ) : docs.length > 0 ? (
+                  ) : checkOnly && !canReview(item) ? null : docs.length > 0 ? (
                     <Pressable
                       style={styles.compileBtn}
                       onPress={() => handleCompileOnDemand(item)}
@@ -730,9 +734,9 @@ export default function PolicyApprovalsScreen() {
                 )}
 
                 {/* 8. Manager Action Toolbar */}
-                {canReview(item) && (
+                {(canReview(item) || (checkOnly && canCheck(item))) && (
                   <View style={styles.actionToolbar}>
-                    {st === 'Pending_Review' && (
+                    {st === 'Pending_Review' && canReview(item) && (
                       <>
                         <Pressable
                           style={[styles.toolBtn, styles.approveToolBtn]}
