@@ -13,6 +13,7 @@ interface CheckData {
   form: CheckForm
   last: { form: CheckForm; result: 'CHECKED' | 'PROBLEM' } | null
   pdfChanged: boolean
+  noPolicyPdf?: boolean
   papers: { label: string; url: string }[]
   history: { result: 'CHECKED' | 'PROBLEM'; problems: number; by: string; at: string }[]
 }
@@ -115,7 +116,8 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
           {!form && !error && <div className="flex justify-center py-10"><RefreshCw className="animate-spin text-slate-400" /></div>}
           {form && data && (
             <>
-              {data.pdfChanged && <p className="text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">The policy PDF was changed after the last check. Please check it again.</p>}
+              {data.noPolicyPdf && <p className="text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">The policy PDF is not uploaded yet. After it is uploaded, this form must be checked again.</p>}
+              {data.pdfChanged && <p className="text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">A new policy PDF was uploaded after the last check. Please check it again.</p>}
 
               <div>
                 <span className={small}>Open the papers</span>

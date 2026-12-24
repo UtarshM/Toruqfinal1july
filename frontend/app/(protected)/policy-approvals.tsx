@@ -98,7 +98,7 @@ export default function PolicyApprovalsScreen() {
   const canReview = (item: any) => isManagerOrAdmin || (isApprover && item.assignee?.id !== user?.id);
 
   const [activeTab, setActiveTab] = useState<TabKey>('Pending_Review');
-  // Same screen opened from the menu tab "Policy Check": only issued policies to check, pending first
+  // Same screen opened from the menu tab "Policy Check": every submitted form of all staff, still-to-check first
   const [checkOnly] = useState(usePathname().endsWith('/policy-check'));
 
   const copyToClipboard = (val: string, label: string) => {
@@ -172,7 +172,7 @@ export default function PolicyApprovalsScreen() {
       const sub = item.submission || {};
       const st = sub.status || 'Draft';
       if (checkOnly) {
-        if (st !== 'Policy_Issued' || !sub.issuedPolicyPdfUrl || !canReview(item)) return false;
+        if (!['Pending_Review', 'Documents_Approved', 'Approved', 'Policy_Issued'].includes(st) || !canReview(item)) return false;
       } else if (activeTab === 'Pending_Review' && st !== 'Pending_Review') return false;
       if (!checkOnly && activeTab === 'Approved' && st !== 'Approved' && st !== 'Documents_Approved') return false;
       if (!checkOnly && activeTab === 'Issued' && st !== 'Issued' && st !== 'Policy_Issued') return false;
@@ -182,8 +182,12 @@ export default function PolicyApprovalsScreen() {
         .some((v) => String(v || '').toLowerCase().includes(q));
     });
     if (!checkOnly) return list;
-    const order: Record<string, number> = { PENDING: 0, PROBLEM: 1, CHECKED: 2 };
-    const rank = (i: any) => order[i.policyCheck?.result || 'PENDING'];
+    // Still to check first (those with a policy PDF on top), then problems, then checked
+    const order: Record<string, number> = { PENDING: 0, PROBLEM: 2, CHECKED: 3 };
+    const rank = (i: any) => {
+      const r = i.policyCheck?.result || 'PENDING';
+      return r === 'PENDING' && !i.submission?.issuedPolicyPdfUrl ? 1 : order[r];
+    };
     return list.sort((a: any, b: any) => rank(a) - rank(b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, activeTab, search, checkOnly, isManagerOrAdmin, isApprover, user?.id]);
@@ -428,7 +432,7 @@ export default function PolicyApprovalsScreen() {
         </Pressable>
         <View style={{ flex: 1, paddingHorizontal: 4 }}>
           <Text style={styles.headerTitle}>{checkOnly ? 'Policy Check' : 'Policies To Be Done'}</Text>
-          <Text style={styles.headerSubtitle}>{checkOnly ? 'Check every issued policy PDF' : 'Manager Verification & Issuance'}</Text>
+          <Text style={styles.headerSubtitle}>{checkOnly ? 'Submitted forms of all staff' : 'Manager Verification & Issuance'}</Text>
         </View>
         <Pressable onPress={onRefresh} style={styles.iconBtn}>
           <Ionicons name="refresh" size={20} color={Colors.primary} />
@@ -491,7 +495,7 @@ export default function PolicyApprovalsScreen() {
               </View>
               <Text style={styles.emptyTitle}>{loadError ? 'Could not load the forms' : 'No Submissions Found'}</Text>
               <Text style={styles.emptySubtitle}>
-                {loadError ? `${loadError} Tap refresh to try again.` : search ? 'No results matched your search query.' : checkOnly ? 'No issued policies to check.' : 'No submissions found in this tab.'}
+                {loadError ? `${loadError} Tap refresh to try again.` : search ? 'No results matched your search query.' : checkOnly ? 'No submitted policy forms.' : 'No submissions found in this tab.'}
               </Text>
             </View>
           }
@@ -528,10 +532,11 @@ export default function PolicyApprovalsScreen() {
                   </View>
                 </View>
 
-                {item.policyCheck && (
+                {item.policyCheck && (checkOnly || hasIssuedPdf) && (
                   <Text style={[styles.checkLabel, item.policyCheck.result === 'CHECKED' ? { color: '#047857' } : item.policyCheck.result === 'PROBLEM' ? { color: '#E11D48' } : { color: '#B45309' }]}>
                     {item.policyCheck.result === 'CHECKED' ? 'Policy check: Checked'
                       : item.policyCheck.result === 'PROBLEM' ? `Policy check: Problem found (${item.policyCheck.problems})` : 'Policy check: Check pending'}
+                    {checkOnly && !hasIssuedPdf ? ' · Policy PDF not uploaded' : ''}
                   </Text>
                 )}
 
@@ -767,7 +772,7 @@ export default function PolicyApprovalsScreen() {
                       </Pressable>
                     )}
 
-                    {st === 'Policy_Issued' && hasIssuedPdf && (
+                    {(checkOnly || (st === 'Policy_Issued' && hasIssuedPdf)) && (
                       <Pressable style={[styles.toolBtn, styles.issueToolBtn]} onPress={() => setCheckLeadId(item.leadId)}>
                         <Ionicons name="checkbox-outline" size={15} color="#FFFFFF" />
                         <Text style={styles.issueToolBtnText}>Policy Check</Text>

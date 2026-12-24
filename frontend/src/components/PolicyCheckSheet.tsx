@@ -16,7 +16,7 @@ interface Form {
 type Result = 'CHECKED' | 'PROBLEM';
 interface Data {
   clientName: string; categories: string[]; questions: Question[]; premiumLimit: number; signBox: { width: number; height: number };
-  form: Form; last: { form: Form; result: Result } | null; pdfChanged: boolean; papers: { label: string; url: string }[];
+  form: Form; last: { form: Form; result: Result } | null; pdfChanged: boolean; noPolicyPdf?: boolean; papers: { label: string; url: string }[];
   history: { result: Result; problems: number; by: string; at: string }[];
 }
 
@@ -163,7 +163,8 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
           {!form && !error ? <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} /> : null}
           {form && data ? (
             <>
-              {data.pdfChanged ? <Text style={s.warn}>The policy PDF was changed after the last check. Please check it again.</Text> : null}
+              {data.noPolicyPdf ? <Text style={s.warn}>The policy PDF is not uploaded yet. After it is uploaded, this form must be checked again.</Text> : null}
+              {data.pdfChanged ? <Text style={s.warn}>A new policy PDF was uploaded after the last check. Please check it again.</Text> : null}
 
               <View>
                 <Text style={s.label}>OPEN THE PAPERS</Text>

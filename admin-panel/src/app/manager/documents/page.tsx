@@ -15,6 +15,7 @@ import { reviewRateLabel } from '@/lib/policy-form-options'
 import { formatToDateMonthYear, isCreditPaymentMode, paymentModeLabel, showsReceivedBaki } from '@/components/leads/LeadPolicySubmissionModal'
 import { normalizeNcbStatus, showsNcbAndInspection, NCB_WITHOUT, computeBaki } from '@/lib/policy-form-options'
 import { formatDateDMY, formatDateTimeDMY } from '@/lib/date-format'
+import { CHECK_STATUSES } from '@/lib/policy-check'
 import PolicyCheckModal from '@/components/policies/PolicyCheckModal'
 
 /** Credit-type payment details + manager approval badge (staff salary shows the upaad line). */
@@ -136,14 +137,14 @@ export default function ManagerDocumentsPage() {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialSearch = searchParams?.get('search') || ''
 
-  // Same screen opened from the menu tab "Policy Check": only issued policies to check, pending first
+  // Same screen opened from the menu tab "Policy Check": every submitted form of all staff, still-to-check first
   const checkOnly = usePathname() === '/manager/policy-check'
 
   const [loaded, setSubmissions] = useState<PolicySubmissionItem[]>([])
   const [stats, setStats] = useState({ total: 0, pending: 0, docsApproved: 0, policyIssued: 0, reverted: 0 })
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<'all' | 'Pending_Review' | 'Documents_Approved' | 'Policy_Issued' | 'Reverted'>(
-    checkOnly ? 'Policy_Issued' : initialSearch ? 'all' : 'Pending_Review'
+    checkOnly ? 'all' : initialSearch ? 'all' : 'Pending_Review'
   )
   const [search, setSearch] = useState(initialSearch)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -180,10 +181,15 @@ export default function ManagerDocumentsPage() {
 
   const submissions = useMemo(() => {
     if (!checkOnly) return loaded
-    const order = { PENDING: 0, PROBLEM: 1, CHECKED: 2 }
+    // Still to check first (those with a policy PDF on top), then problems, then checked
+    const order = { PENDING: 0, PROBLEM: 2, CHECKED: 3 }
+    const rank = (i: PolicySubmissionItem) => {
+      const r = i.policyCheck?.result || 'PENDING'
+      return r === 'PENDING' && !i.submission.issuedPolicyPdfUrl ? 1 : order[r]
+    }
     return loaded
-      .filter(i => i.submission.issuedPolicyPdfUrl && canReview(i))
-      .sort((a, b) => order[a.policyCheck?.result || 'PENDING'] - order[b.policyCheck?.result || 'PENDING'])
+      .filter(i => CHECK_STATUSES.includes(i.submission.status) && canReview(i))
+      .sort((a, b) => rank(a) - rank(b))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, checkOnly, isManagerOrAdmin, isApprover, user?.id])
 
@@ -506,7 +512,7 @@ export default function ManagerDocumentsPage() {
               {checkOnly ? 'Policy Check' : 'Policies To Be Done (Approvals & Issuance)'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
-              {checkOnly ? 'Check every issued policy PDF. Policies still to check are on top.' : 'Review verified 7-doc bundles, approve documents for company issuance, and upload final policy PDFs to trigger finance & renewal archives.'}
+              {checkOnly ? 'Every policy form submitted by all staff. Forms still to check are on top.' : 'Review verified 7-doc bundles, approve documents for company issuance, and upload final policy PDFs to trigger finance & renewal archives.'}
             </p>
           </div>
 
@@ -645,7 +651,7 @@ export default function ManagerDocumentsPage() {
             </div>
           ) : submissions.length === 0 ? (
             <div className="bg-white p-12 rounded-3xl border border-slate-100 text-center text-slate-400 italic shadow-sm">
-              {checkOnly ? 'No issued policies to check.' : 'No submissions found for the selected filter.'}
+              {checkOnly ? 'No submitted policy forms.' : 'No submissions found for the selected filter.'}
             </div>
           ) : (
             submissions.map(item => {
@@ -692,7 +698,11 @@ export default function ManagerDocumentsPage() {
                             : 'Reverted'}
                         </span>
 
-                        {item.policyCheck && (
+                        {checkOnly && !sub.issuedPolicyPdfUrl && (
+                          <span className="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border bg-slate-100 text-slate-600 border-slate-200">Policy PDF not uploaded</span>
+                        )}
+
+                        {item.policyCheck && (checkOnly || sub.issuedPolicyPdfUrl) && (
                           <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${
                             item.policyCheck.result === 'CHECKED' ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                               : item.policyCheck.result === 'PROBLEM' ? 'bg-rose-100 text-rose-800 border-rose-200'
@@ -806,7 +816,7 @@ export default function ManagerDocumentsPage() {
                       )}
 
                       {/* Step 3 Action: check the issued policy */}
-                      {isPolicyIssued && sub.issuedPolicyPdfUrl && canReview(item) && (
+                      {(checkOnly || (isPolicyIssued && sub.issuedPolicyPdfUrl)) && canReview(item) && (
                         <button
                           onClick={() => setCheckLeadId(item.leadId)}
                           className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"

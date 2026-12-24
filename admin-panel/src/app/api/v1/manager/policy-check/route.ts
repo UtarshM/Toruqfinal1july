@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
 import { canApprovePolicies, isPolicyReviewer } from '@/lib/policy-reviewers'
-import { CHECK_CATEGORIES, CHECK_QUESTIONS, PREMIUM_LIMIT, SIGN_H, SIGN_W, askedQuestions, blankCheckForm, isProblem, readCheckForm } from '@/lib/policy-check'
+import { CHECK_CATEGORIES, CHECK_QUESTIONS, CHECK_STATUSES, PREMIUM_LIMIT, SIGN_H, SIGN_W, askedQuestions, blankCheckForm, isProblem, readCheckForm } from '@/lib/policy-check'
 import { checksOf, saveCheck } from '@/lib/policy-check-store'
 
 const refuse = (error: string, status: number) => NextResponse.json({ error }, { status })
 
-/** The issued policy this person may check: Admin, Manager, and staff with the approval right (never their own form). */
+/** The submitted policy form this person may check: Admin, Manager, and staff with the approval right (never their own form). */
 async function open(req: NextRequest, leadIdFrom: () => Promise<unknown>) {
   const { context, error } = await validateAuth(req)
   if (error || !context) return { refused: error || refuse('Unauthorized', 401) }
@@ -23,10 +23,11 @@ async function open(req: NextRequest, leadIdFrom: () => Promise<unknown>) {
   if (!isPolicyReviewer(context.role) && lead.assignedTo === context.userId) {
     return { refused: refuse('This is your own form. Someone else must check it.', 403) }
   }
-  if (sub.status !== 'Policy_Issued' || !sub.issuedPolicyPdfUrl) {
-    return { refused: refuse('Upload the issued policy PDF first. Then it can be checked.', 409) }
+  if (!CHECK_STATUSES.includes(sub.status)) {
+    return { refused: refuse('This form is not submitted. It can be checked after staff submit it.', 409) }
   }
-  return { context, lead, sub }
+  // Empty until the policy PDF is uploaded; the upload makes the form "check pending" again
+  return { context, lead, sub, pdfUrl: String(sub.issuedPolicyPdfUrl || '') }
 }
 
 const failed = (e: unknown) => {
@@ -39,11 +40,11 @@ export async function GET(req: NextRequest) {
   try {
     const o = await open(req, async () => new URL(req.url).searchParams.get('leadId'))
     if (o.refused) return o.refused
-    const { context, lead, sub } = o
+    const { context, lead, sub, pdfUrl } = o
     const checks = await checksOf(lead.id)
     const last = checks[0]
     const blank = blankCheckForm(sub.formData || {}, lead.vehicleNo || '', context.name || '')
-    const pdfChanged = !!last && last.policyPdfUrl !== sub.issuedPolicyPdfUrl
+    const pdfChanged = !!last && last.policyPdfUrl !== pdfUrl
     return NextResponse.json({
       clientName: lead.clientName,
       categories: CHECK_CATEGORIES,
@@ -54,8 +55,9 @@ export async function GET(req: NextRequest) {
       form: last ? { ...last.form, checkerName: blank.checkerName, checkDate: blank.checkDate, signature: [] } : blank,
       last: last ? { form: last.form, result: last.result } : null,
       pdfChanged,
+      noPolicyPdf: !pdfUrl,
       papers: [
-        { label: 'Policy PDF', url: sub.issuedPolicyPdfUrl },
+        ...(pdfUrl ? [{ label: 'Policy PDF', url: pdfUrl }] : []),
         ...(Array.isArray(sub.documents) ? sub.documents : []).filter((d: any) => d?.filePath)
           .map((d: any) => ({ label: d.categoryLabel || d.category || 'Document', url: d.filePath })),
       ],
@@ -72,13 +74,13 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}))
     const o = await open(req, async () => body?.leadId)
     if (o.refused) return o.refused
-    const { context, lead, sub } = o
+    const { context, lead, pdfUrl } = o
     const { form, error } = readCheckForm(body?.form)
     if (error) return refuse(error, 400)
     const problems = askedQuestions(form).filter((q) => isProblem(q, form)).length
     const result = problems ? 'PROBLEM' : 'CHECKED'
     await saveCheck({
-      leadId: lead.id, policyPdfUrl: sub.issuedPolicyPdfUrl, result, problems, form,
+      leadId: lead.id, policyPdfUrl: pdfUrl, result, problems, form,
       userId: context.userId, userName: context.name || '',
     })
     return NextResponse.json({ success: true, result, problems })
