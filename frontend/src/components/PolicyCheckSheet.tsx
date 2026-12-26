@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal, View, Text, TextInput, Pressable, ScrollView, ActivityIndicator, StyleSheet, PanResponder, KeyboardAvoidingView, Platform,
+  Modal, View, Text, TextInput, Pressable, ScrollView, ActivityIndicator, StyleSheet, PanResponder, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -168,6 +168,18 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
     }
   };
 
+  /** Asks first when something was filled and not saved. */
+  const close = () => {
+    const changed = uploading || (!!data && ((pdf?.ref || '') !== (data.pdfRef || '') || JSON.stringify(form) !== JSON.stringify(data.form)));
+    if (!changed) return onClose(false);
+    const [title, text] = ['Close without saving?', 'What you filled in this form will be lost.'];
+    if (Platform.OS === 'web') { if (window.confirm(`${title}\n${text}`)) onClose(false); return; }
+    Alert.alert(title, text, [
+      { text: 'Keep filling', style: 'cancel' },
+      { text: 'Close', style: 'destructive', onPress: () => onClose(false) },
+    ]);
+  };
+
   // Same rules as the server's policy-check.ts, which checks everything again on save
   const asked = data && form?.category
     ? data.questions.filter((q) => !q.skip.includes(form.category) && (!q.onlyIfYes || form.answers[q.onlyIfYes] === 'YES')) : [];
@@ -201,14 +213,14 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
   ) : null;
 
   return (
-    <Modal visible={!!leadId} animationType="slide" onRequestClose={() => (signing ? setSigning(null) : onClose(false))}>
+    <Modal visible={!!leadId} animationType="slide" onRequestClose={() => (signing ? setSigning(null) : close())}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[s.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={s.header}>
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Policy Check Form</Text>
             {data ? <Text style={s.sub}>{outside ? 'Policy not filled in the app' : data.clientName}</Text> : null}
           </View>
-          <Pressable onPress={() => onClose(false)} hitSlop={10} accessibilityLabel="Close"><Ionicons name="close" size={24} color={Colors.textMuted} /></Pressable>
+          <Pressable onPress={() => close()} hitSlop={10} accessibilityLabel="Close"><Ionicons name="close" size={24} color={Colors.textMuted} /></Pressable>
         </View>
 
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.md }} keyboardShouldPersistTaps="handled">
@@ -358,7 +370,7 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
         <View style={s.footer}>
           {error ? <Text style={s.error}>{error}</Text> : null}
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pressable style={[s.btn, { backgroundColor: Colors.surfaceMuted }]} onPress={() => onClose(false)}><Text style={[s.btnText, { color: Colors.textMuted }]}>Cancel</Text></Pressable>
+            <Pressable style={[s.btn, { backgroundColor: Colors.surfaceMuted }]} onPress={() => close()}><Text style={[s.btnText, { color: Colors.textMuted }]}>Cancel</Text></Pressable>
             <Pressable style={[s.btn, { backgroundColor: problems ? Colors.error : '#047857' }, cannotSave && { opacity: 0.5 }]} disabled={cannotSave} onPress={save}>
               {saving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnText}>{problems ? `Save: ${problems} problem${problems > 1 ? 's' : ''} found` : 'Save as Checked'}</Text>}
             </Pressable>
