@@ -122,6 +122,12 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
     }
   }
 
+  /** Asks first when something was filled and not saved. */
+  const close = () => {
+    const changed = uploading || (!!data && ((pdf?.ref || '') !== (data.pdfRef || '') || JSON.stringify(form) !== JSON.stringify(data.form)))
+    if (!changed || window.confirm('Close without saving?\nWhat you filled in this form will be lost.')) onClose(false)
+  }
+
   const [mm, yyyy] = (form?.month || '/').split('/')
   const thisYear = new Date().getFullYear()
   const years = [...new Set([yyyy, ...[1, 0, -1, -2, -3].map((n) => String(thisYear + n))])].filter(Boolean).sort()
@@ -146,7 +152,7 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
             <h3 className="font-black text-slate-900">Policy Check Form</h3>
             {data && <p className="text-xs font-semibold text-slate-600">{outside ? 'Policy not filled in the app' : data.clientName}</p>}
           </div>
-          <button type="button" aria-label="Close" onClick={() => onClose(false)} className="p-2 text-slate-500 hover:bg-slate-100 rounded-xl cursor-pointer"><X size={18} /></button>
+          <button type="button" aria-label="Close" onClick={close} className="p-2 text-slate-500 hover:bg-slate-100 rounded-xl cursor-pointer"><X size={18} /></button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
@@ -283,7 +289,7 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
         <div className="px-5 py-4 border-t border-slate-200 space-y-2">
           {error && <p role="alert" className="text-sm font-bold text-rose-700">{error}</p>}
           <div className="flex gap-3">
-            <button type="button" onClick={() => onClose(false)} className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold cursor-pointer">Cancel</button>
+            <button type="button" onClick={close} className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold cursor-pointer">Cancel</button>
             <button type="button" disabled={!form || saving || uploading || (outside && !form.category)} onClick={save} className={`flex-1 py-2.5 text-white rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50 ${problems ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-700 hover:bg-emerald-800'}`}>
               {saving ? 'Saving…' : problems ? `Save: ${problems} problem${problems > 1 ? 's' : ''} found` : 'Save as Checked'}
             </button>
