@@ -1,13 +1,17 @@
 "use client"
 
 import React, { useEffect, useRef, useState } from 'react'
-import { ExternalLink, RefreshCw, X } from 'lucide-react'
+import { ExternalLink, RefreshCw, Upload, X } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
 import HisabDateInput, { dmyToIso, isoToDmy } from '@/components/hisab/HisabDateInput'
 import { formatDateDMY } from '@/lib/date-format'
 import { NA, PREMIUM_LIMIT, SIGN_H, SIGN_W, askedQuestions, isProblem, premiumDifference, type CheckForm } from '@/lib/policy-check'
 
 interface CheckData {
+  leadId: string
+  /** A policy that was never filled in the app: its PDF is added here. */
+  outside: boolean
+  pdfRef: string
   clientName: string
   categories: string[]
   form: CheckForm
@@ -57,12 +61,15 @@ function Signature({ strokes, onChange }: { strokes: number[][]; onChange?: (s: 
 }
 
 /** Policy Check Form: the issued policy is checked against the RC book, quotation and old policy, then signed. */
+/** leadId "new" checks a policy that has no form in the app. */
 export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; onClose: (saved: boolean) => void }) {
   const apiFetch = useApi()
   const [data, setData] = useState<CheckData | null>(null)
   const [form, setForm] = useState<CheckForm | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [pdf, setPdf] = useState<{ ref: string; name: string; url: string } | null>(null)
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -73,6 +80,7 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
         if (!r.ok) return setError(j?.error || 'Could not open the check form.')
         setData(j)
         setForm(j.form)
+        if (j.pdfRef) setPdf({ ref: j.pdfRef, name: 'Policy PDF', url: j.papers[0]?.url || '' })
       })
       .catch(() => alive && setError('Could not open the check form. Please check your internet.'))
     return () => { alive = false }
@@ -81,11 +89,29 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
   const set = (change: Partial<CheckForm>) => setForm((f) => f && { ...f, ...change })
   const answer = (key: string, v: string) => setForm((f) => f && { ...f, answers: { ...f.answers, [key]: v } })
 
+  const addPdf = async (file: File) => {
+    setError('')
+    if (!/\.pdf$/i.test(file.name)) return setError('Please choose a PDF file.')
+    setUploading(true)
+    try {
+      const r = await apiFetch('/api/v1/manager/policy-check/pdf', { method: 'POST', body: JSON.stringify({ fileName: file.name, size: file.size }) })
+      const j = await r.json()
+      if (!r.ok) return setError(j?.error || 'Could not add the PDF. Please try again.')
+      const put = await fetch(j.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file })
+      if (!put.ok) throw new Error()
+      setPdf({ ref: j.ref, name: file.name, url: URL.createObjectURL(file) })
+    } catch {
+      setError('Could not add the PDF. Please check your internet and try again.')
+    } finally {
+      setUploading(false)
+    }
+  }
+
   const save = async () => {
     setSaving(true)
     setError('')
     try {
-      const r = await apiFetch('/api/v1/manager/policy-check', { method: 'POST', body: JSON.stringify({ leadId, form }) })
+      const r = await apiFetch('/api/v1/manager/policy-check', { method: 'POST', body: JSON.stringify({ leadId: data?.leadId || leadId, form, pdfRef: pdf?.ref }) })
       const j = await r.json()
       if (!r.ok) setError(j?.error || 'Could not save. Please try again.')
       else onClose(true)
@@ -99,7 +125,18 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
   const [mm, yyyy] = (form?.month || '/').split('/')
   const thisYear = new Date().getFullYear()
   const years = [...new Set([yyyy, ...[1, 0, -1, -2, -3].map((n) => String(thisYear + n))])].filter(Boolean).sort()
+  const outside = !!data?.outside
   const problems = form ? askedQuestions(form).filter((q) => isProblem(q, form)).length : 0
+
+  const category = form && data && (
+    <label>
+      <span className={small}>Category</span>
+      <select value={form.category} onChange={(e) => set({ category: e.target.value })} className={box}>
+        <option value="">Choose…</option>
+        {data.categories.map((c) => <option key={c}>{c}</option>)}
+      </select>
+    </label>
+  )
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/50">
@@ -107,7 +144,7 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <div>
             <h3 className="font-black text-slate-900">Policy Check Form</h3>
-            {data && <p className="text-xs font-semibold text-slate-600">{data.clientName}</p>}
+            {data && <p className="text-xs font-semibold text-slate-600">{outside ? 'Policy not filled in the app' : data.clientName}</p>}
           </div>
           <button type="button" aria-label="Close" onClick={() => onClose(false)} className="p-2 text-slate-500 hover:bg-slate-100 rounded-xl cursor-pointer"><X size={18} /></button>
         </div>
@@ -119,7 +156,35 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
               {data.noPolicyPdf && <p className="text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">The policy PDF is not uploaded yet. After it is uploaded, this form must be checked again.</p>}
               {data.pdfChanged && <p className="text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">A new policy PDF was uploaded after the last check. Please check it again.</p>}
 
-              <div>
+              {outside && (
+                <>
+                  <div className="max-w-xs">{category}</div>
+                  {!form.category && <p className="text-sm font-semibold text-slate-600">Choose the vehicle category first. Then add the policy PDF and fill the checklist.</p>}
+                </>
+              )}
+
+              {outside && form.category && (
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <span className={small}>Policy PDF</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pdf && (
+                        <a href={pdf.url} target="_blank" rel="noopener noreferrer" className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border bg-emerald-50 text-emerald-800 border-emerald-200 max-w-full">
+                          <ExternalLink size={12} className="shrink-0" /> <span className="truncate">{pdf.name}</span>
+                        </a>
+                      )}
+                      <label className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-dashed border-slate-400 text-slate-700 focus-within:ring-2 focus-within:ring-[#002FA7] ${uploading ? 'opacity-60' : 'cursor-pointer hover:bg-slate-50'}`}>
+                        {uploading ? <RefreshCw size={12} className="animate-spin" /> : <Upload size={12} />} {uploading ? 'Adding…' : pdf ? 'Change PDF' : 'Add policy PDF'}
+                        <input type="file" accept=".pdf,application/pdf" disabled={uploading} className="sr-only" aria-label="Add policy PDF"
+                          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) addPdf(f) }} />
+                      </label>
+                    </div>
+                  </div>
+                  <label><span className={small}>Customer name (optional)</span><input value={form.clientName || ''} maxLength={120} onChange={(e) => set({ clientName: e.target.value })} className={box} /></label>
+                </div>
+              )}
+
+              {!outside && <div>
                 <span className={small}>Open the papers</span>
                 <div className="flex flex-wrap gap-2">
                   {data.papers.map((p, i) => (
@@ -128,16 +193,11 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
                     </a>
                   ))}
                 </div>
-              </div>
+              </div>}
 
+              {(!outside || form.category) && <>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <label>
-                  <span className={small}>Category</span>
-                  <select value={form.category} onChange={(e) => set({ category: e.target.value })} className={box}>
-                    <option value="">Choose…</option>
-                    {data.categories.map((c) => <option key={c}>{c}</option>)}
-                  </select>
-                </label>
+                {!data.outside && category}
                 <div>
                   <span className={small}>Month &amp; Year</span>
                   <div className="flex gap-1">
@@ -204,6 +264,8 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
                 <Signature strokes={form.signature} onChange={(signature) => set({ signature })} />
               </div>
 
+              </>}
+
               {data.last && (
                 <div className="border-t border-slate-200 pt-4">
                   <span className={small}>Earlier checks</span>
@@ -222,7 +284,7 @@ export default function PolicyCheckModal({ leadId, onClose }: { leadId: string; 
           {error && <p role="alert" className="text-sm font-bold text-rose-700">{error}</p>}
           <div className="flex gap-3">
             <button type="button" onClick={() => onClose(false)} className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold cursor-pointer">Cancel</button>
-            <button type="button" disabled={!form || saving} onClick={save} className={`flex-1 py-2.5 text-white rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50 ${problems ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-700 hover:bg-emerald-800'}`}>
+            <button type="button" disabled={!form || saving || uploading || (outside && !form.category)} onClick={save} className={`flex-1 py-2.5 text-white rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50 ${problems ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-700 hover:bg-emerald-800'}`}>
               {saving ? 'Saving…' : problems ? `Save: ${problems} problem${problems > 1 ? 's' : ''} found` : 'Save as Checked'}
             </button>
           </div>

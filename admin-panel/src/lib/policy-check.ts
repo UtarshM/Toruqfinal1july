@@ -52,6 +52,8 @@ export const CHECK_QUESTIONS: CheckQuestion[] = [
 ]
 
 export interface CheckForm {
+  /** Only for a policy that has no form in the app. */
+  clientName?: string
   /** MM/YYYY */
   month: string
   regNo: string
@@ -107,6 +109,8 @@ export function readCheckForm(raw: any): { form: CheckForm; error: string | null
     answers: {}, notes: {}, quotationPremium: str(raw?.quotationPremium, 20), specialNote: str(raw?.specialNote, 1000),
     checkerName: str(raw?.checkerName, 80), checkDate: str(raw?.checkDate, 10), signature: [],
   }
+  const clientName = str(raw?.clientName, 120)
+  if (clientName) form.clientName = clientName
   const no = (error: string) => ({ form, error })
   if (!(CHECK_CATEGORIES as readonly string[]).includes(form.category)) return no('Please choose the category.')
   if (!/^(0[1-9]|1[0-2])\/20\d{2}$/.test(form.month)) return no('Please choose the month and year.')

@@ -47,6 +47,8 @@ const resolveMediaUrl = (url: string) => {
   return `${LIVE_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 
+const OUTSIDE_KEY = '/manager/policy-check?outside=1';
+
 type TabKey = 'Pending_Review' | 'Approved' | 'Issued' | 'Reverted' | 'all';
 
 interface TabItem {
@@ -132,6 +134,10 @@ export default function PolicyApprovalsScreen() {
   const [reverting, setReverting] = useState(false);
 
   const [checkLeadId, setCheckLeadId] = useState<string | null>(null);
+  // Policy Check tab: policies that were never filled in the app, checked with the + button
+  const [showOutside, setShowOutside] = useState(false);
+  const outside: any[] | undefined = useCacheStore((s) => s.cache[OUTSIDE_KEY]);
+  const outsideList = (outside || []).filter((c) => `${c.clientName} ${c.regNo} ${c.category} ${c.by}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   // Issue Policy Modal State
   const [issueItem, setIssueItem] = useState<any>(null);
@@ -154,6 +160,7 @@ export default function PolicyApprovalsScreen() {
       // The server decides whose forms this person may see (Manager and Admin: all staff)
       const res = await api.get<any>(LIST_CACHE_KEY);
       useCacheStore.getState().setCache(LIST_CACHE_KEY, res?.submissions || []);
+      if (checkOnly) useCacheStore.getState().setCache(OUTSIDE_KEY, (await api.get<any>(OUTSIDE_KEY))?.checks || []);
       setLoadError('');
     } catch (e: any) {
       setLoadError(e?.message || 'Please check your internet and try again.');
@@ -480,8 +487,50 @@ export default function PolicyApprovalsScreen() {
         </ScrollView>
       </View>}
 
+      {checkOnly && (
+        <View style={styles.outsideTabs}>
+          {([[false, 'App forms', submissions.length], [true, 'Not in app', outsideList.length]] as const).map(([key, label, count]) => (
+            <Pressable key={label} style={[styles.filterChip, showOutside === key && styles.filterChipActive]} onPress={() => setShowOutside(key)}
+              accessibilityRole="button" accessibilityState={{ selected: showOutside === key }}>
+              <Text style={[styles.filterChipText, showOutside === key && styles.filterChipTextActive]}>{label} ({count})</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
       {/* Main Submissions List */}
-      {loading && !items ? (
+      {showOutside ? (
+        <FlatList
+          data={outsideList}
+          keyExtractor={(c) => c.leadId}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <View style={styles.emptyView}>
+              <Text style={styles.emptyTitle}>{loadError ? 'Could not load the list' : outside ? 'No policies here' : 'Loading…'}</Text>
+              <Text style={styles.emptySubtitle}>
+                {loadError ? `${loadError} Tap refresh to try again.` : search ? 'No policy matched your search.' : 'Tap + Policy Check Form to check a policy that was not filled in the app.'}
+              </Text>
+            </View>
+          }
+          renderItem={({ item: c }) => (
+            <View style={styles.modernCard}>
+              <Text style={styles.cardClientName} numberOfLines={1}>{c.clientName || c.regNo}</Text>
+              <Text style={styles.outsideText}>{c.regNo} · {c.category}</Text>
+              <Text style={[styles.checkLabel, { color: c.result === 'CHECKED' ? '#047857' : '#E11D48' }]}>
+                {c.result === 'CHECKED' ? 'Policy check: Checked' : `Policy check: Problem found (${c.problems})`}
+              </Text>
+              <Text style={styles.outsideText}>By {c.by} on {formatToDateMonthYear(new Date(c.at))}</Text>
+              <View style={styles.actionToolbar}>
+                <Pressable style={[styles.toolBtn, styles.issueToolBtn]} onPress={() => setCheckLeadId(c.leadId)}>
+                  <Ionicons name="checkbox-outline" size={15} color="#FFFFFF" />
+                  <Text style={styles.issueToolBtnText}>Policy Check</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        />
+      ) : loading && !items ? (
         <View style={styles.centerView}>
           <ActivityIndicator size="large" color={Colors.primary} />
           <Text style={styles.loadingText}>Loading submissions...</Text>
@@ -810,7 +859,11 @@ export default function PolicyApprovalsScreen() {
       <PolicyCheckSheet
         leadId={checkLeadId}
         onOpenPaper={previewPdf}
-        onClose={(saved) => { setCheckLeadId(null); if (saved) loadSubmissions(); }}
+        onClose={(saved) => {
+          if (saved && (checkLeadId === 'new' || checkLeadId?.startsWith('outside:'))) setShowOutside(true);
+          setCheckLeadId(null);
+          if (saved) loadSubmissions();
+        }}
       />
 
       {/* APPROVE MODAL */}
@@ -1045,6 +1098,16 @@ export default function PolicyApprovalsScreen() {
         />
       )}
 
+      {/* Zero-height row above the footer, so the button floats over the list at any footer height */}
+      {checkOnly && (
+        <View>
+          <Pressable style={styles.checkFab} onPress={() => setCheckLeadId('new')} accessibilityRole="button" accessibilityLabel="Check a policy that was not filled in the app">
+            <Ionicons name="add" size={22} color="#FFFFFF" />
+            <Text style={styles.checkFabText}>Policy Check Form</Text>
+          </Pressable>
+        </View>
+      )}
+
       {/* Sticky Footer */}
       <AppFooter active={checkOnly ? 'policy-check' : 'policy-approvals'} />
     </SafeAreaView>
@@ -1083,6 +1146,13 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 13, color: '#0F172A' },
 
   filterContainer: { marginTop: 10, marginBottom: 4 },
+  outsideTabs: { flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 4, paddingHorizontal: Spacing.md },
+  outsideText: { fontSize: 12, fontWeight: '600', color: '#475569', marginTop: 4 },
+  checkFab: {
+    position: 'absolute', right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 52, paddingHorizontal: 18,
+    borderRadius: 26, backgroundColor: Colors.primary, elevation: 8, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 8,
+  },
+  checkFabText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   filterScroll: { paddingHorizontal: Spacing.md, gap: 8 },
   filterChip: {
     paddingHorizontal: 14,
