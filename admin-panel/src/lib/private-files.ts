@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 /**
- * Private uploads (claim files, form answers).
+ * Private uploads (claim files, form answers, policy check PDFs).
  *
  * The browser / phone uploads straight to a private Supabase bucket with a
  * one-time signed URL (Vercel only accepts ~4.5 MB per request). The database
@@ -21,13 +21,14 @@ const VIDEO = ['mp4', 'mov', 'm4v', '3gp', 'webm', 'mkv']
 const AUDIO = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'amr', '3gp', 'mp4', 'webm']
 const DOCUMENT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv']
 
-export type FileKind = 'any' | 'image' | 'video' | 'audio' | 'document' | 'media'
+export type FileKind = 'any' | 'image' | 'video' | 'audio' | 'document' | 'media' | 'pdf'
 const KINDS: Record<FileKind, string[]> = {
   any: [...new Set([...IMAGE, ...VIDEO, ...AUDIO, ...DOCUMENT])],
   image: IMAGE,
   video: VIDEO,
   audio: AUDIO,
   document: DOCUMENT,
+  pdf: ['pdf'],
   media: [...new Set([...IMAGE, ...VIDEO])],
 }
 

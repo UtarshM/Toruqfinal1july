@@ -4,17 +4,21 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { api } from '../utils/api';
 import { Colors, Spacing, FontSize, BorderRadius } from '../utils/theme';
 import DatePickerSelector from './DatePickerSelector';
 
 interface Question { key: string; text: string; type: 'yn' | 'yna' | 'date' | 'premium'; skip: string[]; noIsFine?: boolean; onlyIfYes?: string }
 interface Form {
+  clientName?: string;
   month: string; regNo: string; category: string; gvw: string; answers: Record<string, string>; notes: Record<string, string>;
   quotationPremium: string; specialNote: string; checkerName: string; checkDate: string; signature: number[][];
 }
 type Result = 'CHECKED' | 'PROBLEM';
 interface Data {
+  leadId: string; /** Never filled in the app: its PDF is added here. */ outside: boolean; pdfRef: string;
   clientName: string; categories: string[]; questions: Question[]; premiumLimit: number; signBox: { width: number; height: number };
   form: Form; last: { form: Form; result: Result } | null; pdfChanged: boolean; noPolicyPdf?: boolean; papers: { label: string; url: string }[];
   history: { result: Result; problems: number; by: string; at: string }[];
@@ -87,7 +91,21 @@ function SignBox({ strokes, box, onChange }: { strokes: number[][]; box: { width
   );
 }
 
-/** Policy Check Form: the issued policy is checked against the RC book, quotation and old policy, then signed. */
+/** Sends the PDF straight to private storage and returns the reference to save. */
+async function uploadPdf(file: DocumentPicker.DocumentPickerAsset): Promise<string> {
+  const web = Platform.OS === 'web' ? await (await fetch(file.uri)).blob() : null;
+  const info = web ? null : await FileSystem.getInfoAsync(file.uri);
+  const size = web ? web.size : file.size || (info?.exists ? info.size : 0);
+  const { ref, uploadUrl } = await api.post<{ ref: string; uploadUrl: string }>('/manager/policy-check/pdf', { fileName: file.name, size });
+  const headers = { 'Content-Type': 'application/pdf' };
+  const { status } = web
+    ? await fetch(uploadUrl, { method: 'PUT', headers, body: web })
+    : await FileSystem.uploadAsync(uploadUrl, file.uri, { httpMethod: 'PUT', uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT, headers });
+  if (status >= 300) throw new Error('Could not add the PDF. Please check your internet and try again.');
+  return ref;
+}
+
+/** leadId "new" checks a policy that has no form in the app. Policy Check Form: the issued policy is checked against the RC book, quotation and old policy, then signed. */
 export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
   leadId: string | null; onOpenPaper: (url: string) => void; onClose: (saved: boolean) => void;
 }) {
@@ -96,15 +114,17 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pdf, setPdf] = useState<{ ref: string; name: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
   /** The blank white page for signing; null while it is closed. */
   const [signing, setSigning] = useState<number[][] | null>(null);
 
   useEffect(() => {
     if (!leadId) return;
     let alive = true;
-    setData(null); setForm(null); setError(''); setSigning(null);
+    setData(null); setForm(null); setError(''); setSigning(null); setPdf(null); setUploading(false);
     api.get<Data>(`/manager/policy-check?leadId=${encodeURIComponent(leadId)}`)
-      .then((j) => { if (alive) { setData(j); setForm(j.form); } })
+      .then((j) => { if (alive) { setData(j); setForm(j.form); if (j.pdfRef) setPdf({ ref: j.pdfRef, name: 'Policy PDF' }); } })
       .catch((e: any) => alive && setError(e?.message || 'Could not open the check form.'));
     return () => { alive = false; };
   }, [leadId]);
@@ -112,11 +132,34 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
   const set = (change: Partial<Form>) => setForm((f) => f && { ...f, ...change });
   const answer = (key: string, v: string) => setForm((f) => f && { ...f, answers: { ...f.answers, [key]: v } });
 
+  const addPdf = async () => {
+    setError('');
+    try {
+      const res = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
+      const file = res.canceled ? null : res.assets[0];
+      if (!file) return;
+      setUploading(true);
+      setPdf({ ref: await uploadPdf(file), name: file.name });
+    } catch (e: any) {
+      setError(e?.message || 'Could not add the PDF. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const openPdf = async () => {
+    try {
+      onOpenPaper((await api.get<{ url: string }>(`/manager/policy-check/pdf?ref=${encodeURIComponent(pdf!.ref)}`)).url);
+    } catch (e: any) {
+      setError(e?.message || 'Could not open the PDF. Please try again.');
+    }
+  };
+
   const save = async () => {
     setSaving(true);
     setError('');
     try {
-      await api.post('/manager/policy-check', { leadId, form });
+      await api.post('/manager/policy-check', { leadId: data?.leadId || leadId, form, pdfRef: pdf?.ref });
       onClose(true);
     } catch (e: any) {
       setError(e?.message || 'Could not save. Please try again.');
@@ -148,13 +191,22 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
     </Pressable>
   );
 
+  const outside = !!data?.outside;
+  const cannotSave = !form || saving || uploading || (outside && !form.category);
+  const category = data && form ? (
+    <View>
+      <Text style={s.label}>{outside ? 'VEHICLE CATEGORY' : 'CATEGORY'}</Text>
+      <View style={s.wrap}>{data.categories.map((c) => choice(c, form.category === c, Colors.primary, () => set({ category: c })))}</View>
+    </View>
+  ) : null;
+
   return (
     <Modal visible={!!leadId} animationType="slide" onRequestClose={() => (signing ? setSigning(null) : onClose(false))}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[s.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={s.header}>
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Policy Check Form</Text>
-            {data ? <Text style={s.sub}>{data.clientName}</Text> : null}
+            {data ? <Text style={s.sub}>{outside ? 'Policy not filled in the app' : data.clientName}</Text> : null}
           </View>
           <Pressable onPress={() => onClose(false)} hitSlop={10} accessibilityLabel="Close"><Ionicons name="close" size={24} color={Colors.textMuted} /></Pressable>
         </View>
@@ -166,7 +218,10 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
               {data.noPolicyPdf ? <Text style={s.warn}>The policy PDF is not uploaded yet. After it is uploaded, this form must be checked again.</Text> : null}
               {data.pdfChanged ? <Text style={s.warn}>A new policy PDF was uploaded after the last check. Please check it again.</Text> : null}
 
-              <View>
+              {outside ? category : null}
+              {outside && !form.category ? <Text style={s.sub}>Choose the vehicle category first. Then add the policy PDF and fill the checklist.</Text> : null}
+
+              {!outside ? <View>
                 <Text style={s.label}>OPEN THE PAPERS</Text>
                 <View style={s.wrap}>
                   {data.papers.map((p, i) => (
@@ -176,12 +231,32 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
                     </Pressable>
                   ))}
                 </View>
-              </View>
+              </View> : null}
 
-              <View>
-                <Text style={s.label}>CATEGORY</Text>
-                <View style={s.wrap}>{data.categories.map((c) => choice(c, form.category === c, Colors.primary, () => set({ category: c })))}</View>
-              </View>
+              {!outside || form.category ? <>
+              {outside ? (
+                <>
+                  <View>
+                    <Text style={s.label}>POLICY PDF</Text>
+                    <View style={s.wrap}>
+                      {pdf ? (
+                        <Pressable style={[s.paper, { backgroundColor: Colors.successBg, borderColor: '#A7F3D0' }]} onPress={openPdf} accessibilityRole="button">
+                          <Ionicons name="document-text-outline" size={14} color={Colors.text} />
+                          <Text style={s.paperText} numberOfLines={1}>{pdf.name}</Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable style={[s.paper, { borderStyle: 'dashed', borderColor: Colors.primary }, uploading && { opacity: 0.6 }]} onPress={addPdf} disabled={uploading} accessibilityRole="button">
+                        {uploading ? <ActivityIndicator size="small" color={Colors.primary} /> : <Ionicons name="cloud-upload-outline" size={16} color={Colors.primary} />}
+                        <Text style={[s.paperText, { color: Colors.primary }]}>{uploading ? 'Adding…' : pdf ? 'Change PDF' : 'Add policy PDF'}</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  <View>
+                    <Text style={s.label}>CUSTOMER NAME (OPTIONAL)</Text>
+                    <TextInput style={s.input} value={form.clientName || ''} maxLength={120} onChangeText={(v) => set({ clientName: v })} />
+                  </View>
+                </>
+              ) : category}
 
               <View>
                 <Text style={s.label}>MONTH & YEAR</Text>
@@ -264,6 +339,8 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
                 </Pressable>
               </View>
 
+              </> : null}
+
               {data.last ? (
                 <View style={s.earlier}>
                   <Text style={s.label}>EARLIER CHECKS</Text>
@@ -282,7 +359,7 @@ export default function PolicyCheckSheet({ leadId, onOpenPaper, onClose }: {
           {error ? <Text style={s.error}>{error}</Text> : null}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Pressable style={[s.btn, { backgroundColor: Colors.surfaceMuted }]} onPress={() => onClose(false)}><Text style={[s.btnText, { color: Colors.textMuted }]}>Cancel</Text></Pressable>
-            <Pressable style={[s.btn, { backgroundColor: problems ? Colors.error : '#047857' }, (!form || saving) && { opacity: 0.5 }]} disabled={!form || saving} onPress={save}>
+            <Pressable style={[s.btn, { backgroundColor: problems ? Colors.error : '#047857' }, cannotSave && { opacity: 0.5 }]} disabled={cannotSave} onPress={save}>
               {saving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnText}>{problems ? `Save: ${problems} problem${problems > 1 ? 's' : ''} found` : 'Save as Checked'}</Text>}
             </Pressable>
           </View>
@@ -311,8 +388,8 @@ const s = StyleSheet.create({
   warn: { fontSize: FontSize.sm, fontWeight: '600', color: '#92400E', backgroundColor: Colors.warningBg, padding: 10, borderRadius: BorderRadius.md },
   label: { fontSize: 11, fontWeight: '800', color: Colors.textMuted, marginBottom: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  paper: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 8, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
-  paperText: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
+  paper: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 8, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  paperText: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text, flexShrink: 1 },
   month: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, padding: 10 },
   monthText: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
   input: { borderWidth: 1, borderColor: Colors.borderDark, borderRadius: BorderRadius.md, paddingHorizontal: 12, paddingVertical: 10, fontSize: FontSize.md, color: Colors.text, backgroundColor: '#fff' },

@@ -7,7 +7,7 @@ import {
   Shield, CheckCircle2, AlertCircle, Clock, Search, Eye, Download,
   Copy, Check, RefreshCw, X, MessageSquare, Send, ArrowRight,
   FileSpreadsheet, User, Phone, Car, Filter, Calendar, ExternalLink,
-  Upload, FileText, Sparkles, DollarSign, CreditCard
+  Upload, FileText, Sparkles, DollarSign, CreditCard, Plus
 } from 'lucide-react'
 import { fetchApi } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
@@ -181,6 +181,21 @@ export default function ManagerDocumentsPage() {
   const policyFileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [checkLeadId, setCheckLeadId] = useState<string | null>(null)
+  // Policy Check tab: policies that were never filled in the app, checked with the + button
+  const [showOutside, setShowOutside] = useState(false)
+  const [outside, setOutside] = useState<{ leadId: string; clientName: string; regNo: string; category: string; result: 'CHECKED' | 'PROBLEM'; problems: number; by: string; at: string }[] | null>(null)
+  const [outsideError, setOutsideError] = useState('')
+  const fetchOutside = async () => {
+    setOutsideError('')
+    try {
+      setOutside((await fetchApi('/api/v1/manager/policy-check?outside=1')).checks)
+    } catch (e: any) {
+      setOutsideError(e?.message || 'Could not load the list. Please try again.')
+    }
+  }
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (checkOnly) fetchOutside() }, [checkOnly])
+  const outsideList = (outside || []).filter(c => `${c.clientName} ${c.regNo} ${c.category} ${c.by}`.toLowerCase().includes(search.trim().toLowerCase()))
 
   const submissions = useMemo(() => {
     if (!checkOnly) return loaded
@@ -531,7 +546,7 @@ export default function ManagerDocumentsPage() {
             </button>
 
             <button
-              onClick={fetchSubmissions}
+              onClick={() => { fetchSubmissions(); if (checkOnly) fetchOutside() }}
               disabled={loading}
               className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl text-slate-700 transition-all cursor-pointer disabled:opacity-50"
               title="Refresh submissions"
@@ -646,9 +661,43 @@ export default function ManagerDocumentsPage() {
           )}
         </div>
 
+        {checkOnly && (
+          <div className="flex gap-2" role="group" aria-label="Which policies">
+            {[[false, 'App forms', submissions.length], [true, 'Not in app', outsideList.length]].map(([key, label, count]) => (
+              <button key={String(label)} type="button" aria-pressed={showOutside === key} onClick={() => setShowOutside(key as boolean)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${showOutside === key ? 'bg-[#002FA7] text-white border-[#002FA7]' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
+                {label} ({count})
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Submissions List */}
-        <div className="space-y-4">
-          {loading ? (
+        <div className={`space-y-4 ${checkOnly ? 'pb-20' : ''}`}>
+          {showOutside ? (
+            outsideError || !outsideList.length ? (
+              <div className="bg-white p-12 rounded-3xl border border-slate-100 text-center text-slate-600 font-medium shadow-sm">
+                {outsideError || (!outside ? 'Loading…' : search.trim() ? 'No policy matched your search.' : 'No policies here yet. Press + Policy Check Form to check one that was not filled in the app.')}
+              </div>
+            ) : outsideList.map(c => (
+              <div key={c.leadId} className="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${c.result === 'CHECKED' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-rose-100 text-rose-800 border-rose-200'}`}>
+                      {c.result === 'CHECKED' ? 'Checked' : `Problem found (${c.problems})`}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border bg-slate-100 text-slate-700 border-slate-200">{c.category}</span>
+                    <span className="font-mono text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">{c.regNo}</span>
+                  </div>
+                  <p className="text-lg font-black text-slate-900">{c.clientName || c.regNo}</p>
+                  <p className="text-xs font-semibold text-slate-600">Checked by {c.by} on {formatDateDMY(c.at)}</p>
+                </div>
+                <button type="button" onClick={() => setCheckLeadId(c.leadId)} className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer">
+                  <CheckCircle2 size={14} /> Policy Check
+                </button>
+              </div>
+            ))
+          ) : loading ? (
             <div className="bg-white p-12 rounded-3xl border border-slate-100 text-center text-slate-400 font-medium shadow-sm">
               <RefreshCw size={20} className="animate-spin text-blue-600 mx-auto mb-2" />
               <span>Loading policy approval records...</span>
@@ -1006,8 +1055,19 @@ export default function ManagerDocumentsPage() {
 
       </div>
 
+      {checkOnly && (
+        <button type="button" onClick={() => setCheckLeadId('new')} title="Check a policy that was not filled in the app"
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-5 py-3.5 rounded-full bg-[#002FA7] hover:bg-[#00247f] text-white text-sm font-bold shadow-xl cursor-pointer">
+          <Plus size={18} /> Policy Check Form
+        </button>
+      )}
+
       {checkLeadId && (
-        <PolicyCheckModal leadId={checkLeadId} onClose={(saved) => { setCheckLeadId(null); if (saved) fetchSubmissions() }} />
+        <PolicyCheckModal leadId={checkLeadId} onClose={(saved) => {
+          const wasOutside = checkLeadId === 'new' || checkLeadId.startsWith('outside:')
+          setCheckLeadId(null)
+          if (saved && wasOutside) { setShowOutside(true); fetchOutside() } else if (saved) fetchSubmissions()
+        }} />
       )}
 
       {/* MODAL 1: APPROVE DOCUMENTS */}

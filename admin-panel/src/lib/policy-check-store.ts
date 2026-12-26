@@ -5,6 +5,15 @@ import type { CheckForm } from './policy-check'
 export type CheckResult = 'CHECKED' | 'PROBLEM'
 export interface CheckSummary { result: CheckResult; problems: number; by: string; at: string; policyPdfUrl: string }
 
+/**
+ * A policy that was never filled in the app is checked under "outside:<uuid>" in place of a lead id.
+ * The id is made when the empty form opens, so saving twice on slow internet does not make two policies.
+ */
+export const OUTSIDE = 'outside:'
+export const isOutsideId = (id: string) => /^outside:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
+export const CHECK_PDF_FOLDER = 'policy-check'
+export const CHECK_PDF_MAX_MB = 25
+
 let ensured: Promise<void> | null = null
 export function ensurePolicyChecks(): Promise<void> {
   ensured ??= createTable().catch((e) => { ensured = null; throw e })
@@ -51,6 +60,20 @@ export async function checksOf(leadId: string): Promise<(CheckSummary & { form: 
   await ensurePolicyChecks()
   return prisma.$queryRawUnsafe(
     `SELECT ${COLS}, form FROM policy_checks WHERE lead_id = $1 ORDER BY id DESC LIMIT 20`, leadId)
+}
+
+export interface OutsideCheck extends CheckSummary { leadId: string; clientName: string; regNo: string; category: string }
+
+/** Newest check of every policy that has no form in the app, latest first. */
+export async function outsideChecks(): Promise<OutsideCheck[]> {
+  await ensurePolicyChecks()
+  // shortcut: newest 500 only, add paging when the office passes that
+  return prisma.$queryRawUnsafe(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (lead_id) lead_id AS "leadId", ${COLS},
+         COALESCE(form->>'clientName', '') AS "clientName", form->>'regNo' AS "regNo", form->>'category' AS "category"
+       FROM policy_checks WHERE lead_id LIKE 'outside:%' ORDER BY lead_id, id DESC
+     ) t ORDER BY "at" DESC LIMIT 500`)
 }
 
 export async function saveCheck(c: { leadId: string; policyPdfUrl: string; result: CheckResult; problems: number; form: CheckForm; userId: string; userName: string }) {
