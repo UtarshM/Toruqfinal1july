@@ -22,7 +22,7 @@ module.exports = ({ config }) => {
       isStaging,
       apiUrl: isStaging
         ? process.env.EXPO_PUBLIC_API_URL || 'https://torque-staging.vercel.app'
-        : 'https://admin-panel-delta-steel.vercel.app',
+        : 'https://torque-crm-two.vercel.app',
       supabaseUrl: isStaging
         ? process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://pcopqancvickxrbzgttz.supabase.co'
         : 'https://ugwklaxdyibldmgdadyc.supabase.co',

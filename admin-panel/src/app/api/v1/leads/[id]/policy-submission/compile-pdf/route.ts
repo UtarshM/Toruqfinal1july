@@ -91,6 +91,7 @@ export async function POST(
 
     // Download every file once, all at the same time; both PDFs use the same copies
     const storageHost = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co').host
+    const siteUrl = new URL('https://torque-crm-two.vercel.app')
     const files = new Map<any, Buffer>()
     const skipped = new Set<string>()
     await Promise.all(documents.map(async (doc: any) => {
@@ -100,8 +101,10 @@ export async function POST(
           if (data) files.set(doc, Buffer.from(await data.arrayBuffer()))
         }
         if (!files.has(doc) && doc.filePath) {
-          const url = new URL(doc.filePath, 'https://admin-panel-delta-steel.vercel.app')
-          if (url.host === storageHost || url.host === 'admin-panel-delta-steel.vercel.app') {
+          const url = new URL(doc.filePath, siteUrl)
+          // Files saved while the site was on its earlier address
+          if (url.host === 'admin-panel-delta-steel.vercel.app') url.host = siteUrl.host
+          if (url.host === storageHost || url.host === siteUrl.host) {
             const res = await fetch(url, { signal: AbortSignal.timeout(20000) })
             if (res.ok) files.set(doc, Buffer.from(await res.arrayBuffer()))
           }

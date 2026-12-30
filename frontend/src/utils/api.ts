@@ -12,7 +12,7 @@ export const getBaseUrl = () => {
   if (raw) {
     return String(raw).replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
   }
-  return 'https://admin-panel-delta-steel.vercel.app';
+  return 'https://torque-crm-two.vercel.app';
 };
 
 export const BASE_URL = getBaseUrl();

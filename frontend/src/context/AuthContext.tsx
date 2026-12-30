@@ -81,7 +81,7 @@ const AuthContext = createContext<AuthContextType>({
 const LIVE_API_BASE =
   Constants.expoConfig?.extra?.apiUrl ||
   process.env.EXPO_PUBLIC_API_URL ||
-  'https://admin-panel-delta-steel.vercel.app';
+  'https://torque-crm-two.vercel.app';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);

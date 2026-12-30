@@ -58,7 +58,7 @@ This document provides step-by-step remediation procedures for critical operatio
 3. **Execute Safe Batch Revert**:
    - Call the revert endpoint:
      ```bash
-     curl -X POST https://admin-panel-delta-steel.vercel.app/api/v1/assignments/<BATCH_ID>/revert \
+     curl -X POST https://torque-crm-two.vercel.app/api/v1/assignments/<BATCH_ID>/revert \
        -H "Authorization: Bearer <ADMIN_JWT>" \
        -H "Content-Type: application/json"
      ```

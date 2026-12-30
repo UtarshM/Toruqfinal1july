@@ -49,7 +49,7 @@ async function test() {
 
   // Now, let's call the /api/v1/auth/me API running on Vercel to check if it responds!
   const axios = require('axios');
-  const vercelUrl = 'https://admin-panel-delta-steel.vercel.app/api/v1/auth/me';
+  const vercelUrl = 'https://torque-crm-two.vercel.app/api/v1/auth/me';
   
   try {
     console.log(`Sending GET request to live API: ${vercelUrl}`);
@@ -68,7 +68,7 @@ async function test() {
   }
 
   // Let's also check the onboarding check-form-status API
-  const onboardingUrl = 'https://admin-panel-delta-steel.vercel.app/api/v1/onboarding/check-form-status';
+  const onboardingUrl = 'https://torque-crm-two.vercel.app/api/v1/onboarding/check-form-status';
   try {
     console.log(`Sending GET request to live API: ${onboardingUrl}`);
     const response = await axios.get(onboardingUrl, {
