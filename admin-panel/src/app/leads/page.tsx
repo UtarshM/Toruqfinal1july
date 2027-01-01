@@ -275,7 +275,7 @@ export default function LeadsPage() {
     setIsDrawerLoading(true)
     try {
       const data = await fetchApi(`/api/v1/leads/${id}`)
-      setDetailedLead(data)
+      setDetailedLead(data?.data ?? data)
     } catch (error) {
       console.error('Failed to fetch lead details:', error)
     } finally {
@@ -332,7 +332,7 @@ export default function LeadsPage() {
         method: 'PUT',
         body: JSON.stringify({ status: newStatus })
       })
-      setDetailedLead({ ...detailedLead, status: updated.status })
+      setDetailedLead({ ...detailedLead, status: (updated?.data ?? updated).status })
       fetchData()
     } catch (error) {
       alert('Failed to update lead status')
@@ -360,7 +360,7 @@ export default function LeadsPage() {
         method: 'PUT',
         body: JSON.stringify({ status: 'Follow Up' })
       })
-      setDetailedLead({ ...detailedLead, status: updated.status })
+      setDetailedLead({ ...detailedLead, status: (updated?.data ?? updated).status })
       
       setShowFollowupModal(false)
       fetchData()

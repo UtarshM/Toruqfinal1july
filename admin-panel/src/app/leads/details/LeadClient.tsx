@@ -37,7 +37,7 @@ export default function LeadClient({ params }: { params?: Promise<{ id: string }
   const fetchLeadData = async () => {
     try {
       const data = await fetchApi(`/api/v1/leads/${resolvedId}`)
-      setLead(data)
+      setLead(data?.data ?? data)
     } catch (error: any) {
       console.error(error)
       setLead(null)

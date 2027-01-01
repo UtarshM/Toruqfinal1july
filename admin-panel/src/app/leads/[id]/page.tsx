@@ -21,7 +21,7 @@ export default function LeadProfilePage({ params }: { params: Promise<{ id: stri
   const fetchLeadData = async () => {
     try {
       const data = await fetchApi(`/api/v1/leads/${id}`)
-      setLead(data)
+      setLead(data?.data ?? data)
     } catch (error: any) {
       console.error(error)
       setLead(null)
