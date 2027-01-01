@@ -422,7 +422,7 @@ export default function ManagerDocumentsPage() {
           {/* Rates */}
           <div className="space-y-1 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
             <h6 className="text-[9px] font-black text-slate-400 uppercase">Rates & Premium</h6>
-            <div className="flex justify-between"><span className="text-slate-500">Segment:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCategoryName || 'N/A'}</span></div>
+            {sub.formData?.rateCategoryName && <div className="flex justify-between"><span className="text-slate-500">Segment:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCategoryName}</span></div>}
             <div className="flex justify-between"><span className="text-slate-500">Insurance Company:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCompanyName || sub.formData?.insCompany || 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Net Premium:</span> <span className="font-bold text-slate-900">{sub.formData?.netPremium ? `₹${sub.formData.netPremium}` : 'N/A'}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Total Premium (with GST):</span> <span className="font-bold text-slate-900">{sub.formData?.totalPremium ? `₹${sub.formData.totalPremium}` : 'N/A'}</span></div>
@@ -1002,7 +1002,7 @@ export default function ManagerDocumentsPage() {
                             <div className="space-y-3">
                               <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b pb-1">Rates & Premium</h5>
                               <div className="space-y-2 text-xs">
-                                <div className="flex justify-between"><span className="text-slate-500">Segment:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCategoryName || 'N/A'}</span></div>
+                                {sub.formData?.rateCategoryName && <div className="flex justify-between"><span className="text-slate-500">Segment:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCategoryName}</span></div>}
                                 <div className="flex justify-between"><span className="text-slate-500">Insurance Company:</span> <span className="font-bold text-slate-900">{sub.formData?.rateCompanyName || sub.formData?.insCompany || 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Net Premium:</span> <span className="font-bold text-slate-900">{sub.formData?.netPremium ? `₹${sub.formData.netPremium}` : 'N/A'}</span></div>
                                 <div className="flex justify-between"><span className="text-slate-500">Total Premium (with GST):</span> <span className="font-bold text-slate-900">{sub.formData?.totalPremium ? `₹${sub.formData.totalPremium}` : 'N/A'}</span></div>

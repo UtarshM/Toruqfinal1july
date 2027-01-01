@@ -96,8 +96,7 @@ export const DEFAULT_FORM_SCHEMAS: Record<string, { name: string; description: s
       { id: 'customerFirstName', label: 'Name', type: 'text', required: false, enabled: true },
       { id: 'customerSurname', label: 'Surname', type: 'text', required: false, enabled: true },
       { id: 'customerCity', label: 'City', type: 'text', required: false, enabled: true },
-      { id: 'rateCategoryName', label: 'Segment (from Rate Calculator segments)', type: 'select', required: true, enabled: true },
-      { id: 'companyName', label: 'Insurance Company (companies with a rate set for the segment)', type: 'select', required: true, enabled: true, options: [
+      { id: 'companyName', label: 'Segment & Insurance Company (same list as Rate Calculator)', type: 'select', required: true, enabled: true, options: [
         'HDFC ERGO', 'ICICI Lombard', 'Tata AIG', 'Bajaj Allianz', 'Reliance General', 'Go Digit', 'National Insurance', 'New India Assurance', 'Oriental Insurance', 'United India Insurance', 'Kotak General', 'Cholamandalam'
       ] },
       { id: 'policyNumber', label: 'Issued Policy Number', type: 'text', required: true, enabled: true, placeholder: 'e.g. 2311200123456789' },

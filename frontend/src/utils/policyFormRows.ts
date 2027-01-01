@@ -46,7 +46,7 @@ export function policyFormSections(item: any): { title: string; rows: Row[] }[] 
         row('City', text(fd.customerCity)),
         row('Mobile No 1', text(fd.mobileNo1 || item?.clientPhone)),
         row('Mobile No 2', text(fd.mobileNo2)),
-        row('Segment', text(fd.rateCategoryName)),
+        ...opt('Segment', text(fd.rateCategoryName)),
         row('Insurance Company', text(fd.rateCompanyName || fd.insCompany)),
         row('Net Premium', rs(fd.netPremium)),
         row('Total Premium (with GST)', rs(fd.totalPremium)),

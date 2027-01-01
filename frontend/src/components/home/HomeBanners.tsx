@@ -249,7 +249,7 @@ export default function HomeBanners({ refreshKey = 0 }: { refreshKey?: number })
                 {changes.map((c, i) => (
                   <View key={i} style={styles.rateRow}>
                     <Text style={styles.rateName} numberOfLines={1}>
-                      {c.company} · {c.category}
+                      {c.company}
                     </Text>
                     {c.percentage !== undefined && c.percentage !== null ? <Text style={styles.ratePct}>{c.percentage}%</Text> : <Text style={styles.ratePct}>Updated</Text>}
                   </View>

@@ -8,6 +8,7 @@ import {
   Pressable,
   TextInput,
   ActivityIndicator,
+  KeyboardAvoidingView,
   Alert,
   Platform,
   Linking,
@@ -71,6 +72,9 @@ import {
   needsGujaratPermit,
   isCreditMode,
   isChequeMode,
+  rateCalculatorList,
+  matchesSearch,
+  type RateOption,
 } from './policyFormOptions';
 import { SheetView } from './SheetView';
 
@@ -464,11 +468,9 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
     });
   };
 
-  // ---- Commercials, Rate Calculator style: Segment → Company → Net → Total → Approved Rate ----
+  // ---- Commercials: the Rate Calculator's own list → Net → Total → Approved Rate ----
   // Percentage / profit are never read or shown here; the server calculates the rate.
-  const [rateCategories, setRateCategories] = useState<{ id: string; name: string }[]>([]);
-  const [rateCompanies, setRateCompanies] = useState<{ id: string; name: string }[]>([]);
-  const [rateRelationships, setRateRelationships] = useState<{ companyId: string; categoryId: string; companyName: string }[]>([]);
+  const [rateList, setRateList] = useState<RateOption[]>([]);
   const [quotedRate, setQuotedRate] = useState('');
   const [quoteStatus, setQuoteStatus] = useState<'idle' | 'loading' | 'found' | 'notfound' | 'error'>('idle');
   const [quoteRemarks, setQuoteRemarks] = useState('');
@@ -481,79 +483,30 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
       if (Array.isArray(d)) return d;
       return Array.isArray(d?.companies) ? d.companies : [];
     };
-    const isActive = (x: any) => x?.status === 1 || x?.status === undefined;
-    Promise.allSettled([api.get('/rates/categories'), api.get('/rates/companies'), api.get('/rates/relationships')]).then(([cat, comp, rel]) => {
-      if (!alive) return;
-      if (cat.status === 'fulfilled') {
-        setRateCategories(
-          list(cat.value)
-            .filter((c: any) => c?.id && c?.name && isActive(c))
-            .map((c: any) => ({ id: String(c.id), name: String(c.name) }))
-        );
-      }
-      if (comp.status === 'fulfilled') {
-        setRateCompanies(
-          list(comp.value)
-            .filter((c: any) => c?.id && c?.name && isActive(c))
-            .map((c: any) => ({ id: String(c.id), name: String(c.name) }))
-        );
-      }
-      if (rel.status === 'fulfilled') {
-        setRateRelationships(
-          list(rel.value)
-            .filter((r: any) => r?.status === 1 || r?.status === undefined)
-            .map((r: any) => ({
-              companyId: String(r.companyId || r.company?.id || ''),
-              categoryId: String(r.categoryId || r.category?.id || ''),
-              companyName: String(r.companyName || r.company?.name || ''),
-            }))
-            .filter((r) => r.companyId)
-        );
-      }
+    Promise.allSettled([api.get('/rates/companies'), api.get('/rates/relationships')]).then(([comp, rel]) => {
+      if (!alive || comp.status !== 'fulfilled') return;
+      setRateList(rateCalculatorList(list(comp.value), rel.status === 'fulfilled' ? list(rel.value) : []));
     });
     return () => {
       alive = false;
     };
   }, [visible]);
 
-  const segmentOptions = (() => {
-    const o = rateCategories.map((c) => ({ label: c.name, value: c.id }));
-    if (formData.rateCategoryId && !o.some((x) => x.value === formData.rateCategoryId)) {
-      o.push({ label: formData.rateCategoryName || formData.rateCategoryId, value: formData.rateCategoryId });
-    }
-    return o;
-  })();
-
-  // Companies with an active relationship for the chosen segment.
-  const companyOptions = (() => {
-    const map = new Map<string, string>();
-    if (formData.rateCategoryId) {
-      rateRelationships
-        .filter((r) => r.categoryId === formData.rateCategoryId)
-        .forEach((r) => {
-          const name = rateCompanies.find((c) => c.id === r.companyId)?.name || r.companyName;
-          if (name) map.set(r.companyId, name);
-        });
-    }
-    if (formData.rateCompanyId && !map.has(formData.rateCompanyId)) {
-      map.set(formData.rateCompanyId, formData.rateCompanyName || formData.rateCompanyId);
-    }
-    return Array.from(map.entries())
-      .map(([value, label]) => ({ label, value }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  })();
-
-  const handleSegmentChange = (id: string) => {
-    const name = segmentOptions.find((o) => o.value === id)?.label || '';
-    setFormData((prev: any) => {
-      if (prev.rateCategoryId === id) return prev;
-      return { ...prev, rateCategoryId: id, rateCategoryName: name, rateCompanyId: '', rateCompanyName: '', rate: isManualRate(prev.policyType) ? prev.rate : '', rateEdited: false };
-    });
-  };
+  const rateOptions = rateList.map((c) => ({ label: c.name, value: c.id }));
+  // A form saved with a company that is no longer in Rate Calculator still shows it
+  if (formData.rateCompanyId && !rateList.some((c) => c.id === formData.rateCompanyId)) {
+    rateOptions.unshift({ label: formData.rateCompanyName || 'Selected company', value: formData.rateCompanyId });
+  }
 
   const handleRateCompanyChange = (id: string) => {
-    const name = companyOptions.find((o) => o.value === id)?.label || '';
-    setFormData((prev: any) => ({ ...prev, rateCompanyId: id, rateCompanyName: name, insCompany: name, rateEdited: false }));
+    const name = rateOptions.find((o) => o.value === id)?.label || '';
+    setFormData((prev: any) => prev.rateCompanyId === id ? prev : {
+      ...prev,
+      // The name already says the segment; older forms also saved a separate one
+      rateCategoryId: '', rateCategoryName: '',
+      rateCompanyId: id, rateCompanyName: name, insCompany: name,
+      rate: isManualRate(prev.policyType) ? prev.rate : '', rateEdited: false,
+    });
   };
 
   const handlePremiumChange = (key: 'netPremium' | 'totalPremium', v: string) =>
@@ -1656,21 +1609,13 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                     </View>
                   </View>
                   <DropdownSelect
-                    label="Segment"
-                    value={formData.rateCategoryId || ''}
-                    options={segmentOptions}
-                    onSelect={handleSegmentChange}
-                    placeholder="Select Segment"
+                    label="Segment & Insurance Company (from Rate Calculator)"
+                    value={formData.rateCompanyId || ''}
+                    options={rateOptions}
+                    onSelect={handleRateCompanyChange}
+                    placeholder="Select segment & company"
+                    searchable
                   />
-                  {!!formData.rateCategoryId && (
-                    <DropdownSelect
-                      label="Insurance Company"
-                      value={formData.rateCompanyId || ''}
-                      options={companyOptions}
-                      onSelect={handleRateCompanyChange}
-                      placeholder={companyOptions.length ? 'Select Insurance Company' : 'No companies for this segment'}
-                    />
-                  )}
                   <FormField label="Net Premium (₹)" value={formData.netPremium} onChange={(v: string) => handlePremiumChange('netPremium', v)} placeholder="e.g. 15000" keyboardType="number-pad" />
                   <FormField label="Total Premium (with GST) (₹)" value={formData.totalPremium} onChange={(v: string) => handlePremiumChange('totalPremium', v)} placeholder="e.g. 17700" keyboardType="number-pad" />
                   {manualRate ? (
@@ -1691,7 +1636,7 @@ export default function LeadPolicySubmissionModal({ visible, leadId, lead, onClo
                   )}
                   {quoteStatus === 'notfound' && (
                     <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: -4, marginBottom: 8 }}>
-                      No rate set for this company/segment. You can type it.
+                      No rate set for this company. You can type it.
                     </Text>
                   )}
                   {quoteStatus === 'error' && (
@@ -2281,14 +2226,18 @@ function DropdownSelect({
   options,
   onSelect,
   placeholder = 'Select option',
+  searchable = false,
 }: {
   label: string;
   value: string;
   options: Array<{ label: string; value: string }>;
   onSelect: (value: string) => void;
   placeholder?: string;
+  searchable?: boolean;
 }) {
   const [modalVisible, setModalVisible] = useState(false);
+  const [search, setSearch] = useState('');
+  const shown = searchable ? options.filter((o) => matchesSearch(o.label, search)) : options;
   const selected =
     options.find((o) => o.value.toLowerCase() === (value || '').toLowerCase()) ||
     options.find((o) => o.label.toLowerCase() === (value || '').toLowerCase());
@@ -2298,7 +2247,7 @@ function DropdownSelect({
       <Text style={styles.formLabel}>{label}</Text>
       <Pressable
         style={styles.dropdownTrigger}
-        onPress={() => setModalVisible(true)}
+        onPress={() => { setSearch(''); setModalVisible(true); }}
       >
         <Text style={[styles.dropdownTriggerText, !value && styles.dropdownPlaceholder]}>
           {selected ? selected.label : (value || placeholder)}
@@ -2312,6 +2261,7 @@ function DropdownSelect({
         animationType="fade"
         onRequestClose={() => setModalVisible(false)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable
           style={styles.dropdownModalOverlay}
           onPress={() => setModalVisible(false)}
@@ -2324,8 +2274,25 @@ function DropdownSelect({
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 350 }} bounces={false} keyboardShouldPersistTaps="handled">
-              {options.map((opt) => {
+            {searchable && (
+              <View style={styles.dropdownSearch}>
+                <Ionicons name="search" size={18} color={Colors.textMuted} />
+                <TextInput
+                  style={styles.dropdownSearchInput}
+                  placeholder="Search, e.g. icici 7501"
+                  placeholderTextColor={Colors.textMuted}
+                  value={search}
+                  onChangeText={setSearch}
+                  autoCorrect={false}
+                  accessibilityLabel={`Search ${label}`}
+                />
+              </View>
+            )}
+            <ScrollView style={{ maxHeight: 350, flexShrink: 1 }} bounces={false} keyboardShouldPersistTaps="handled">
+              {searchable && shown.length === 0 && (
+                <Text style={styles.dropdownEmpty}>{options.length ? 'Nothing matches your search.' : 'The list could not load. Check your internet, then close and open this form again.'}</Text>
+              )}
+              {shown.map((opt) => {
                 const isSelected =
                   opt.value.toLowerCase() === (value || '').toLowerCase() ||
                   opt.label.toLowerCase() === (value || '').toLowerCase();
@@ -2348,6 +2315,7 @@ function DropdownSelect({
             </ScrollView>
           </View>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -2593,6 +2561,25 @@ const styles = StyleSheet.create({
   },
   dropdownCloseBtn: {
     padding: 4,
+  },
+  dropdownSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: Spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  dropdownSearchInput: {
+    flex: 1,
+    height: 46,
+    fontSize: FontSize.sm,
+    color: Colors.text,
+  },
+  dropdownEmpty: {
+    padding: Spacing.lg,
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
   },
   dropdownOptionItem: {
     flexDirection: 'row',

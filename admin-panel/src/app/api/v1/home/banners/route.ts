@@ -125,7 +125,7 @@ export async function GET(req: NextRequest) {
           : { ...rates, changes: rates.changes.map((c: any) => ({ company: c.company, category: c.category })) }
         // Automatic text, shown by the app when the admin left the body empty (body itself is never overwritten)
         b.autoBody = rates.changes
-          .map((c: any) => (showPct ? `${c.company} · ${c.category}: ${c.percentage}%` : `${c.company} · ${c.category} updated`))
+          .map((c: any) => (showPct ? `${c.company}: ${c.percentage}%` : `${c.company} updated`))
           .join('\n')
         b.updatedAt = rates.updatedAt > r.updated_at ? rates.updatedAt : r.updated_at
       }

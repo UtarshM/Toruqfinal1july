@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { fetchApi } from '@/lib/api'
 import { supabase } from '@/lib/supabase'
+import RateCompanyPicker from './RateCompanyPicker'
 import {
   POLICY_TYPES,
   DEFAULT_POLICY_TYPE,
@@ -45,6 +46,8 @@ import {
   POLICY_DOCUMENT_SLOTS,
   NCB_DOC_SLOT,
   documentSlotsFor,
+  rateCalculatorList,
+  type RateOption,
 } from '@/lib/policy-form-options'
 
 interface DocumentEntry {
@@ -273,13 +276,9 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
-  // Rate-calculator style Segment → Company → Net / Total → Approved Rate (server-calculated).
+  // The Rate Calculator's own list → Net / Total → Approved Rate (server-calculated).
   // Percentage / profit / benefit are never read, shown or saved here.
-  type RateOption = { id: string; name: string }
-  type RateRelation = { companyId: string; categoryId: string | null; status: number }
-  const [rateCategories, setRateCategories] = useState<RateOption[]>([])
-  const [rateCompanies, setRateCompanies] = useState<RateOption[]>([])
-  const [rateRelations, setRateRelations] = useState<RateRelation[]>([])
+  const [rateList, setRateList] = useState<RateOption[]>([])
   const [quoteLoadingKey, setQuoteLoadingKey] = useState('')
   const [quoteResult, setQuoteResult] = useState<{ key: string; found: boolean; remarks: string; rate: string } | null>(null)
   // Inputs of the loaded submission — avoids re-quoting a saved rate on open
@@ -287,24 +286,11 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
 
   useEffect(() => {
     const ts = Date.now()
-    const toOptions = (list: unknown): RateOption[] =>
-      Array.isArray(list) ? list.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })) : []
     Promise.all([
-      fetchApi(`/api/v1/rates/categories?t=${ts}`).catch(() => []),
       fetchApi(`/api/v1/rates/companies?t=${ts}`).catch(() => []),
       fetchApi(`/api/v1/rates/relationships?t=${ts}`).catch(() => []),
-    ]).then(([cats, comps, rels]) => {
-      setRateCategories(toOptions(cats))
-      setRateCompanies(toOptions(comps))
-      setRateRelations(Array.isArray(rels)
-        ? rels.map((r: { companyId: string; categoryId?: string | null; status: number | string }) => ({ companyId: r.companyId, categoryId: r.categoryId ?? null, status: Number(r.status) }))
-        : [])
-    })
+    ]).then(([comps, rels]) => setRateList(rateCalculatorList(Array.isArray(comps) ? comps : [], Array.isArray(rels) ? rels : [])))
   }, [])
-
-  const companiesForSegment = formData.rateCategoryId
-    ? rateCompanies.filter(c => rateRelations.some(r => r.status === 1 && r.companyId === c.id && r.categoryId === formData.rateCategoryId))
-    : []
 
   const quoteKey = (fd: Record<string, unknown>): string =>
     !isManualRate(fd?.policyType) && fd?.rateCompanyId && toAmount(fd.netPremium) > 0 && toAmount(fd.totalPremium) > 0
@@ -765,7 +751,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
       `*Customer Category:* ${formData.customerCategory || ''}`,
       `*Policy Count:* ${formData.policyCount ?? 1.0}`,
       `*Reg No:* ${formData.regNo || L?.vehicleNo || ''}`,
-      `*Segment:* ${formData.rateCategoryName || ''}`,
+      ...(formData.rateCategoryName ? [`*Segment:* ${formData.rateCategoryName}`] : []),
       `*Insurance Company:* ${formData.rateCompanyName || formData.insCompany || ''}`,
       `*Net Premium (₹):* ${formData.netPremium || ''}`,
       `*Total Premium with GST (₹):* ${formData.totalPremium || ''}`,
@@ -1472,57 +1458,24 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
                   <div className="space-y-3">
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Segment *</label>
-                      <select
-                        value={formData.rateCategoryId || ''}
-                        onChange={e => {
-                          const cat = rateCategories.find(c => c.id === e.target.value)
-                          setFormData((prev: Record<string, unknown>) => ({
-                            ...prev,
-                            rateCategoryId: cat?.id || '',
-                            rateCategoryName: cat?.name || '',
-                            rateCompanyId: '',
-                            rateCompanyName: '',
-                            rate: isManualRate(prev.policyType) ? prev.rate : '',
-                            rateEdited: false,
-                          }))
-                        }}
-                        className={inputCls}
-                      >
-                        <option value="">Select segment...</option>
-                        {rateCategories.map(c => (
-                          <option key={c.id} value={c.id}>{c.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Insurance Company *</label>
-                      <select
-                        value={formData.rateCompanyId || ''}
-                        disabled={!formData.rateCategoryId}
-                        onChange={e => {
-                          const comp = rateCompanies.find(c => c.id === e.target.value)
-                          setFormData((prev: Record<string, unknown>) => ({
-                            ...prev,
-                            rateCompanyId: comp?.id || '',
-                            rateCompanyName: comp?.name || '',
-                            insCompany: comp?.name || prev.insCompany || '',
-                            rate: isManualRate(prev.policyType) ? prev.rate : '',
-                            rateEdited: false,
-                          }))
-                        }}
-                        className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
-                      >
-                        <option value="">{formData.rateCategoryId ? 'Select company...' : 'Select segment first'}</option>
-                        {formData.rateCompanyId && !companiesForSegment.some(c => c.id === formData.rateCompanyId) && (
-                          <option value={formData.rateCompanyId}>{formData.rateCompanyName || 'Selected company'}</option>
-                        )}
-                        {companiesForSegment.map(c => (
-                          <option key={c.id} value={c.id}>{c.name}</option>
-                        ))}
-                      </select>
-                    </div>
+                    <RateCompanyPicker
+                      label="Segment & Insurance Company (from Rate Calculator) *"
+                      options={rateList}
+                      value={formData.rateCompanyId || ''}
+                      valueName={formData.rateCompanyName || ''}
+                      className={inputCls}
+                      onSelect={comp => setFormData((prev: Record<string, unknown>) => prev.rateCompanyId === comp.id ? prev : {
+                        ...prev,
+                        // The name already says the segment; older forms also saved a separate one
+                        rateCategoryId: '',
+                        rateCategoryName: '',
+                        rateCompanyId: comp.id,
+                        rateCompanyName: comp.name,
+                        insCompany: comp.name,
+                        rate: isManualRate(prev.policyType) ? prev.rate : '',
+                        rateEdited: false,
+                      })}
+                    />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="text-[11px] font-bold text-slate-600 block mb-1">Net Premium (₹) *</label>
@@ -1578,7 +1531,7 @@ export default function LeadPolicySubmissionModal({ leadId, lead, onClose, onUpd
                         </button>
                       )}
                       {quoteNotFound && (
-                        <p className="mt-1 text-[10px] font-bold text-rose-600">No rate set for this company/segment. You can type it.</p>
+                        <p className="mt-1 text-[10px] font-bold text-rose-600">No rate set for this company. You can type it.</p>
                       )}
                       {!quoteNotFound && quoteRemarks && (
                         <p className="mt-1 text-[10px] font-bold text-slate-500">{quoteRemarks}</p>

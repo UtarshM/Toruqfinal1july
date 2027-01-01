@@ -346,3 +346,27 @@ function deriveFromString(v: string, g: string, hint?: string): VehicleSteps {
   if (/commercial/i.test(v)) return { ...out, vehicleClass: VC_COMMERCIAL }
   return out
 }
+
+export interface RateOption { id: string; name: string }
+
+/**
+ * The Rate Calculator's own list: every active company + segment (one name, e.g. "ICICI 7501-11990 GVW NIL DEP")
+ * that has an active rate. Whatever is added in Rate Calculator shows here by itself.
+ */
+export function rateCalculatorList(
+  companies: { id: string; name: string; status?: number | string }[],
+  relations: { companyId: string; status?: number | string }[],
+): RateOption[] {
+  const active = (x: { status?: number | string }) => x.status === undefined || Number(x.status) === 1
+  const withRate = new Set(relations.filter(active).map((r) => r.companyId))
+  return companies
+    .filter((c) => c?.id && c?.name && active(c) && (withRate.size === 0 || withRate.has(c.id)))
+    .map((c) => ({ id: String(c.id), name: String(c.name).trim() }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+}
+
+/** Every typed word must be in the name, in any order: "icici 7501" finds "ICICI 7501-11990 GVW". */
+export function matchesSearch(name: string, search: string): boolean {
+  const n = name.toLowerCase()
+  return search.toLowerCase().split(/\s+/).every((w) => n.includes(w))
+}

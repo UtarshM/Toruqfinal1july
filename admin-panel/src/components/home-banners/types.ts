@@ -38,7 +38,7 @@ export const SWATCHES = ['#002FA7', '#059669', '#7C3AED', '#D97706', '#E11D48', 
 
 /** Same format the API uses when it auto-fills the rates slide body. */
 export function autoRatesBody(changes: RateChange[]) {
-  return changes.map((c) => `${c.company} · ${c.category}: ${c.percentage}%`).join('\n')
+  return changes.map((c) => `${c.company}: ${c.percentage}%`).join('\n')
 }
 
 export function toForm(b: Banner): BannerForm {
