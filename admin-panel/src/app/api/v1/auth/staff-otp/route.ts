@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { sendOtpEmail } from '@/lib/mailer'
+import { otpRecipients } from '@/lib/otp-recipients'
 
 let tableChecked = false
 async function ensureOtpTable() {
@@ -121,20 +122,9 @@ export async function POST(req: NextRequest) {
       },
     })
 
-    // Target inbox routing:
-    // User login email is sent the OTP directly
-    // Also include backup target:
-    // Admin (torqueautoadvisor@gmail.com) -> myattar@yahoo.com
-    // Staff -> torqueotp@yahoo.com
-    // Always CC: tangentcore2001@gmail.com and myattar@yahoo.com (handled inside sendOtpEmail)
-    const recipients: string[] = [email]
-    if (email === 'torqueautoadvisor@gmail.com') {
-      if (!recipients.includes('myattar@yahoo.com')) recipients.push('myattar@yahoo.com')
-    } else {
-      if (!recipients.includes('torqueotp@yahoo.com')) recipients.push('torqueotp@yahoo.com')
-    }
+    const { to: recipients, cc } = otpRecipients(email, user.role?.name)
 
-    const emailSent = await sendOtpEmail(user.fullName || (email === 'torqueautoadvisor@gmail.com' ? 'Admin' : 'Staff'), otp, recipients)
+    const emailSent = await sendOtpEmail(user.fullName || (email === 'torqueautoadvisor@gmail.com' ? 'Admin' : 'Staff'), otp, recipients, cc)
 
     if (!emailSent) {
       console.warn(`[staff-otp] Failed to deliver email for ${email} to ${recipients.join(', ')}, but OTP is recorded in DB: ${otp}`)
