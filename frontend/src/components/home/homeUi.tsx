@@ -36,14 +36,14 @@ export const timeAgo = (dt?: string | null) => {
   if (h < 24) return `${h}h ago`;
   const d = Math.floor(h / 24);
   if (d < 30) return `${d}d ago`;
-  return new Date(dt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return new Date(dt).toLocaleDateString('en-GB');
 };
 
 export const formatDate = (dt?: string | null) => {
   if (!dt) return '';
   const d = new Date(dt);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return d.toLocaleDateString('en-GB');
 };
 
 /** Opens an app path with the router, or an https link in the browser. */

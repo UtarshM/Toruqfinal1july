@@ -72,7 +72,7 @@ export default function Sidebar({ visible, onClose }: SidebarProps) {
       label: 'OPERATIONS',
       items: [
         { name: 'Loan Inquiries', icon: 'clipboard-outline', route: '/(protected)/loan-inquiries', visible: isAdmin || hasPermission('loan.view') || (!isAccountant && !isHrManager) },
-        { name: 'Vehicle Loans', icon: 'cash-outline', route: '/(protected)/loans', visible: isAdmin || hasPermission('loan.view') || (!isAccountant && !isHrManager) },
+        { name: 'Vehicle Loans', icon: 'cash-outline', route: '/(protected)/loans', visible: isAdmin || (isManager && !isHrManager) || hasPermission('loan.view') || hasPermission('loans.all') },
         { name: 'Claims Hub', icon: 'document-text-outline', route: '/(protected)/claims', visible: isAdmin || hasPermission('claims.view') || (!isHrManager && (isManager || roleUpper.includes('CLAIM'))) || hasPermission('claims.all') },
         { name: 'RTO Work', icon: 'car-outline', route: '/(protected)/rto', visible: isAdmin || hasPermission('rto.view') || (!isHrManager && (isManager || roleUpper.includes('RTO'))) || hasPermission('rto.all') },
         { name: 'Fitness Desk', icon: 'fitness-outline', route: '/(protected)/fitness', visible: isAdmin || hasPermission('fitness.view') || (!isHrManager && (isManager || roleUpper.includes('FITNESS'))) || hasPermission('fitness.all') },

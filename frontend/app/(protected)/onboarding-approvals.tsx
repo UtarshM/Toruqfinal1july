@@ -323,7 +323,7 @@ export default function OnboardingApprovalsScreen() {
                 <Text style={styles.metaBadgeText}>{item.role?.name || 'Pending Role'}</Text>
               </View>
               <Text style={styles.dateText}>
-                Joined: {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'N/A'}
+                Joined: {item.created_at ? new Date(item.created_at).toLocaleDateString('en-GB') : 'N/A'}
               </Text>
             </View>
           </Pressable>
@@ -370,8 +370,8 @@ export default function OnboardingApprovalsScreen() {
                 <InfoRow label="Mobile Number" value={selectedUser.personalMobile} />
                 <InfoRow label="Alternative Mobile" value={selectedUser.homeMobile} />
                 <InfoRow label="Qualifications" value={selectedUser.highestQualification} />
-                <InfoRow label="Date of Birth" value={selectedUser.dateOfBirth ? new Date(selectedUser.dateOfBirth).toLocaleDateString() : null} />
-                <InfoRow label="Joining Date" value={selectedUser.joiningDate ? new Date(selectedUser.joiningDate).toLocaleDateString() : null} />
+                <InfoRow label="Date of Birth" value={selectedUser.dateOfBirth ? new Date(selectedUser.dateOfBirth).toLocaleDateString('en-GB') : null} />
+                <InfoRow label="Joining Date" value={selectedUser.joiningDate ? new Date(selectedUser.joiningDate).toLocaleDateString('en-GB') : null} />
                 {selectedUser.onboardingRemark && (
                   <View style={styles.remarkContainer}>
                     <Text style={styles.remarkLabel}>LATEST AUDIT REMARK:</Text>

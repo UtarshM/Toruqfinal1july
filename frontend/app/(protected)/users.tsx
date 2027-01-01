@@ -627,7 +627,7 @@ export default function UsersScreen() {
                       <Ionicons name="calendar-outline" size={16} color={Colors.primary} />
                       <View>
                         <Text style={styles.detailLabel}>Date of Birth</Text>
-                        <Text style={styles.detailVal}>{new Date(selectedUser.dateOfBirth).toLocaleDateString()}</Text>
+                        <Text style={styles.detailVal}>{new Date(selectedUser.dateOfBirth).toLocaleDateString('en-GB')}</Text>
                       </View>
                     </View>
                   ) : null}
@@ -637,7 +637,7 @@ export default function UsersScreen() {
                       <Ionicons name="time-outline" size={16} color={Colors.primary} />
                       <View>
                         <Text style={styles.detailLabel}>Requested Joining Date</Text>
-                        <Text style={styles.detailVal}>{new Date(selectedUser.joiningDate).toLocaleDateString()}</Text>
+                        <Text style={styles.detailVal}>{new Date(selectedUser.joiningDate).toLocaleDateString('en-GB')}</Text>
                       </View>
                     </View>
                   ) : null}

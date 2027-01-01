@@ -9,6 +9,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { getLocalResponses } from '../../src/lib/db';
 import { MASTER_CALL_OUTCOMES } from '../../src/lib/call-outcomes';
 import { leadsService } from '../../src/services/leads';
+import DatePickerSelector from '../../src/components/DatePickerSelector';
 
 interface PredefinedResponse {
   id: string;
@@ -76,7 +77,7 @@ export default function CallLogScreen() {
     
     const needsFollowup = selectedResponse?.requiresFollowUp || showFollowup;
     if (needsFollowup && !followupDate) {
-      Alert.alert('Error', 'Follow-up date is required (YYYY-MM-DD)'); 
+      Alert.alert('Error', 'Please pick a follow-up date'); 
       return;
     }
 
@@ -238,14 +239,7 @@ export default function CallLogScreen() {
             {/* New Expiry Date input if response #33 is selected */}
             {isExpiryResponse && (
               <View style={styles.specialInputBox}>
-                <Text style={styles.specialLabel}>NEW EXPIRY DATE (YYYY-MM-DD):</Text>
-                <TextInput 
-                  style={styles.input} 
-                  placeholder="e.g. 2026-11-20" 
-                  placeholderTextColor={Colors.textLight} 
-                  value={newExpiryDate} 
-                  onChangeText={setNewExpiryDate} 
-                />
+                <DatePickerSelector label="NEW EXPIRY DATE" value={newExpiryDate} onChange={setNewExpiryDate} />
               </View>
             )}
 
@@ -273,14 +267,7 @@ export default function CallLogScreen() {
                   <Ionicons name="calendar-outline" size={16} color={Colors.primary} />
                   <Text style={styles.label}>FOLLOW-UP DATE (REQUIRED):</Text>
                 </View>
-                <TextInput 
-                  style={styles.input} 
-                  placeholder="YYYY-MM-DD (e.g. 2026-09-15)" 
-                  placeholderTextColor={Colors.textLight} 
-                  value={followupDate} 
-                  onChangeText={setFollowupDate} 
-                />
-                <Text style={styles.hint}>Format: YYYY-MM-DD</Text>
+                <DatePickerSelector label="Date" value={followupDate} onChange={setFollowupDate} />
               </View>
             )}
           </View>

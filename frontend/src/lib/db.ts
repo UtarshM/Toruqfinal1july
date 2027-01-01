@@ -223,6 +223,12 @@ export async function initDB(): Promise<void> {
       );
     `);
 
+    // Columns added after the first release; fails harmlessly when already there
+    for (const t of ['cheques', 'ughrani_assignments']) {
+      await db.execAsync(`ALTER TABLE ${t} ADD COLUMN customer_name TEXT;`).catch(() => {});
+    }
+    await db.execAsync('ALTER TABLE ughrani_assignments ADD COLUMN agent_name TEXT;').catch(() => {});
+
     // 10. Seed 36 master responses if empty
     try {
       const countRow = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) as count FROM local_responses');
@@ -729,4 +735,29 @@ export async function getLocalCallsForLead(leadId: string): Promise<any[]> {
   }
 }
 
+const DATA_OWNER_KEY = '@torque_data_owner';
 
+/**
+ * One phone, two people: when someone else logs in, remove what the last person's login saved
+ * (customers, calls, cheques, credit, salaries). Work still waiting to be sent is kept.
+ * Returns true when data was cleared.
+ */
+export async function claimLocalData(email?: string | null): Promise<boolean> {
+  const owner = (email || '').trim().toLowerCase();
+  if (!owner) return false;
+  const last = await AsyncStorage.getItem(DATA_OWNER_KEY).catch(() => null);
+  if (last === owner) return false;
+  if (last) {
+    await clearSQLiteCache();
+    const db = await getDB();
+    for (const t of ['local_sync_metadata', 'local_leads', 'local_calls', 'local_followups', 'local_notifications', 'salaries']) {
+      await db.runAsync(`DELETE FROM ${t}`);
+    }
+    // Office copies have dashes in the id. Rows without one never reached the office, so they stay on the phone.
+    for (const t of ['cheques', 'ughrani_books', 'ughrani_assignments', 'taken_cases']) {
+      await db.runAsync(`DELETE FROM ${t} WHERE id LIKE '%-%'`);
+    }
+  }
+  await AsyncStorage.setItem(DATA_OWNER_KEY, owner);
+  return !!last;
+}

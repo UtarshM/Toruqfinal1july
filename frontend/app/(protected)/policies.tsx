@@ -15,6 +15,7 @@ import { Colors, Spacing, FontSize, BorderRadius, StatusColors } from '../../src
 import { Ionicons } from '@expo/vector-icons';
 import { useCacheStore } from '../../src/store/cacheStore';
 import { useAuth } from '../../src/context/AuthContext';
+import { fmtDate } from '../../src/components/hr/ui';
 import Sidebar from '../../src/components/Sidebar';
 import DatePickerSelector from '../../src/components/DatePickerSelector';
 import { SheetView } from '../../src/components/SheetView';
@@ -397,8 +398,8 @@ export default function PoliciesScreen() {
         `"${p.formData?.mobileNo2 || ''}"`,
         `"${p.gvw || ''}"`,
         `"${p.type || ''}"`,
-        `"${p.startDate ? new Date(p.startDate).toISOString().split('T')[0] : ''}"`,
-        `"${p.endDate ? new Date(p.endDate).toISOString().split('T')[0] : ''}"`,
+        `"${p.startDate ? fmtDate(p.startDate) : ''}"`,
+        `"${p.endDate ? fmtDate(p.endDate) : ''}"`,
         p.formData?.netPremium || p.premiumAmount || 0,
         p.premiumAmount || 0,
         p.paidAmount || 0,

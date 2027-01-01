@@ -70,3 +70,8 @@ export async function clearSQLiteCache(): Promise<void> {
     }
   }
 }
+
+/** The web build saves no business data in SQLite. */
+export async function claimLocalData(_email?: string | null): Promise<boolean> {
+  return false;
+}

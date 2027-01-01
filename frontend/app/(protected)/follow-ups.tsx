@@ -810,7 +810,7 @@ export default function FollowUpsScreen() {
                   <Ionicons name="time-outline" size={14} color={Colors.textMuted} />
                   <Text style={styles.timeText}>
                     {!isNaN(scheduledDate.getTime()) 
-                      ? `${scheduledDate.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${scheduledDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      ? `${scheduledDate.toLocaleDateString('en-GB')} at ${scheduledDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                       : 'Scheduled'}
                   </Text>
                 </View>
@@ -913,18 +913,6 @@ export default function FollowUpsScreen() {
                     placeholder="Select Time"
                   />
                 </View>
-              </View>
-
-              <View style={styles.field}>
-                <Text style={styles.label}>MANUAL SCHEDULE DATE & TIME</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 2026-06-15T10:00:00Z"
-                  placeholderTextColor={Colors.textLight}
-                  value={newFollowUp.scheduled_at}
-                  onChangeText={(val) => setNewFollowUp({ ...newFollowUp, scheduled_at: val })}
-                />
-                <Text style={styles.hint}>Format: YYYY-MM-DDTHH:MM:SSZ</Text>
               </View>
 
               <View style={styles.field}>

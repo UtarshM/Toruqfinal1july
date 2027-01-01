@@ -254,7 +254,7 @@ export default function LeadsScreen() {
       l.clientPhone || 'N/A',
       l.vehicleNo || 'N/A',
       l.status || 'New',
-      l.expiryDate ? new Date(l.expiryDate).toLocaleDateString() : 'N/A',
+      l.expiryDate ? new Date(l.expiryDate).toLocaleDateString('en-GB') : 'N/A',
       l.assignee?.fullName || 'Unallotted'
     ]);
 
@@ -617,7 +617,7 @@ export default function LeadsScreen() {
                 <View style={styles.metaRow}>
                   <Ionicons name="calendar-outline" size={13} color={Colors.textMuted} style={{ marginRight: 2 }} />
                   <Text style={styles.metaText}>
-                    Exp: {item.expiryDate ? new Date(item.expiryDate).toLocaleDateString() : 'N/A'}
+                    Exp: {item.expiryDate ? new Date(item.expiryDate).toLocaleDateString('en-GB') : 'N/A'}
                   </Text>
                 </View>
               </View>
@@ -633,7 +633,7 @@ export default function LeadsScreen() {
                   </Pressable>
                   <Pressable
                     style={[styles.btn, { backgroundColor: '#25D36615' }]}
-                    onPress={() => handleWhatsApp(item.id, item.clientPhone, item.clientName, item.vehicleNo, item.expiryDate ? new Date(item.expiryDate).toLocaleDateString() : '')}
+                    onPress={() => handleWhatsApp(item.id, item.clientPhone, item.clientName, item.vehicleNo, item.expiryDate ? new Date(item.expiryDate).toLocaleDateString('en-GB') : '')}
                   >
                     <Ionicons name="logo-whatsapp" size={16} color="#25D366" />
                     <Text style={[styles.btnText, { color: '#25D366' }]}>WhatsApp</Text>

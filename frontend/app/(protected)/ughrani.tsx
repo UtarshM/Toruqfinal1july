@@ -5,6 +5,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { api } from '../../src/utils/api';
 import { Colors, Spacing, FontSize, BorderRadius, StatusColors } from '../../src/utils/theme';
 import { Ionicons } from '@expo/vector-icons';
+import { fmtDate } from '../../src/components/hr/ui';
 import Sidebar from '../../src/components/Sidebar';
 import { getDB } from '../../src/lib/db';
 import { useAuth } from '../../src/context/AuthContext';
@@ -59,7 +60,8 @@ export default function UghraniScreen() {
   const [newAssignment, setNewAssignment] = useState({
     book_id: '',
     agent_id: '',
-    customer_id: '',
+    customer_name: '',
+    customer_phone: '',
     amount_due: '',
   });
   
@@ -102,8 +104,8 @@ export default function UghraniScreen() {
         return {
           ...asg,
           book_name: book ? book.book_name : 'Unknown Book',
-          agent_name: agent ? agent.full_name || agent.fullName : 'Unknown Agent',
-          customer_name: cust ? cust.full_name || cust.fullName : 'Unknown Customer'
+          agent_name: agent ? agent.full_name || agent.fullName : asg.agent_name || 'Not assigned',
+          customer_name: asg.customer_name || (cust ? cust.full_name || cust.fullName : 'Unknown Customer')
         };
       });
 
@@ -122,6 +124,8 @@ export default function UghraniScreen() {
       const db = await getDB();
       
       if (serverBooks && Array.isArray(serverBooks)) {
+        // Server ids have dashes; rows saved only on this phone do not. Clears what the office deleted.
+        await db.runAsync("DELETE FROM ughrani_books WHERE id LIKE '%-%'");
         for (const b of serverBooks) {
           await db.runAsync(
             'INSERT OR REPLACE INTO ughrani_books (id, book_name, created_at) VALUES (?, ?, ?)',
@@ -133,21 +137,24 @@ export default function UghraniScreen() {
       // 2. Sync Assignments
       const serverAssignments = await api.get<any[]>('/ughrani/assignments').catch(() => null);
       if (serverAssignments && Array.isArray(serverAssignments)) {
+        await db.runAsync("DELETE FROM ughrani_assignments WHERE id LIKE '%-%'");
         for (const a of serverAssignments) {
           await db.runAsync(
             `INSERT OR REPLACE INTO ughrani_assignments (
-              id, book_id, agent_id, customer_id, amount_due, status, collected_amount, collected_date, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              id, book_id, agent_id, customer_id, amount_due, status, collected_amount, collected_date, created_at, customer_name, agent_name
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               a.id,
               a.book_id,
-              a.agent_id,
-              a.customer_id,
+              a.agent_id || '', // the office may leave these two empty
+              a.customer_id || '',
               Number(a.amount_due),
               a.status,
               Number(a.collected_amount || 0),
               a.collected_date,
-              a.created_at
+              a.created_at,
+              a.customer_name || null,
+              a.agent_id ? a.agent_name || null : null
             ]
           );
         }
@@ -203,12 +210,14 @@ export default function UghraniScreen() {
       // Post to API
       try {
         await api.post('/ughrani/books', { book_name: newBookName.trim() });
-        syncWithServer();
+        await db.runAsync('DELETE FROM ughrani_books WHERE id = ?', [generatedId]); // the server copy replaces it
+        await syncWithServer();
       } catch (err) {
-        console.log('[Ughrani API] Book POST failed, saved in SQLite.');
+        Alert.alert('Saved on this phone only', `It did not reach the office: ${err instanceof Error ? err.message : 'no internet'}. Please add it again later.`);
+        return;
       }
       
-      Alert.alert('Success', 'Collection book created locally.');
+      Alert.alert('Success', 'Collection book saved.');
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Failed to create book.');
     } finally {
@@ -219,8 +228,8 @@ export default function UghraniScreen() {
   // Add Assignment
   const handleAddAssignment = async () => {
     const amt = parseFloat(newAssignment.amount_due);
-    if (!newAssignment.book_id || !newAssignment.agent_id || !newAssignment.customer_id || isNaN(amt) || amt <= 0) {
-      Alert.alert('Invalid Input', 'All fields are required and amount must be positive.');
+    if (!newAssignment.book_id || !newAssignment.customer_name.trim() || isNaN(amt) || amt <= 0) {
+      Alert.alert('Invalid Input', 'Pick a book, type the customer name, and enter an amount above 0.');
       return;
     }
 
@@ -232,18 +241,19 @@ export default function UghraniScreen() {
       const db = await getDB();
       await db.runAsync(
         `INSERT INTO ughrani_assignments (
-          id, book_id, agent_id, customer_id, amount_due, status, collected_amount, collected_date, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, book_id, agent_id, customer_id, amount_due, status, collected_amount, collected_date, created_at, customer_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           generatedId,
           newAssignment.book_id,
           newAssignment.agent_id,
-          newAssignment.customer_id,
+          '',
           amt,
           'pending',
           0,
           null,
-          nowStr
+          nowStr,
+          newAssignment.customer_name.trim()
         ]
       );
 
@@ -252,7 +262,8 @@ export default function UghraniScreen() {
       setNewAssignment({
         book_id: '',
         agent_id: '',
-        customer_id: '',
+        customer_name: '',
+        customer_phone: '',
         amount_due: '',
       });
 
@@ -260,13 +271,16 @@ export default function UghraniScreen() {
       try {
         await api.post('/ughrani/assignments', {
           book_id: newAssignment.book_id,
-          agent_id: newAssignment.agent_id,
-          customer_id: newAssignment.customer_id,
-          amount_due: amt
+          agent_id: newAssignment.agent_id || null,
+          amount_due: amt,
+          customer_name: newAssignment.customer_name.trim(),
+          customer_phone: newAssignment.customer_phone.trim() || null
         });
-        syncWithServer();
+        await db.runAsync('DELETE FROM ughrani_assignments WHERE id = ?', [generatedId]); // the server copy replaces it
+        await syncWithServer();
       } catch (err) {
-        console.log('[Ughrani API] Assignment POST failed, saved in SQLite.');
+        Alert.alert('Saved on this phone only', `It did not reach the office: ${err instanceof Error ? err.message : 'no internet'}. Please add it again later.`);
+        return;
       }
 
       Alert.alert('Success', 'Assignment recorded successfully.');
@@ -343,7 +357,7 @@ export default function UghraniScreen() {
       a.amount_due,
       a.collected_amount || 0,
       a.status.toUpperCase(),
-      a.collected_date || 'N/A'
+      a.collected_date ? fmtDate(a.collected_date) : 'N/A'
     ]);
 
     exportToCSV(`ughrani_book_${book.book_name.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`, headers, rows);
@@ -429,7 +443,7 @@ export default function UghraniScreen() {
                 <View style={styles.bookHeader}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.bookName}>{item.book_name}</Text>
-                    <Text style={styles.bookMeta}>Created: {item.created_at.split('T')[0]}</Text>
+                    <Text style={styles.bookMeta}>Created: {fmtDate(item.created_at)}</Text>
                   </View>
                   <View style={styles.bookBadge}>
                     <Text style={styles.bookBadgeText}>{stats.paid}/{stats.total} paid</Text>
@@ -605,8 +619,9 @@ export default function UghraniScreen() {
                 </View>
               </View>
 
+              {users.length > 0 && (
               <View style={styles.field}>
-                <Text style={styles.label}>SELECT AGENT / FIELD STAFF *</Text>
+                <Text style={styles.label}>SELECT AGENT / FIELD STAFF</Text>
                 <View style={styles.pickerContainer}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                     <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
@@ -625,26 +640,29 @@ export default function UghraniScreen() {
                   </ScrollView>
                 </View>
               </View>
+              )}
 
               <View style={styles.field}>
-                <Text style={styles.label}>SELECT CLIENT / CUSTOMER *</Text>
-                <View style={styles.pickerContainer}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-                      {users.filter(u => u.role_id === null || u.role?.name?.toLowerCase().includes('client')).map(u => (
-                        <Pressable 
-                          key={u.id} 
-                          style={[styles.customerChip, newAssignment.customer_id === u.id && styles.customerChipActive]}
-                          onPress={() => setNewAssignment({ ...newAssignment, customer_id: u.id })}
-                        >
-                          <Text style={[styles.customerChipText, newAssignment.customer_id === u.id && styles.customerChipTextActive]}>
-                            {u.full_name || u.fullName}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </ScrollView>
-                </View>
+                <Text style={styles.label}>CUSTOMER NAME *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Rameshbhai Patel"
+                  placeholderTextColor={Colors.textLight}
+                  value={newAssignment.customer_name}
+                  onChangeText={(val) => setNewAssignment({ ...newAssignment, customer_name: val })}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>CUSTOMER MOBILE</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="10-digit number"
+                  placeholderTextColor={Colors.textLight}
+                  keyboardType="phone-pad"
+                  value={newAssignment.customer_phone}
+                  onChangeText={(val) => setNewAssignment({ ...newAssignment, customer_phone: val })}
+                />
               </View>
 
               <View style={styles.field}>

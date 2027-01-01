@@ -353,7 +353,7 @@ export default function RTOScreen() {
               </View>
               <View style={styles.cardBottom}>
                 <Text style={styles.amount}>₹{(item.fees || 0).toLocaleString()}</Text>
-                <Text style={styles.cardDate}>{item.dueDate || item.due_date ? `Due: ${new Date(item.dueDate || item.due_date).toLocaleDateString()}` : ''}</Text>
+                <Text style={styles.cardDate}>{item.dueDate || item.due_date ? `Due: ${new Date(item.dueDate || item.due_date).toLocaleDateString('en-GB')}` : ''}</Text>
               </View>
             </Pressable>
           );

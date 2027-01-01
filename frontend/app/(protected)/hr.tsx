@@ -437,7 +437,7 @@ export default function HRScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardName}>{item.type?.toUpperCase() || 'CASUAL'} LEAVE</Text>
                   <Text style={styles.cardMeta}>
-                    {new Date(item.startDate).toLocaleDateString()} → {new Date(item.endDate).toLocaleDateString()}
+                    {new Date(item.startDate).toLocaleDateString('en-GB')} → {new Date(item.endDate).toLocaleDateString('en-GB')}
                   </Text>
                   {item.reason ? <Text style={[styles.cardMeta, { color: Colors.text }]}>{item.reason}</Text> : null}
                 </View>

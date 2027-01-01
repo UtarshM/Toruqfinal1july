@@ -30,6 +30,7 @@ import WorkspaceSection from '../../src/components/home/WorkspaceSection';
 import ScoreboardSection from '../../src/components/home/ScoreboardSection';
 import HisabSummaryCard from '../../src/components/home/HisabSummaryCard';
 import { SheetPressable, SheetView } from '../../src/components/SheetView';
+import DatePickerSelector from '../../src/components/DatePickerSelector';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -157,7 +158,7 @@ export default function DashboardScreen() {
 
   const handleSubmitLeave = async () => {
     if (!leaveStartDate.trim() || !leaveEndDate.trim()) {
-      Alert.alert('Dates Required', 'Please enter start and end dates (YYYY-MM-DD).');
+      Alert.alert('Dates Required', 'Please enter start and end dates.');
       return;
     }
     if (!leaveReason.trim()) {
@@ -685,25 +686,11 @@ export default function DashboardScreen() {
             </View>
 
             <View style={styles.makePolicyInputWrap}>
-              <Text style={styles.leaveInputLabel}>Start Date (YYYY-MM-DD)</Text>
-              <TextInput
-                style={styles.makePolicyTextInput}
-                value={leaveStartDate}
-                onChangeText={setLeaveStartDate}
-                placeholder="2026-11-25"
-                placeholderTextColor="#94A3B8"
-              />
+              <DatePickerSelector label="Start Date" value={leaveStartDate} onChange={setLeaveStartDate} />
             </View>
 
             <View style={styles.makePolicyInputWrap}>
-              <Text style={styles.leaveInputLabel}>End Date (YYYY-MM-DD)</Text>
-              <TextInput
-                style={styles.makePolicyTextInput}
-                value={leaveEndDate}
-                onChangeText={setLeaveEndDate}
-                placeholder="2026-11-25"
-                placeholderTextColor="#94A3B8"
-              />
+              <DatePickerSelector label="End Date" value={leaveEndDate} onChange={setLeaveEndDate} />
             </View>
 
             <View style={styles.makePolicyInputWrap}>

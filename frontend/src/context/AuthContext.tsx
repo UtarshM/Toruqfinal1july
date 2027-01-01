@@ -4,10 +4,20 @@ import { AppState, AppStateStatus, Alert } from 'react-native';
 import Constants from 'expo-constants';
 import { supabase } from '../lib/supabase';
 import { useCacheStore } from '../store/cacheStore';
+import { claimLocalData } from '../lib/db';
 
 const USER_PROFILE_CACHE_KEY = '@torque_user_profile';
 const EXPLICIT_LOGOUT_KEY = '@torque_explicit_logout';
 const SESSION_EXPIRY_KEY = '@torque_session_expiry';
+
+/** When a different person logs in on this phone, the last person's saved data goes first. */
+async function claimPhoneData(email?: string | null) {
+  try {
+    if (await claimLocalData(email)) await useCacheStore.getState().clearCache();
+  } catch (e) {
+    console.warn('[auth] Could not clear the last login\'s saved data:', e);
+  }
+}
 
 /**
  * Calculates the upcoming 8:00 PM IST timestamp.
@@ -384,6 +394,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           homeMobile: data.homeMobile || undefined,
         };
 
+        await claimPhoneData(profileUser.email);
         setUser(profileUser);
         setIsLoading(false);
         await AsyncStorage.setItem(USER_PROFILE_CACHE_KEY, JSON.stringify(profileUser)).catch(() => {});
@@ -408,6 +419,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           requiresOnboardingForm,
           onboardingRemark,
         };
+        await claimPhoneData(baseUser.email);
         setUser(baseUser);
         setIsLoading(false);
         await AsyncStorage.setItem(USER_PROFILE_CACHE_KEY, JSON.stringify(baseUser)).catch(() => {});
@@ -572,6 +584,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       schedule8PmLogout(expiry);
     }
 
+    await claimPhoneData(baseUser.email);
     setUser(baseUser);
     setIsLoading(false);
 
@@ -620,6 +633,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       schedule8PmLogout(expiry);
     }
 
+    await claimPhoneData(baseUser.email);
     setUser(baseUser);
     setIsLoading(false);
     await AsyncStorage.setItem(USER_PROFILE_CACHE_KEY, JSON.stringify(baseUser)).catch(() => {});

@@ -256,7 +256,7 @@ export default function FitnessScreen() {
               <View style={styles.cardBottom}>
                 <Text style={styles.cardDate}>Fees: ₹{(item.fees || 0).toLocaleString()}</Text>
                 <Text style={styles.cardDate}>
-                  {item.testDate || item.test_date ? `Test: ${new Date(item.testDate || item.test_date).toLocaleDateString()}` : ''}
+                  {item.testDate || item.test_date ? `Test: ${new Date(item.testDate || item.test_date).toLocaleDateString('en-GB')}` : ''}
                 </Text>
               </View>
             </View>

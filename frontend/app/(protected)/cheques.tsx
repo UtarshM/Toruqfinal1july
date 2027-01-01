@@ -5,11 +5,13 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { api } from '../../src/utils/api';
 import { Colors, Spacing, FontSize, BorderRadius, StatusColors } from '../../src/utils/theme';
 import { Ionicons } from '@expo/vector-icons';
+import { fmtDate } from '../../src/components/hr/ui';
 import Sidebar from '../../src/components/Sidebar';
 import { getDB } from '../../src/lib/db';
 import { usersService, User } from '../../src/services/users';
 import { exportToCSV } from '../../src/utils/exportHelper';
 import { SheetView } from '../../src/components/SheetView';
+import DatePickerSelector from '../../src/components/DatePickerSelector';
 
 interface Cheque {
   id: string;
@@ -50,7 +52,7 @@ export default function ChequesScreen() {
     cheque_no: '',
     amount: '',
     received_date: new Date().toISOString().split('T')[0],
-    customer_id: '',
+    customer_name: '',
   });
 
   // Load from local SQLite first for instant reload
@@ -70,7 +72,7 @@ export default function ChequesScreen() {
         const u = localUsers.find(usr => usr.id === c.customer_id);
         return {
           ...c,
-          customer_name: u ? u.full_name || u.fullName : 'Unknown Customer'
+          customer_name: c.customer_name || (u ? u.full_name || u.fullName : c.customer_id ? 'Unknown Customer' : '—')
         };
       });
 
@@ -92,11 +94,14 @@ export default function ChequesScreen() {
 
       // 2. Upsert into local SQLite
       const db = await getDB();
+      // Server ids have dashes; rows saved only on this phone do not. Clears what the office deleted.
+      // The server sends at most 200, so with a full list older rows stay.
+      if (serverCheques.length < 200) await db.runAsync("DELETE FROM cheques WHERE id LIKE '%-%'");
       for (const c of serverCheques) {
         await db.runAsync(
           `INSERT OR REPLACE INTO cheques (
-            id, bank_name, cheque_no, amount, received_date, deposit_date, clearance_date, status, bounce_reason, customer_id, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, bank_name, cheque_no, amount, received_date, deposit_date, clearance_date, status, bounce_reason, customer_id, created_at, updated_at, customer_name
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             c.id,
             c.bank_name,
@@ -109,7 +114,8 @@ export default function ChequesScreen() {
             c.bounce_reason,
             c.customer_id,
             c.created_at,
-            c.updated_at
+            c.updated_at,
+            c.customer_name || null
           ]
         );
       }
@@ -164,7 +170,8 @@ export default function ChequesScreen() {
       clearance_date: null,
       status: 'received' as const,
       bounce_reason: null,
-      customer_id: newCheque.customer_id || null,
+      customer_id: null,
+      customer_name: newCheque.customer_name.trim() || null,
       created_at: nowStr,
       updated_at: nowStr
     };
@@ -174,8 +181,8 @@ export default function ChequesScreen() {
       const db = await getDB();
       await db.runAsync(
         `INSERT INTO cheques (
-          id, bank_name, cheque_no, amount, received_date, deposit_date, clearance_date, status, bounce_reason, customer_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, bank_name, cheque_no, amount, received_date, deposit_date, clearance_date, status, bounce_reason, customer_id, created_at, updated_at, customer_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           localRecord.id,
           localRecord.bank_name,
@@ -188,7 +195,8 @@ export default function ChequesScreen() {
           localRecord.bounce_reason,
           localRecord.customer_id,
           localRecord.created_at,
-          localRecord.updated_at
+          localRecord.updated_at,
+          localRecord.customer_name
         ]
       );
 
@@ -202,7 +210,7 @@ export default function ChequesScreen() {
         cheque_no: '',
         amount: '',
         received_date: new Date().toISOString().split('T')[0],
-        customer_id: '',
+        customer_name: '',
       });
 
       // 3. Post to API in the background (Optimistic UI updates)
@@ -212,14 +220,16 @@ export default function ChequesScreen() {
           cheque_no: localRecord.cheque_no,
           amount: localRecord.amount,
           received_date: new Date(localRecord.received_date).toISOString(),
-          customer_id: localRecord.customer_id
+          customer_name: localRecord.customer_name
         });
-        syncWithServer(); // Resync on success
+        await db.runAsync('DELETE FROM cheques WHERE id = ?', [localRecord.id]); // the server copy replaces it
+        await syncWithServer();
       } catch (postErr) {
-        console.log('[Cheques API] Background POST failed, keeping local SQLite copy.');
+        Alert.alert('Saved on this phone only', `It did not reach the office: ${postErr instanceof Error ? postErr.message : 'no internet'}. Please add it again later.`);
+        return;
       }
 
-      Alert.alert('Success', 'Cheque registered successfully in local database.');
+      Alert.alert('Success', 'Cheque saved.');
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Failed to register cheque.');
     } finally {
@@ -331,9 +341,9 @@ export default function ChequesScreen() {
       c.bank_name,
       c.cheque_no,
       c.amount,
-      c.received_date,
-      c.deposit_date || 'N/A',
-      c.clearance_date || 'N/A',
+      fmtDate(c.received_date),
+      c.deposit_date ? fmtDate(c.deposit_date) : 'N/A',
+      c.clearance_date ? fmtDate(c.clearance_date) : 'N/A',
       c.status.toUpperCase(),
       c.bounce_reason || 'N/A',
       c.customer_name || 'Unknown'
@@ -436,18 +446,18 @@ export default function ChequesScreen() {
                 </View>
                 <View style={styles.dataRow}>
                   <Text style={styles.dataLabel}>Recd Date:</Text>
-                  <Text style={styles.dataVal}>{item.received_date}</Text>
+                  <Text style={styles.dataVal}>{fmtDate(item.received_date)}</Text>
                 </View>
                 {item.deposit_date && (
                   <View style={styles.dataRow}>
                     <Text style={styles.dataLabel}>Dep Date:</Text>
-                    <Text style={styles.dataVal}>{item.deposit_date}</Text>
+                    <Text style={styles.dataVal}>{fmtDate(item.deposit_date)}</Text>
                   </View>
                 )}
                 {item.clearance_date && (
                   <View style={styles.dataRow}>
                     <Text style={styles.dataLabel}>Cleared:</Text>
-                    <Text style={styles.dataVal}>{item.clearance_date}</Text>
+                    <Text style={styles.dataVal}>{fmtDate(item.clearance_date)}</Text>
                   </View>
                 )}
                 {item.bounce_reason && (
@@ -532,41 +542,18 @@ export default function ChequesScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>RECEIVED DATE (YYYY-MM-DD) *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 2026-06-26"
-                  placeholderTextColor={Colors.textLight}
-                  value={newCheque.received_date}
-                  onChangeText={(val) => setNewCheque({ ...newCheque, received_date: val })}
-                />
+                <DatePickerSelector label="RECEIVED DATE *" value={newCheque.received_date} onChange={(val) => setNewCheque({ ...newCheque, received_date: val })} />
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>SELECT CUSTOMER</Text>
-                <View style={styles.pickerContainer}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingVertical: Spacing.xs }}>
-                    <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-                      {users.filter(u => u.role_id === null || u.role?.name?.toLowerCase().includes('client') || u.role?.name?.toLowerCase().includes('customer')).map(u => (
-                        <Pressable 
-                          key={u.id} 
-                          style={[
-                            styles.customerChip, 
-                            newCheque.customer_id === u.id && styles.customerChipActive
-                          ]}
-                          onPress={() => setNewCheque({ ...newCheque, customer_id: u.id })}
-                        >
-                          <Text style={[
-                            styles.customerChipText, 
-                            newCheque.customer_id === u.id && styles.customerChipTextActive
-                          ]}>
-                            {u.full_name || u.fullName}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </ScrollView>
-                </View>
+                <Text style={styles.label}>CUSTOMER NAME</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Rameshbhai Patel"
+                  placeholderTextColor={Colors.textLight}
+                  value={newCheque.customer_name}
+                  onChangeText={(val) => setNewCheque({ ...newCheque, customer_name: val })}
+                />
               </View>
 
               <Pressable style={styles.submitBtn} onPress={handleAddCheque} disabled={saving}>

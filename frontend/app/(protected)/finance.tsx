@@ -10,6 +10,7 @@ import Sidebar from '../../src/components/Sidebar';
 import { printReceiptDirect, shareReceiptPDF } from '../../src/services/printService';
 import { exportToCSV } from '../../src/utils/exportHelper';
 import { SheetView } from '../../src/components/SheetView';
+import DatePickerSelector from '../../src/components/DatePickerSelector';
 
 export default function FinanceScreen() {
   const router = useRouter();
@@ -338,14 +339,7 @@ export default function FinanceScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>DATE (YYYY-MM-DD)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 2026-06-04"
-                  placeholderTextColor={Colors.textLight}
-                  value={newTx.date}
-                  onChangeText={(val) => setNewTx({ ...newTx, date: val })}
-                />
+                <DatePickerSelector label="DATE" value={newTx.date} onChange={(val) => setNewTx({ ...newTx, date: val })} />
               </View>
 
               <Pressable style={styles.submitBtn} onPress={handleAddTransaction} disabled={saving}>

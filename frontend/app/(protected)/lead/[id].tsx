@@ -376,7 +376,7 @@ export default function LeadDetailScreen() {
 
   const triggerWhatsAppModal = () => {
     if (lead?.phone) {
-      const defaultMsg = `Hello ${lead.name || 'Customer'},\n\nYour vehicle ${lead.vehicleNo || lead.vehicle_number || ''} insurance expires on ${lead.expiryDate ? new Date(lead.expiryDate).toLocaleDateString() : 'soon'}.\n\nRenew today with Torque Auto Advisor.`;
+      const defaultMsg = `Hello ${lead.name || 'Customer'},\n\nYour vehicle ${lead.vehicleNo || lead.vehicle_number || ''} insurance expires on ${lead.expiryDate ? new Date(lead.expiryDate).toLocaleDateString('en-GB') : 'soon'}.\n\nRenew today with Torque Auto Advisor.`;
       setWhatsAppMessage(defaultMsg);
       setIsWhatsAppModalVisible(true);
     }
@@ -559,7 +559,7 @@ export default function LeadDetailScreen() {
                   </Text>
                   {submission.submittedAt && (
                     <Text style={{ fontSize: 11, color: '#A16207', marginTop: 2 }}>
-                      Submitted on: {new Date(submission.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      Submitted on: {new Date(submission.submittedAt).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     </Text>
                   )}
                 </View>
@@ -715,8 +715,8 @@ export default function LeadDetailScreen() {
           <Text style={styles.sectionLabel}>VEHICLE & INSURANCE</Text>
           <InfoRow label="Allotted To" value={lead.assignee?.fullName || 'Unallotted'} />
           <InfoRow label="Vehicle No" value={lead.vehicleNo || lead.vehicle_number} />
-          <InfoRow label="Expiry Date" value={lead.expiryDate ? new Date(lead.expiryDate).toLocaleDateString() : '-'} />
-          <InfoRow label="Registration" value={lead.registrationDate ? new Date(lead.registrationDate).toLocaleDateString() : '-'} />
+          <InfoRow label="Expiry Date" value={lead.expiryDate ? new Date(lead.expiryDate).toLocaleDateString('en-GB') : '-'} />
+          <InfoRow label="Registration" value={lead.registrationDate ? new Date(lead.registrationDate).toLocaleDateString('en-GB') : '-'} />
           <InfoRow label="GVW" value={lead.gvw} />
           <InfoRow label="Agent" value={lead.existingAgent} />
           <InfoRow label="City" value={lead.city} />
@@ -806,7 +806,7 @@ export default function LeadDetailScreen() {
             <View key={i} style={styles.callItem}>
               <View style={styles.callInfo}>
                 <Text style={styles.callBy}>{h.newStatus}</Text>
-                <Text style={styles.callNote}>{new Date(h.changedAt).toLocaleString()} - {h.notes || 'No notes'}</Text>
+                <Text style={styles.callNote}>{new Date(h.changedAt).toLocaleString('en-GB')} - {h.notes || 'No notes'}</Text>
               </View>
             </View>
           )) : (

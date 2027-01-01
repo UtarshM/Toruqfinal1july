@@ -20,6 +20,7 @@ import AppFooter from '../../src/components/AppFooter';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { saveFileToDevice } from '../../src/utils/fileSaver';
+import DatePickerSelector from '../../src/components/DatePickerSelector';
 
 export default function ReportsScreen() {
   const router = useRouter();
@@ -133,30 +134,10 @@ export default function ReportsScreen() {
           <Text style={styles.cardHeader}>Select Period</Text>
           <View style={styles.dateRow}>
             <View style={styles.dateCol}>
-              <Text style={styles.dateLabel}>FROM (YYYY-MM-DD)</Text>
-              <View style={styles.inputContainer}>
-                <Ionicons name="calendar-outline" size={16} color={Colors.textLight} />
-                <TextInput
-                  style={styles.dateInput}
-                  value={from}
-                  onChangeText={setFrom}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={Colors.textLight}
-                />
-              </View>
+              <DatePickerSelector label="FROM" value={from} onChange={setFrom} />
             </View>
             <View style={styles.dateCol}>
-              <Text style={styles.dateLabel}>TO (YYYY-MM-DD)</Text>
-              <View style={styles.inputContainer}>
-                <Ionicons name="calendar-outline" size={16} color={Colors.textLight} />
-                <TextInput
-                  style={styles.dateInput}
-                  value={to}
-                  onChangeText={setTo}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={Colors.textLight}
-                />
-              </View>
+              <DatePickerSelector label="TO" value={to} onChange={setTo} />
             </View>
           </View>
         </View>
@@ -257,7 +238,7 @@ export default function ReportsScreen() {
                         <View style={{ flex: 1 }}>
                           <Text style={styles.rowMainText}>{row.category || '—'}</Text>
                           <Text style={styles.rowSubText}>
-                            {row.date ? new Date(row.date).toLocaleDateString() : '—'} • {row.paymentMethod || '—'}
+                            {row.date ? new Date(row.date).toLocaleDateString('en-GB') : '—'} • {row.paymentMethod || '—'}
                           </Text>
                         </View>
                         <View style={{ alignItems: 'flex-end' }}>
