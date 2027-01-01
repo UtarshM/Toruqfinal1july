@@ -10,8 +10,9 @@ import {
   ScrollView,
 } from 'react-native';
 import * as Location from 'expo-location';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { api } from '../utils/api';
+import { syncAttendanceReminders } from '../utils/attendanceReminders';
 import { useAuth } from '../context/AuthContext';
 import AttendoAttendanceMobile from './AttendoAttendanceMobile';
 import PunchCard from './PunchCard';
@@ -52,6 +53,12 @@ export default function HrWorkspacePanel() {
   const [tab, setTab] = useState<
     'swipes' | 'attendance' | 'myshift' | 'payslips' | 'leave' | 'advance' | 'outdoor' | 'corrections' | 'approvals' | 'maintenance' | 'stationery' | 'referral' | 'queue'
   >('swipes');
+  // Opened from the "No punch-out" notice on Home
+  const params = useLocalSearchParams<{ tab?: string; date?: string }>();
+  const missedDate = params.tab === 'corrections' ? params.date : undefined;
+  useEffect(() => {
+    if (missedDate) setTab('corrections');
+  }, [missedDate]);
   const [swipes, setSwipes] = useState<any[]>([]);
   const [allSwipes, setAllSwipes] = useState<any[]>([]);
   const [swipeNote, setSwipeNote] = useState('');
@@ -82,6 +89,7 @@ export default function HrWorkspacePanel() {
     try {
       const mine: any = await api.get('/hr/swipes');
       setSwipes(mine?.items || []);
+      syncAttendanceReminders(isSuperAdmin ? null : mine?.items || []);
       if (canManageRequests) {
         const [allS, reqRes]: any = await Promise.all([
           api.get('/hr/swipes?all=1').catch(() => ({ items: [] })),
@@ -91,7 +99,7 @@ export default function HrWorkspacePanel() {
         setRequests(reqRes?.items || []);
       }
     } catch { }
-  }, [canManageRequests]);
+  }, [canManageRequests, isSuperAdmin]);
 
   useEffect(() => {
     loadData();
@@ -221,7 +229,7 @@ export default function HrWorkspacePanel() {
 
       {tab === 'outdoor' && <OutdoorPanel />}
 
-      {tab === 'corrections' && <CorrectionsPanel />}
+      {tab === 'corrections' && <CorrectionsPanel key={missedDate || 'new'} missedDate={missedDate} />}
 
       {tab === 'approvals' && canManageRequests && <ApprovalsPanel isHrAdmin={isSuperAdmin || isHr} />}
 

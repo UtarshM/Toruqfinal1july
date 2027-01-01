@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
-import { ensureHrSwipesTable } from '@/lib/hr-swipes'
+import { computeDayWork, ensureHrSwipesTable, isMissingPunchOut } from '@/lib/hr-swipes'
+import { getHolidaySet } from '@/lib/hr-features'
 
 export const dynamic = 'force-dynamic'
 
@@ -138,10 +139,11 @@ export async function GET(req: NextRequest) {
     ])
 
     // Load configurable shift templates & attendance rules (Attendo defaults: 7h FD, 4h HD, 8h30m OT)
-    const [rulesRows, shiftsRows, empShiftsRows] = await Promise.all([
+    const [rulesRows, shiftsRows, empShiftsRows, holidayMap] = await Promise.all([
       prisma.$queryRawUnsafe<any[]>(`SELECT * FROM hr_attendance_rules WHERE id = 'default' LIMIT 1`).catch(() => []),
       prisma.$queryRawUnsafe<any[]>(`SELECT * FROM hr_shift_templates`).catch(() => []),
       prisma.$queryRawUnsafe<any[]>(`SELECT user_id, shift_id FROM hr_employee_shifts`).catch(() => []),
+      getHolidaySet(minDate, maxDate).catch(() => new Map<string, string>()),
     ])
     const fdMins = Number(rulesRows?.[0]?.full_day_minutes ?? 420)
     const hdMins = Number(rulesRows?.[0]?.half_day_minutes ?? 240)
@@ -217,65 +219,29 @@ export async function GET(req: NextRequest) {
         return dateStr >= ls && dateStr <= le
       })
 
-      // Compute firstPunch, lastPunch, breakMins, workMins
+      // Same calculation as salary (computeDayWork). While someone is still in today, count up to now.
       let firstPunchDate: Date | null = null
       let lastPunchDate: Date | null = null
-      let breakMins = 0
-      let activeBreakStart: Date | null = null
-      let isCurrentlyWorking = false
-      let isOnBreak = false
+      const isToday = dateStr === todayIST
+      const lastType = daySwipes.length > 0 ? daySwipes[daySwipes.length - 1].type : null
+      const stillIn = isToday && lastType !== null && lastType !== 'punch_out'
+      const isOnBreak = stillIn && (lastType === 'lunch_out' || lastType === 'personal_work')
+      const isCurrentlyWorking = stillIn && !isOnBreak
+      const isOngoing = isCurrentlyWorking
+      const missingPunchOut = dateStr < todayIST && isMissingPunchOut(daySwipes)
+      const { workMins, breakMins, hasPunchIn, hasPunchOut } = computeDayWork(
+        stillIn ? [...daySwipes, { type: 'punch_out', time: new Date() }] : daySwipes
+      )
 
       if (daySwipes.length > 0) {
         const punchIns = daySwipes.filter((s) => s.type === 'punch_in')
         const punchOuts = daySwipes.filter((s) => s.type === 'punch_out')
         firstPunchDate = new Date((punchIns[0] || daySwipes[0]).time)
-        const lastSwipe = daySwipes[daySwipes.length - 1]
-        if (punchOuts.length > 0) {
-          lastPunchDate = new Date(punchOuts[punchOuts.length - 1].time)
-        } else if (daySwipes.length > 1) {
-          lastPunchDate = new Date(lastSwipe.time)
-        }
-
-        for (const s of daySwipes) {
-          const t = new Date(s.time)
-          if (s.type === 'lunch_out' || s.type === 'personal_work') {
-            if (!activeBreakStart) activeBreakStart = t
-          } else if (s.type === 'lunch_in' || s.type === 'punch_in' || s.type === 'punch_out') {
-            if (activeBreakStart) {
-              breakMins += Math.max(0, (t.getTime() - activeBreakStart.getTime()) / 60000)
-              activeBreakStart = null
-            }
-          }
-        }
-
-        if (dateStr === todayIST) {
-          if (lastSwipe.type === 'lunch_out' || lastSwipe.type === 'personal_work') {
-            isOnBreak = true
-            if (activeBreakStart) {
-              breakMins += Math.max(0, (Date.now() - activeBreakStart.getTime()) / 60000)
-            }
-          } else if (lastSwipe.type !== 'punch_out') {
-            isCurrentlyWorking = true
-          }
-        }
+        if (punchOuts.length > 0) lastPunchDate = new Date(punchOuts[punchOuts.length - 1].time)
+        else if (isToday && daySwipes.length > 1) lastPunchDate = new Date(daySwipes[daySwipes.length - 1].time)
       } else if (manual?.checkInTime) {
         firstPunchDate = manual.checkInTime
         lastPunchDate = manual.checkOutTime || null
-      }
-
-      let workMins = 0
-      let isOngoing = false
-      if (firstPunchDate) {
-        const endRef =
-          lastPunchDate && !(dateStr === todayIST && isCurrentlyWorking)
-            ? lastPunchDate
-            : dateStr === todayIST && isCurrentlyWorking
-            ? new Date()
-            : null
-        if (endRef) {
-          isOngoing = dateStr === todayIST && isCurrentlyWorking
-          workMins = Math.max(0, (endRef.getTime() - firstPunchDate.getTime()) / 60000 - breakMins)
-        }
       }
 
       const overtimeMins = Math.max(0, workMins - otMins)
@@ -298,17 +264,14 @@ export async function GET(req: NextRequest) {
       } else if (hasLeave) {
         statusCode = 'L1'
       } else if (daySwipes.length > 0) {
-        if (dateStr === todayIST && isCurrentlyWorking && workMins < fdMins) {
-          statusCode = 'FD'
-        } else if (workMins >= fdMins || (firstPunchDate && !lastPunchDate && dateStr === todayIST)) {
-          statusCode = 'FD'
-        } else if (workMins >= hdMins) {
-          statusCode = 'HD'
-        } else if (firstPunchDate && lastPunchDate) {
-          statusCode = 'HD'
-        } else {
-          statusCode = dateStr === todayIST ? 'FD' : 'HD'
-        }
+        // Past days: exactly what salary pays (see hr-payroll.ts)
+        if (stillIn || workMins >= fdMins) statusCode = 'FD'
+        else if (isToday) statusCode = 'HD'
+        else if (!hasPunchIn) statusCode = 'A'
+        else if (!hasPunchOut || workMins >= hdMins) statusCode = 'HD'
+        else statusCode = 'A'
+      } else if (holidayMap.has(dateStr)) {
+        statusCode = 'H'
       } else if (weekOffSet.has(dayOfWeek)) {
         statusCode = 'WO'
       } else if (dateStr > todayIST) {
@@ -323,7 +286,8 @@ export async function GET(req: NextRequest) {
         shiftName: empShift.name || '9:30 - 6:00',
         punctuality,
         firstPunch: formatTime12h(firstPunchDate),
-        lastPunch: formatTime12h(lastPunchDate),
+        lastPunch: missingPunchOut ? 'No punch-out' : formatTime12h(lastPunchDate),
+        missingPunchOut,
         workingHours: formatDuration(workMins),
         workingMinutes: Math.round(workMins),
         breakHours: formatDuration(breakMins),

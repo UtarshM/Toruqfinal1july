@@ -79,6 +79,7 @@ export interface DayWork {
 /**
  * Working minutes for one day = first punch_in → last punch_out, minus lunch
  * and personal-work breaks. Outdoor duty counts as working time.
+ * Time between a punch_out and the next punch_in is a break too (people use it for lunch).
  * If there is no punch_out the day is "missing punch-out" (hasPunchOut=false)
  * and workMins is 0 — callers must not treat it as a full day.
  */
@@ -99,9 +100,9 @@ export function computeDayWork(swipes: DaySwipe[]): DayWork {
   for (const s of sorted) {
     const t = new Date(s.time).getTime()
     if (t < start || t > end) continue
-    if (s.type === 'lunch_out' || s.type === 'personal_work') {
+    if (s.type === 'lunch_out' || s.type === 'personal_work' || s.type === 'punch_out') {
       if (breakStart === null) breakStart = t
-    } else if (breakStart !== null && (s.type === 'lunch_in' || s.type === 'punch_in' || s.type === 'punch_out' || s.type === 'outdoor_duty')) {
+    } else if (breakStart !== null && (s.type === 'lunch_in' || s.type === 'punch_in' || s.type === 'outdoor_duty')) {
       breakMins += (t - breakStart) / 60000
       breakStart = null
     }
@@ -110,6 +111,13 @@ export function computeDayWork(swipes: DaySwipe[]): DayWork {
 
   const workMins = Math.max(0, (end - start) / 60000 - breakMins)
   return { workMins, breakMins, hasPunchIn, hasPunchOut }
+}
+
+/** The day started with a punch-in but its last punch is not a punch-out. */
+export function isMissingPunchOut(swipes: DaySwipe[]): boolean {
+  if (!swipes.some((s) => s.type === 'punch_in')) return false
+  const last = swipes.reduce((a, b) => (new Date(b.time).getTime() >= new Date(a.time).getTime() ? b : a))
+  return last.type !== 'punch_out'
 }
 
 /** Which swipe types are allowed next, given the user's swipes so far today. */
@@ -139,6 +147,37 @@ export function nextSwipeError(previousTypes: string[], next: string): string | 
     default:
       return null
   }
+}
+
+/**
+ * The user's own days in the last 7 (before today) with no final punch-out,
+ * leaving out days already corrected by HR or already asked about.
+ */
+export async function getMissingPunchOutDates(userId: string): Promise<string[]> {
+  const today = getTodayIstDate()
+  const from = new Date(new Date(`${today}T00:00:00Z`).getTime() - 7 * 86400000).toISOString().slice(0, 10)
+  const [swipes, manual, asked] = await Promise.all([
+    prisma.$queryRawUnsafe<any[]>(
+      `SELECT date_ist, swipe_type, swipe_time FROM hr_swipes WHERE user_id::text = $1 AND date_ist >= $2 AND date_ist < $3`,
+      userId, from, today
+    ),
+    prisma.attendance.findMany({
+      where: { userId, date: { gte: new Date(`${from}T00:00:00Z`) }, notes: { contains: '[MANUAL]' } },
+      select: { date: true },
+    }),
+    // The table is created on first use, so it may not exist yet
+    prisma.$queryRawUnsafe<any[]>(
+      `SELECT request_date FROM hr_attendance_corrections WHERE user_id = $1 AND swipe_type = 'punch_out' AND request_date >= $2`,
+      userId, from
+    ).catch(() => [] as any[]),
+  ])
+  const skip = new Set([...manual.map((m) => m.date.toISOString().slice(0, 10)), ...asked.map((a) => String(a.request_date))])
+  const byDay = new Map<string, DaySwipe[]>()
+  for (const s of swipes) {
+    const d = String(s.date_ist)
+    byDay.set(d, [...(byDay.get(d) || []), { type: s.swipe_type, time: s.swipe_time }])
+  }
+  return [...byDay].filter(([d, list]) => !skip.has(d) && isMissingPunchOut(list)).map(([d]) => d).sort().reverse()
 }
 
 /** Role helper: Super Admin / Admin / HR / Manager can see everyone. */
