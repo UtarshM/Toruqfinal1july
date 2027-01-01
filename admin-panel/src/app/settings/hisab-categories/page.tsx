@@ -41,7 +41,7 @@ function TypePicker({ value, onChange }: { value: Category['type']; onChange: (t
 /** Admin and Manager make the categories the Accountant picks from when adding Hisab. */
 export default function HisabCategoriesPage() {
   const { user, permissions } = useAuth()
-  const role = String(user?.role || '').toUpperCase()
+  const role = String(user?.role?.name || (typeof user?.role === 'string' ? user.role : '')).toUpperCase()
   const canManage =
     role.includes('SUPER') || role === 'ADMIN' || (role.includes('MANAGER') && !role.includes('HR')) ||
     permissions.includes('*') || permissions.includes('hisab.categories')

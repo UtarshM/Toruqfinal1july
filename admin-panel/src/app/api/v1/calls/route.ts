@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
             data: {
               userId: notifyUserId,
               title: `Follow-up Scheduled: ${lead.clientName}`,
-              body: `Follow-up set for ${scheduledAt.toLocaleDateString()} (${outcome})`,
+              body: `Follow-up set for ${scheduledAt.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })} (${outcome})`,
               type: 'followup',
               entityType: 'followup',
               entityId: createdFollowUp.id,

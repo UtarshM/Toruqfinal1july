@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
 
 // POST — submit a new change request
 export async function POST(req: NextRequest) {
-  const { context, error } = await validateAuth(req, 'data.create')
+  const { context, error } = await validateAuth(req, 'data.view')
   if (error) return error
 
   const body = await req.json()
@@ -55,6 +55,11 @@ export async function POST(req: NextRequest) {
 
   if (!entityType || !entityId || !field || newValue === undefined) {
     return NextResponse.json({ error: 'entityType, entityId, field, newValue are required' }, { status: 400 })
+  }
+
+  // The phone's "Request Change": staff without data.create may ask only for these two; an Admin approves
+  if (!context!.permissions.includes('data.create') && !(entityType === 'Lead' && ['clientPhone', 'vehicleNo'].includes(field))) {
+    return NextResponse.json({ error: 'You can only ask to correct the phone or vehicle number.' }, { status: 403 })
   }
 
   const request = await prisma.dataChangeRequest.create({

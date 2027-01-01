@@ -192,6 +192,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(policy)
   } catch (error) {
+    if ((error as { code?: string })?.code === 'P2002') return NextResponse.json({ error: 'This policy number is already saved.' }, { status: 409 })
     console.error('Policy POST Error:', error)
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
   }

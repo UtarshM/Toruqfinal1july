@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { formatDateDMY } from '@/lib/date-format'
 import { validateAuth } from '@/lib/auth-guard'
 import { notify, notifyRole } from '@/lib/notify'
 import { ensureAttendanceTables } from '@/lib/hr-attendance'
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
     )
     const payload = {
       title: `🕒 Missed punch: ${userName}`,
-      body: `${userName} asks to add ${swipeType.replace('_', ' ')} at ${time} on ${date}. Reason: ${reason}`,
+      body: `${userName} asks to add ${swipeType.replace('_', ' ')} at ${time} on ${formatDateDMY(date)}. Reason: ${reason}`,
       type: 'action' as const,
       entityType: 'hr_correction',
       entityId: ins[0]?.id,

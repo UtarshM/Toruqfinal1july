@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
     })
     return NextResponse.json(response)
   } catch (error: any) {
+    if ((error as { code?: string })?.code === 'P2002') return NextResponse.json({ error: 'This response is already in the list.' }, { status: 409 })
     console.error('Response POST Error:', error)
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
   }

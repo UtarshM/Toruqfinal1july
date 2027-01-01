@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { formatDateDMY } from '@/lib/date-format'
 import { validateAuth } from '@/lib/auth-guard'
 import { notify, notifyRole } from '@/lib/notify'
 import { ensureHrFeatureTables, isValidTime, isValidYmd, minutesBetween, roleOf } from '@/lib/hr-features'
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
     const label = kind === 'outdoor_lunch' ? 'Outdoor lunch' : 'Out door duty'
     const payload = {
       title: `🚗 ${label}: ${userName}`,
-      body: `${userName} – ${date} ${fromTime}–${toTime} at ${place}${purpose ? ` (${purpose})` : ''}`,
+      body: `${userName} – ${formatDateDMY(date)} ${fromTime}–${toTime} at ${place}${purpose ? ` (${purpose})` : ''}`,
       type: 'action' as const,
       entityType: 'hr_outdoor',
       entityId: inserted[0]?.id,
@@ -130,7 +131,7 @@ export async function PATCH(req: NextRequest) {
     await notify({
       userId: rows[0].user_id,
       title: action === 'approve' ? '✅ Outdoor request approved' : '❌ Outdoor request rejected',
-      body: `Your ${rows[0].kind === 'outdoor_lunch' ? 'outdoor lunch' : 'out door duty'} on ${rows[0].request_date} was ${action === 'approve' ? 'approved' : 'rejected'}.`,
+      body: `Your ${rows[0].kind === 'outdoor_lunch' ? 'outdoor lunch' : 'out door duty'} on ${formatDateDMY(rows[0].request_date)} was ${action === 'approve' ? 'approved' : 'rejected'}.`,
       type: action === 'approve' ? 'success' : 'error',
       entityType: 'hr_outdoor',
       entityId: id,
