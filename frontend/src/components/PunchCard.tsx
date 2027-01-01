@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import SlideToConfirm from './SlideToConfirm';
 import { SheetView } from './SheetView';
@@ -80,6 +80,8 @@ const OPTIONS: { type: string; label: string; color: string; icon: keyof typeof 
   { type: 'personal_work', label: 'Personal Work', color: '#7C3AED', icon: 'person-outline' },
 ];
 
+const END_OF_DAY_HOUR = 17;
+
 /** Same rules as the server (nextSwipeError in admin-panel/src/lib/hr-swipes.ts). */
 function allowed(state: State, type: string): boolean {
   switch (type) {
@@ -139,6 +141,16 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
         ? { type: 'lunch_in', label: 'Slide to End Break', color: '#0284C7', icon: 'cafe' as const }
         : { type: 'punch_out', label: 'Slide to Punch Out', color: '#E11D48', icon: 'log-out-outline' as const };
 
+  // Many people used Punch Out for lunch, so ask when it is still early in the day.
+  const punch = (type: string): Promise<void> | void => {
+    if (type !== 'punch_out' || Platform.OS === 'web' || new Date().getHours() >= END_OF_DAY_HOUR) return onSwipe(type, '');
+    Alert.alert('Finished for the day?', 'Punch Out is for going home. For lunch, use Lunch Out.', [
+      { text: 'Cancel', style: 'cancel' },
+      ...(state === 'in' ? [{ text: 'Lunch Out', onPress: () => setLunchPick(true) }] : []),
+      { text: 'Punch Out', style: 'destructive' as const, onPress: () => { onSwipe('punch_out', ''); } },
+    ]);
+  };
+
   const submitNote = async () => {
     if (!noteFor || !note.trim()) return;
     const t = noteFor;
@@ -193,7 +205,7 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
                   ? setNoteFor(o.type)
                   : o.type === 'lunch_out'
                     ? setLunchPick(true)
-                    : onSwipe(o.type, '')
+                    : punch(o.type)
               }
               style={({ pressed }) => [
                 styles.opt,
@@ -221,7 +233,7 @@ export default function PunchCard({ swipes, busy, onSwipe, onGeoPing, lockedReas
         icon={primary.icon}
         loading={busy}
         disabled={!!lockedReason}
-        onConfirm={() => onSwipe(primary.type, '')}
+        onConfirm={() => punch(primary.type)}
       />
 
       <Pressable onPress={onGeoPing} disabled={busy} style={styles.gpsLink} accessibilityRole="button">

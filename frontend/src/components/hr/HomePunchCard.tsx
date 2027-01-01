@@ -4,6 +4,9 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { api } from '../../utils/api';
+import { syncAttendanceReminders } from '../../utils/attendanceReminders';
+import { useAuth } from '../../context/AuthContext';
+import { fmtDate } from './ui';
 import PunchCard, { Swipe } from '../PunchCard';
 import {
   AttendancePermission,
@@ -23,7 +26,10 @@ import {
  */
 export default function HomePunchCard() {
   const router = useRouter();
+  const { user } = useAuth();
+  const remind = !!user && user.role !== 'Super Admin';
   const [swipes, setSwipes] = useState<Swipe[]>([]);
+  const [missed, setMissed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [perm, setPerm] = useState<AttendancePermission | null>(getCachedPermission());
@@ -43,12 +49,14 @@ export default function HomePunchCard() {
     try {
       const res: any = await api.get('/hr/swipes');
       setSwipes(res?.items || []);
+      setMissed(res?.missingPunchOut || []);
+      syncAttendanceReminders(remind ? res?.items || [] : null);
     } catch {
       // keep what we have; the card still works offline-first for display
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [remind]);
 
   useFocusEffect(
     useCallback(() => {
@@ -131,6 +139,22 @@ export default function HomePunchCard() {
         </View>
       ) : null}
 
+      {missed.length > 0 ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/(protected)/hr', params: { tab: 'corrections', date: missed[0] } } as any)}
+          style={({ pressed }) => [styles.missed, pressed && { opacity: 0.7 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`No punch-out on ${fmtDate(missed[0])}. Send the correct time.`}
+        >
+          <Ionicons name="alert-circle-outline" size={20} color="#B45309" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.missedTitle}>No punch-out on {missed.map((d) => fmtDate(d)).join(', ')}</Text>
+            <Text style={styles.missedText}>This can count as a half day. Tap to send the correct time for approval.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#B45309" />
+        </Pressable>
+      ) : null}
+
       {loaded ? (
         <PunchCard
           swipes={swipes}
@@ -175,6 +199,9 @@ const styles = StyleSheet.create({
   titleLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   link: { fontSize: 13, fontWeight: '700', color: '#002FA7' },
+  missed: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 14, padding: 12 },
+  missedTitle: { fontSize: 13, fontWeight: '800', color: '#92400E' },
+  missedText: { fontSize: 12, color: '#92400E', marginTop: 2 },
   geoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   geoText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#64748B' },
   geoChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },

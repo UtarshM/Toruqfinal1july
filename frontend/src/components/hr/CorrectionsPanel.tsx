@@ -40,9 +40,10 @@ export function CorrectionStatus({ status }: { status?: string }) {
   );
 }
 
-export default function CorrectionsPanel() {
-  const [date, setDate] = useState(ymd(new Date()));
-  const [swipeType, setSwipeType] = useState('punch_in');
+/** `missedDate`: opened from the "No punch-out" notice, so the day and Punch Out are already chosen. */
+export default function CorrectionsPanel({ missedDate }: { missedDate?: string }) {
+  const [date, setDate] = useState(missedDate || ymd(new Date()));
+  const [swipeType, setSwipeType] = useState(missedDate ? 'punch_out' : 'punch_in');
   const [time, setTime] = useState('');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);

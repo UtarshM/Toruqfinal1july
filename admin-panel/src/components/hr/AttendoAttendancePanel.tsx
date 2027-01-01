@@ -58,6 +58,11 @@ function StatusBadge({ code, isManual }: { code: string; isManual?: boolean }) {
   )
 }
 
+function LastPunch({ row }: { row: any }) {
+  if (!row.missingPunchOut) return <>{row.lastPunch}</>
+  return <span className="px-2 py-0.5 text-[11px] font-bold rounded border text-amber-700 bg-amber-50 border-amber-200 whitespace-nowrap">No punch-out</span>
+}
+
 export default function AttendoAttendancePanel() {
   const todayIST = getISTDateString(0)
   const monthStartIST = `${todayIST.slice(0, 8)}01`
@@ -69,6 +74,8 @@ export default function AttendoAttendancePanel() {
   const [roleFilter, setRoleFilter] = useState('ALL')
   const [searchText, setSearchText] = useState('')
   const [quickStateTab, setQuickStateTab] = useState<'checked_in' | 'not_in' | 'time_off'>('checked_in')
+
+  const [onlyMissing, setOnlyMissing] = useState(false)
 
   const [loading, setLoading] = useState(true)
   const [report, setReport] = useState<any>(null)
@@ -118,6 +125,11 @@ export default function AttendoAttendancePanel() {
     return !(r.hasLeave || r.status === 'L1') && (!r.punches?.length && r.firstPunch === '-')
   })
 
+  // A day HR already corrected by hand is settled, so it is not listed as missing
+  const needsPunchOut = (r: any) => Boolean(r?.missingPunchOut && !r.isManualAdjusted)
+  const missingCount = (report?.masterRows || []).filter(needsPunchOut).length
+  const masterRowsShown = (report?.masterRows || []).filter((r: any) => !onlyMissing || needsPunchOut(r))
+
   const exportCsv = (filename: string, headers: string[], rows: string[][]) => {
     const escape = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const csv = [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n')
@@ -137,7 +149,7 @@ export default function AttendoAttendancePanel() {
         filename: `attendance-master-${startDate}-to-${endDate}.xlsx`,
         title: `Attendance Master (${startDate} to ${endDate})`,
         headers: ['Emp ID', 'Employee', 'Role', 'Date', 'Day', 'First Punch', 'Last Punch', 'Working Hours', 'Break Hours', 'Status'],
-        rows: (report.masterRows || []).map((r: any) => [
+        rows: masterRowsShown.map((r: any) => [
           String(r.empCode),
           r.fullName,
           r.role,
@@ -415,6 +427,13 @@ export default function AttendoAttendancePanel() {
             />
           </div>
 
+          {subView === 'master' && (
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />
+              Only days with no punch-out ({missingCount})
+            </label>
+          )}
+
           {subView === 'adjust' && Object.keys(pendingEdits).length > 0 && (
             <div className="ml-auto flex items-center gap-2">
               <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
@@ -521,7 +540,7 @@ export default function AttendoAttendancePanel() {
                           <div className="font-semibold text-slate-700 uppercase">{r.role}</div>
                         </td>
                         <td className="py-2.5 px-3 font-medium text-slate-800">{r.firstPunch}</td>
-                        <td className="py-2.5 px-3 font-medium text-slate-800">{r.lastPunch}</td>
+                        <td className="py-2.5 px-3 font-medium text-slate-800"><LastPunch row={r} /></td>
                         <td className="py-2.5 px-3">
                           <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
                             <span className={r.workingHours !== '-' ? 'underline' : ''}>{r.workingHours}</span>
@@ -564,14 +583,14 @@ export default function AttendoAttendancePanel() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {(report?.masterRows || []).length === 0 ? (
+                {masterRowsShown.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-slate-400">
                       {loading ? 'Loading Attendance Master...' : 'No records found for selected range.'}
                     </td>
                   </tr>
                 ) : (
-                  (report?.masterRows || []).map((r: any) => (
+                  masterRowsShown.map((r: any) => (
                     <tr key={`${r.userId}-${r.date}`} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3">
                         <div className="font-bold text-slate-900 uppercase">{r.fullName}</div>
@@ -581,7 +600,7 @@ export default function AttendoAttendancePanel() {
                       <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">{formatDateDMY(r.date)}</td>
                       <td className="py-2.5 px-3 text-slate-600">{r.day}</td>
                       <td className="py-2.5 px-3 font-medium text-slate-800">{r.firstPunch}</td>
-                      <td className="py-2.5 px-3 font-medium text-slate-800">{r.lastPunch}</td>
+                      <td className="py-2.5 px-3 font-medium text-slate-800"><LastPunch row={r} /></td>
                       <td className="py-2.5 px-3 font-medium text-slate-800">{r.workingHours}</td>
                       <td className="py-2.5 px-3 font-medium text-slate-700">{r.breakHours}</td>
                       <td className="py-2.5 px-3">
@@ -711,7 +730,8 @@ export default function AttendoAttendancePanel() {
               Select any cell to override daily status (<span className="font-bold">FD</span> Full Day,{' '}
               <span className="font-bold">HD</span> Half Day, <span className="font-bold">A</span> Absent,{' '}
               <span className="font-bold">WO</span> Week Off, <span className="font-bold">L1</span> Leave,{' '}
-              <span className="font-bold">H</span> Holiday), then click <span className="font-bold text-blue-700">Save Changes</span>.
+              <span className="font-bold">H</span> Holiday), then click <span className="font-bold text-blue-700">Save Changes</span>. Orange cells have no punch-out and count
+              as the status shown until you change them.
             </p>
             <table className="w-full text-left border-collapse text-xs border border-slate-200">
               <thead>
@@ -739,6 +759,7 @@ export default function AttendoAttendancePanel() {
                       const current = r.days?.[d.date]?.status || '-'
                       const editedVal = pendingEdits[key]
                       const displayVal = editedVal ?? current
+                      const noPunchOut = needsPunchOut(r.days?.[d.date])
                       return (
                         <td
                           key={d.date}
@@ -755,9 +776,12 @@ export default function AttendoAttendancePanel() {
                                 return copy
                               })
                             }}
+                            title={noPunchOut ? 'No punch-out on this day' : undefined}
                             className={`px-1.5 py-1 text-[11px] font-bold rounded border ${
                               editedVal
                                 ? 'border-amber-400 bg-amber-100 text-amber-900'
+                                : noPunchOut
+                                ? 'border-orange-400 bg-orange-50 text-orange-800'
                                 : 'border-slate-200 bg-white text-slate-800'
                             }`}
                           >

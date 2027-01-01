@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAuth } from '@/lib/auth-guard'
 import prisma from '@/lib/prisma'
-import { ensureHrSwipesTable, getTodayIstDate, isHrManagerOrSuperAdmin, nextSwipeError } from '@/lib/hr-swipes'
+import { ensureHrSwipesTable, getMissingPunchOutDates, getTodayIstDate, isHrManagerOrSuperAdmin, nextSwipeError } from '@/lib/hr-swipes'
 import { distanceMeters, getAttendancePermission, savePunchPhoto } from '@/lib/hr-attendance'
 
 const VALID_SWIPE_TYPES = [
@@ -55,7 +55,12 @@ export async function GET(req: NextRequest) {
       context.userId,
       date
     )
-    return NextResponse.json({ items: rows, date })
+    // A reminder only: never let it break the punch screen
+    const missingPunchOut = await getMissingPunchOutDates(context.userId).catch((e) => {
+      console.error('[HR Swipes GET] missing punch-out check:', e)
+      return [] as string[]
+    })
+    return NextResponse.json({ items: rows, date, missingPunchOut })
   } catch (err: any) {
     console.error('[HR Swipes GET] Error:', err)
     return NextResponse.json({ error: err?.message || 'Internal Server Error' }, { status: 500 })
