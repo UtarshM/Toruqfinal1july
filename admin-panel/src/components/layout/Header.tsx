@@ -295,6 +295,8 @@ export default function Header() {
                           } else {
                             router.push(`/leads?search=${encodeURIComponent(searchParam)}`)
                           }
+                        } else if (notif.entityType === 'hisab') {
+                          router.push('/daily-accounts')
                         } else if (notif.entityType === 'DataChangeRequest' || notif.title?.includes('Agent Approval') || notif.title?.includes('Agent')) {
                           router.push('/data')
                         } else if ((notif.entityType === 'Lead' || notif.entityType === 'lead') && (notif.entityId || notif.data?.leadId)) {

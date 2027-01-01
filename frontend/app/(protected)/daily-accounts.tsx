@@ -24,6 +24,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { api } from '../../src/utils/api';
 import type { HisabSummary, HisabStaffRow } from '../../src/components/home/HisabSummaryCard';
 import DatePickerSelector from '../../src/components/DatePickerSelector';
+import HisabApprovals, { type HisabRequest } from '../../src/components/hisab/HisabApprovals';
 import HisabChangeLog, { HisabEntryHistorySheet } from '../../src/components/hisab/HisabChangeLog';
 
 type Mode = 'Cash' | 'Online' | 'Other';
@@ -127,6 +128,8 @@ export default function DailyAccountsScreen() {
   const byRole = isSuperAdmin || isAdmin || isManager || isAccountant;
   const canView = byRole || hasPermission('hisab.view');
   const canEdit = byRole || hasPermission('hisab.edit');
+  // Everyone else's edits and deletes wait for a Manager or Admin
+  const canApprove = isSuperAdmin || isAdmin || isManager;
   // "Hisab: add only" shows just the form: no entries, no totals
   const canAdd = canEdit || hasPermission('hisab.add');
 
@@ -154,6 +157,7 @@ export default function DailyAccountsScreen() {
   const [saving, setSaving] = useState(false);
   const [staffFocus, setStaffFocus] = useState(false);
   const [logKey, setLogKey] = useState(0);
+  const [requests, setRequests] = useState<HisabRequest[]>([]);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const bumpLog = () => setLogKey((k) => k + 1);
 
@@ -188,14 +192,16 @@ export default function DailyAccountsScreen() {
     if (!canView) return;
     setLoading(true);
     try {
-      const [list, sum] = await Promise.all([
+      const [list, sum, waiting] = await Promise.all([
         fetchPage(1),
         api.get<HisabSummary>(`/finance/daily-accounts/summary?date=${date}`),
+        api.get<{ items?: HisabRequest[] }>('/finance/daily-accounts/requests').catch(() => null), // older server
       ]);
       setItems(list?.items || []);
       setTotal(list?.total || 0);
       setPage(1);
       setSummary(sum?.opening ? sum : null);
+      setRequests(waiting?.items || []);
     } catch (err) {
       console.warn('Hisab load error:', err);
     } finally {
@@ -288,11 +294,15 @@ export default function DailyAccountsScreen() {
       paymentMode: form.paymentMode,
     };
     try {
-      if (form.id) await api.patch('/finance/daily-accounts', { id: form.id, ...payload });
-      else await api.post('/finance/daily-accounts', payload);
+      const res = form.id
+        ? await api.patch<{ pending?: boolean; message?: string }>('/finance/daily-accounts', { id: form.id, ...payload })
+        : await api.post<{ pending?: boolean; message?: string }>('/finance/daily-accounts', payload);
       setSheetOpen(false);
       bumpLog();
-      if (!canView) {
+      if (res?.pending) {
+        Alert.alert('Sent for approval', res.message);
+        load();
+      } else if (!canView) {
         Alert.alert('Saved', 'Hisab entry recorded.');
       } else if (form.entryDate !== date) {
         setDate(form.entryDate);
@@ -308,16 +318,17 @@ export default function DailyAccountsScreen() {
 
   const confirmDelete = (item: HisabItem) => {
     Alert.alert(
-      'Delete entry?',
-      `${item.entryType === 'EXPENSE' ? 'Expense' : 'Income'} of ${inr(item.amount)} will be deleted. This cannot be undone.`,
+      canApprove ? 'Delete entry?' : 'Ask to delete?',
+      `${item.entryType === 'EXPENSE' ? 'Expense' : 'Income'} of ${inr(item.amount)} ${canApprove ? 'will be deleted. This cannot be undone.' : 'will be deleted after a Manager or Admin approves.'}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: canApprove ? 'Delete' : 'Send',
           style: 'destructive',
           onPress: async () => {
             try {
-              await api.delete(`/finance/daily-accounts?id=${encodeURIComponent(item.id)}`);
+              const res = await api.delete<{ pending?: boolean; message?: string }>(`/finance/daily-accounts?id=${encodeURIComponent(item.id)}`);
+              if (res?.pending) Alert.alert('Sent for approval', res.message);
               bumpLog();
               load();
             } catch (err) {
@@ -375,7 +386,7 @@ export default function DailyAccountsScreen() {
             <Text style={styles.privateTitle}>{canAdd ? 'Add only' : 'No access'}</Text>
             <Text style={styles.privateDesc}>
               {canAdd
-                ? 'Tap Add to save a Hisab entry. Only Admin, Manager and Accountant can see, change or delete entries.'
+                ? 'Tap Add to save a Hisab entry. Only Admin, Manager and Accountant can see entries.'
                 : 'Hisab is private. Only Admin, Manager and Accountant can see it.'}
             </Text>
           </View>
@@ -431,6 +442,8 @@ export default function DailyAccountsScreen() {
                 );
               })}
             </View>
+
+            <HisabApprovals items={requests} canApprove={canApprove} onDone={() => { bumpLog(); load(); }} />
 
             {/* Staff-wise (tap a staff to filter the day's list) */}
             {summary ? (
@@ -508,6 +521,7 @@ export default function DailyAccountsScreen() {
             ) : (
               items.map((item) => {
                 const isExp = item.entryType === 'EXPENSE';
+                const waiting = requests.find((r) => r.entryId === item.id);
                 const title = item.description || item.note || item.gadiNumber || item.category || (isExp ? 'Expense' : 'Income');
                 const sub = [item.gadiNumber && item.gadiNumber !== title ? item.gadiNumber : '', item.description ? item.note : '']
                   .filter(Boolean)
@@ -521,6 +535,7 @@ export default function DailyAccountsScreen() {
                       <View style={{ flex: 1 }}>
                         {item.category && item.category !== title ? <Text style={styles.catTag}>{item.category}</Text> : null}
                         <Text style={styles.ledgerTitle} numberOfLines={2}>{title}</Text>
+                        {waiting ? <Text style={styles.waitingText}>{waiting.action === 'delete' ? 'Delete' : 'Edit'} waiting for approval</Text> : null}
                         {sub ? <Text style={styles.ledgerDesc}>{sub}</Text> : null}
                       </View>
                       <Text style={[styles.ledgerAmt, { color: isExp ? C.red : C.green }]}>
@@ -723,7 +738,7 @@ export default function DailyAccountsScreen() {
                   {saving ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
                   ) : (
-                    <Text style={styles.submitBtnText}>{form.id ? 'Save Changes' : 'Save Entry'}</Text>
+                    <Text style={styles.submitBtnText}>{!form.id ? 'Save Entry' : canApprove ? 'Save Changes' : 'Send for Approval'}</Text>
                   )}
                 </Pressable>
               </ScrollView>
@@ -935,6 +950,7 @@ const styles = StyleSheet.create({
   ledgerModePill: { backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
   ledgerModeText: { fontSize: 10, fontWeight: '800', color: C.primary },
   ledgerMeta: { flex: 1, fontSize: 10, color: '#94A3B8', fontWeight: '600' },
+  waitingText: { fontSize: 12, fontWeight: '800', color: '#B45309' },
   iconBtn: { backgroundColor: '#EFF6FF', padding: 6, borderRadius: 8 },
   moreBtn: {
     backgroundColor: '#FFFFFF',

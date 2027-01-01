@@ -4,6 +4,10 @@ import prisma from '@/lib/prisma'
 import {
   ensureDailyAccountsTable,
   logHisabChange,
+  requestHisabChange,
+  closePendingRequests,
+  sameEntry,
+  canApproveHisab,
   snapshotEntry,
   canViewOrEditDailyAccounts,
   canEditHisab,
@@ -245,7 +249,9 @@ export async function PATCH(req: NextRequest) {
 
     const sets: string[] = []
     const params: unknown[] = []
+    const next: Record<string, unknown> = {}
     const set = (col: string, val: unknown, cast = '') => {
+      next[col] = val
       params.push(val)
       sets.push(`${col} = $${params.length}${cast}`)
     }
@@ -283,12 +289,20 @@ export async function PATCH(req: NextRequest) {
     if (sets.length === 0) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 })
 
     const before = await snapshotEntry(id)
+    if (!before) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    if (!canApproveHisab(context)) {
+      const after = { ...before, ...next }
+      if (sameEntry(before, after)) return NextResponse.json({ error: 'Nothing was changed.' }, { status: 400 })
+      await requestHisabChange(context, id, 'update', before, after)
+      return NextResponse.json({ success: true, pending: true, message: 'Sent to the Manager. The entry changes after approval.' })
+    }
     params.push(id)
     const updated = await prisma.$executeRawUnsafe(
       `UPDATE "daily_accounts" SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${params.length}::uuid`,
       ...params
     )
     if (!updated) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    await closePendingRequests(id)
     await logHisabChange(id, 'update', context, before, await snapshotEntry(id))
 
     return NextResponse.json({ success: true, message: 'Hisab entry updated.' })
@@ -319,8 +333,14 @@ export async function DELETE(req: NextRequest) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Entry ID is required.' }, { status: 400 })
 
     const before = await snapshotEntry(id)
+    if (!before) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    if (!canApproveHisab(context)) {
+      await requestHisabChange(context, id, 'delete', before, null)
+      return NextResponse.json({ success: true, pending: true, message: 'Sent to the Manager. The entry is deleted after approval.' })
+    }
     const deleted = await prisma.$executeRawUnsafe(`DELETE FROM "daily_accounts" WHERE id = $1::uuid`, id)
     if (!deleted) return NextResponse.json({ error: 'Entry not found.' }, { status: 404 })
+    await closePendingRequests(id)
     await logHisabChange(id, 'delete', context, before, null)
     return NextResponse.json({ success: true, message: 'Hisab entry deleted.' })
   } catch (err) {

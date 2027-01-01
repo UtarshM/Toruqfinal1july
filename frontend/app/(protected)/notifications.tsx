@@ -84,7 +84,9 @@ export default function NotificationsScreen() {
     } catch (err) {
       console.warn('Failed to mark read', err);
     }
-    if (isManager || ((isAdmin || hasPermission('policy.approve')) && item.type === 'policy_submission')) {
+    if (item.entityType === 'hisab') {
+      router.push('/(protected)/daily-accounts' as any);
+    } else if (isManager || ((isAdmin || hasPermission('policy.approve')) && item.type === 'policy_submission')) {
       // Managers always go to policy approvals - they only review documents
       console.log('Manager role detected, navigating to policy-approvals');
       router.push('/(protected)/policy-approvals' as any);

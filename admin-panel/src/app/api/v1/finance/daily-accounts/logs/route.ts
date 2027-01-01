@@ -1,27 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { validateAuth } from '@/lib/auth-guard'
-import { canViewOrEditDailyAccounts, ensureDailyAccountsTable, parseDateParam } from '../shared'
+import { canViewOrEditDailyAccounts, ensureDailyAccountsTable, entryChanges, entryText, parseDateParam, ymdToDmy } from '../shared'
 
 export const dynamic = 'force-dynamic'
-
-const LABELS: Record<string, string> = {
-  entry_date: 'Date',
-  entry_type: 'Type',
-  amount: 'Amount',
-  payment_mode: 'Mode',
-  category: 'Category',
-  description: 'Description',
-  note: 'Note',
-  staff_name: 'Staff',
-  gadi_number: 'Vehicle',
-}
-
-const ymdToDmy = (v: unknown) => {
-  const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/)
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v ?? '')
-}
-const show = (field: string, v: unknown) => (field === 'entry_date' ? ymdToDmy(v) : v === null || v === undefined ? '' : String(v))
 
 /**
  * GET /finance/daily-accounts/logs?date=YYYY-MM-DD   -> changes for entries of that day (incl. deleted)
@@ -59,14 +41,9 @@ export async function GET(req: NextRequest) {
     const items = rows.slice(0, size).map((r) => {
       const before = r.before || {}
       const after = r.after || {}
-      const changes =
-        r.action === 'update'
-          ? Object.keys(LABELS)
-              .filter((f) => String(before[f] ?? '') !== String(after[f] ?? ''))
-              .map((f) => ({ field: f, label: LABELS[f], from: show(f, before[f]), to: show(f, after[f]) }))
-          : []
+      const changes = r.action === 'update' ? entryChanges(before, after) : []
       const e = r.action === 'delete' ? before : after
-      const summary = `${e.entry_type === 'EXPENSE' ? 'Expense' : 'Income'} ₹${Number(e.amount || 0).toLocaleString('en-IN')} · ${e.payment_mode || ''}${e.category ? ` · ${e.category}` : ''}${e.description ? ` · ${e.description}` : ''}`
+      const summary = entryText(e)
       return {
         id: r.id,
         entryId: r.entry_id,

@@ -1,6 +1,8 @@
 // Shared helpers for the Hisab (daily accounts) API routes.
 // Colocated non-route module: route.ts files may only export HTTP handlers.
+import type { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
+import { notifyManyLater } from '@/lib/notify'
 
 let tableEnsured = false
 
@@ -67,6 +69,24 @@ export async function ensureDailyAccountsTable() {
        "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
      )`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "hisab_categories_name_uq" ON "hisab_categories"(LOWER("name"))`,
+    // Edits and deletes that wait for a Manager / Admin. status: pending, approved, rejected, replaced
+    `CREATE TABLE IF NOT EXISTS "hisab_change_requests" (
+       "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       "entry_id" UUID NOT NULL,
+       "action" TEXT NOT NULL,
+       "before" JSONB NOT NULL,
+       "after" JSONB,
+       "status" TEXT NOT NULL DEFAULT 'pending',
+       "requested_by" TEXT NOT NULL,
+       "requested_by_name" TEXT NOT NULL DEFAULT '',
+       "requested_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+       "decided_by" TEXT,
+       "decided_by_name" TEXT,
+       "decided_at" TIMESTAMPTZ,
+       "reason" TEXT
+     )`,
+    // One waiting request per entry; also makes the pending list fast
+    `CREATE UNIQUE INDEX IF NOT EXISTS "hisab_change_requests_pending_uq" ON "hisab_change_requests"("entry_id") WHERE "status" = 'pending'`,
   ]
   for (const sql of stmts) {
     await prisma.$executeRawUnsafe(sql).catch((e) => {
@@ -93,7 +113,17 @@ export function canAddHisab(context: { role: string; email?: string | null; perm
   return canEditHisab(context) || (context.permissions || []).includes('hisab.add')
 }
 
+/** Only Admin and Manager change entries directly and approve what others ask for. Never given as a right. */
+export function canApproveHisab(context: { role: string; email?: string | null }) {
+  const r = hisabRole(context)
+  return r.isSuperAdmin || r.isAdmin || r.isManager
+}
+
 function canViewHisabByRole(context: { role: string; email?: string | null }) {
+  return canApproveHisab(context) || hisabRole(context).isAccountant
+}
+
+function hisabRole(context: { role: string; email?: string | null }) {
   const roleUpper = (context.role || '').toUpperCase()
   const isSuperAdmin =
     roleUpper === 'SUPER ADMIN' ||
@@ -104,7 +134,7 @@ function canViewHisabByRole(context: { role: string; email?: string | null }) {
   const isManager = roleUpper === 'MANAGER' || (roleUpper.includes('MANAGER') && !roleUpper.includes('HR'))
   const isAccountant =
     roleUpper === 'ACCOUNTANT' || roleUpper.includes('ACCOUNT') || roleUpper.includes('FINANCE')
-  return isSuperAdmin || isAdmin || isManager || isAccountant
+  return { isSuperAdmin, isAdmin, isManager, isAccountant }
 }
 
 /** Today's date in IST as YYYY-MM-DD. */
@@ -159,12 +189,20 @@ export const KIND_SQL = `CASE WHEN UPPER(COALESCE(entry_type, 'INCOME')) = 'EXPE
 // ───────────── change log ─────────────
 const LOG_FIELDS = ['entry_date', 'entry_type', 'amount', 'payment_mode', 'category', 'description', 'note', 'staff_name', 'staff_user_id', 'gadi_number']
 
+export const sameEntry = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  LOG_FIELDS.every((f) => String(a[f] ?? '') === String(b[f] ?? ''))
+
+export async function userName(ctx: { userId: string; email?: string | null }) {
+  const u = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { fullName: true } }).catch(() => null)
+  return u?.fullName || ctx.email || 'Staff'
+}
+
 /** Current values of one entry (for the change log). */
-export async function snapshotEntry(id: string): Promise<Record<string, unknown> | null> {
-  const rows = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
+export async function snapshotEntry(id: string, db: Prisma.TransactionClient = prisma, lock = false): Promise<Record<string, unknown> | null> {
+  const rows = await db.$queryRawUnsafe<Record<string, unknown>[]>(
     `SELECT to_char(entry_date, 'YYYY-MM-DD') AS entry_date, entry_type, amount::float AS amount, payment_mode,
             COALESCE(category, '') AS category, description, note, staff_name, staff_user_id, gadi_number
-       FROM "daily_accounts" WHERE id = $1::uuid`,
+       FROM "daily_accounts" WHERE id = $1::uuid${lock ? ' FOR UPDATE' : ''}`,
     id
   )
   return rows[0] || null
@@ -176,14 +214,12 @@ export async function logHisabChange(
   action: 'create' | 'update' | 'delete',
   ctx: { userId: string; email?: string | null },
   before: Record<string, unknown> | null,
-  after: Record<string, unknown> | null
+  after: Record<string, unknown> | null,
+  /** e.g. ", approved by …" after the person's name */
+  suffix = ''
 ) {
   try {
-    if (action === 'update' && before && after) {
-      const changed = LOG_FIELDS.some((f) => String(before[f] ?? '') !== String(after[f] ?? ''))
-      if (!changed) return
-    }
-    const u = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { fullName: true } }).catch(() => null)
+    if (action === 'update' && before && after && sameEntry(before, after)) return
     const day = String((after || before || {})['entry_date'] || '') || null
     await prisma.$executeRawUnsafe(
       `INSERT INTO "daily_accounts_log" (entry_id, action, changed_by, changed_by_name, entry_date, before, after)
@@ -191,7 +227,7 @@ export async function logHisabChange(
       entryId,
       action,
       ctx.userId,
-      u?.fullName || ctx.email || 'Staff',
+      (await userName(ctx)) + suffix,
       day,
       before ? JSON.stringify(before) : null,
       after ? JSON.stringify(after) : null
@@ -200,3 +236,71 @@ export async function logHisabChange(
     console.warn('[DailyAccounts] change log failed:', (e as Error)?.message)
   }
 }
+
+
+// ───────────── edits and deletes that need approval ─────────────
+export const entryText = (e: Record<string, unknown>) =>
+  `${e.entry_type === 'EXPENSE' ? 'Expense' : 'Income'} ₹${Number(e.amount || 0).toLocaleString('en-IN')} · ${e.payment_mode || ''}${e.category ? ` · ${e.category}` : ''}${e.description ? ` · ${e.description}` : ''}`
+
+/** Saves the change as a request and tells the Managers and Admins. The entry itself is not touched. */
+export async function requestHisabChange(
+  ctx: { userId: string; email?: string | null },
+  entryId: string,
+  action: 'update' | 'delete',
+  before: Record<string, unknown>,
+  after: Record<string, unknown> | null
+) {
+  const name = await userName(ctx)
+  await prisma.$transaction(async (tx) => {
+    await snapshotEntry(entryId, tx, true) // two requests for one entry wait for each other
+    await closePendingRequests(entryId, tx)
+    await tx.$executeRawUnsafe(
+      `INSERT INTO "hisab_change_requests" (entry_id, action, before, after, requested_by, requested_by_name)
+       VALUES ($1::uuid, $2, $3::jsonb, $4::jsonb, $5, $6)`,
+      entryId, action, JSON.stringify(before), after ? JSON.stringify(after) : null, ctx.userId, name
+    )
+  })
+  const people = await prisma.user.findMany({
+    where: { isActive: true, role: { name: { in: ['Super Admin', 'Admin', 'Manager'], mode: 'insensitive' } } },
+    select: { id: true },
+  })
+  notifyManyLater(people.map((p) => p.id), {
+    title: action === 'delete' ? 'Hisab delete needs approval' : 'Hisab edit needs approval',
+    body: `${name}: ${entryText(before)}`,
+    type: 'action',
+    entityType: 'hisab',
+    entityId: entryId,
+  })
+}
+
+/** A newer request, or a direct change by a Manager, makes the waiting one out of date. */
+export async function closePendingRequests(entryId: string, db: Prisma.TransactionClient = prisma) {
+  await db.$executeRawUnsafe(
+    `UPDATE "hisab_change_requests" SET status = 'replaced', decided_at = NOW() WHERE entry_id = $1::uuid AND status = 'pending'`,
+    entryId
+  )
+}
+
+const LABELS: Record<string, string> = {
+  entry_date: 'Date',
+  entry_type: 'Type',
+  amount: 'Amount',
+  payment_mode: 'Mode',
+  category: 'Category',
+  description: 'Description',
+  note: 'Note',
+  staff_name: 'Staff',
+  gadi_number: 'Vehicle',
+}
+
+export const ymdToDmy = (v: unknown) => {
+  const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v ?? '')
+}
+const show = (field: string, v: unknown) => (field === 'entry_date' ? ymdToDmy(v) : v === null || v === undefined ? '' : String(v))
+
+/** What differs between two versions of an entry, ready to show */
+export const entryChanges = (before: Record<string, unknown>, after: Record<string, unknown>) =>
+  Object.keys(LABELS)
+    .filter((f) => String(before[f] ?? '') !== String(after[f] ?? ''))
+    .map((f) => ({ field: f, label: LABELS[f], from: show(f, before[f]), to: show(f, after[f]) }))

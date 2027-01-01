@@ -7,6 +7,7 @@ import { fetchApi } from '@/lib/api'
 import { Receipt, Lock, Plus, Edit3, CheckCircle2, Search, X, Trash2, Download, ChevronLeft, ChevronRight, History } from 'lucide-react'
 import HisabChangeLog, { HisabEntryHistoryDialog } from '@/components/hisab/HisabChangeLog'
 import HisabSummaryCards, { HisabSummary, inr } from '@/components/hisab/HisabSummaryCards'
+import HisabApprovals, { type HisabRequest } from '@/components/hisab/HisabApprovals'
 import HisabStaffTable from '@/components/hisab/HisabStaffTable'
 import HisabDateInput, { isoToDmy } from '@/components/hisab/HisabDateInput'
 import HisabEntryForm, {
@@ -76,6 +77,8 @@ export default function DailyAccountsPage() {
   const byRole = isSuperAdmin || isAdmin || isManager || isAccountant
   const canView = byRole || permissions.includes('hisab.view')
   const canEdit = byRole || permissions.includes('hisab.edit')
+  // Everyone else's edits and deletes wait for a Manager or Admin
+  const canApprove = isSuperAdmin || isAdmin || isManager
   // "Hisab: add only" shows just the form: no entries, no totals
   const canAdd = canEdit || permissions.includes('hisab.add')
 
@@ -94,6 +97,7 @@ export default function DailyAccountsPage() {
   const [exporting, setExporting] = useState(false)
   const [staffFilter, setStaffFilter] = useState<{ key: string; label: string } | null>(null)
   const [logKey, setLogKey] = useState(0)
+  const [requests, setRequests] = useState<HisabRequest[]>([])
   const [historyId, setHistoryId] = useState<string | null>(null)
   const bumpLog = () => setLogKey((k) => k + 1)
 
@@ -147,13 +151,15 @@ export default function DailyAccountsPage() {
       const qs = new URLSearchParams({ date, page: String(page), pageSize: String(PAGE_SIZE) })
       if (debouncedSearch) qs.set('search', debouncedSearch)
       if (staffKey) qs.set('staff', staffKey)
-      const [list, sum] = await Promise.all([
+      const [list, sum, waiting] = await Promise.all([
         fetchApi(`${API}?${qs.toString()}`),
         fetchApi(`${API}/summary?date=${date}`),
+        fetchApi(`${API}/requests`),
       ])
       setItems(list?.items || [])
       setTotal(list?.total || 0)
       setSummary(sum || null)
+      setRequests(waiting?.items || [])
     } catch (e) {
       console.error('Failed to load hisab:', e)
     } finally {
@@ -177,19 +183,20 @@ export default function DailyAccountsPage() {
 
   const handleEdit = async (v: HisabFormValues) => {
     if (!editing) return
-    await fetchApi(API, { method: 'PATCH', body: JSON.stringify({ id: editing.id, ...toPayload(v) }) })
+    const res = await fetchApi(API, { method: 'PATCH', body: JSON.stringify({ id: editing.id, ...toPayload(v) }) })
     setEditing(null)
+    if (res?.pending) alert(res.message)
     bumpLog()
     load()
   }
 
   const handleDelete = async (item: HisabItem) => {
-    const ok = window.confirm(
-      `Delete this ${item.entryType === 'EXPENSE' ? 'expense' : 'income'} entry of ${inr(item.amount)}? This cannot be undone.`
-    )
+    const what = `this ${item.entryType === 'EXPENSE' ? 'expense' : 'income'} entry of ${inr(item.amount)}`
+    const ok = window.confirm(canApprove ? `Delete ${what}? This cannot be undone.` : `Ask the Manager to delete ${what}?`)
     if (!ok) return
     try {
-      await fetchApi(`${API}?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      const res = await fetchApi(`${API}?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      if (res?.pending) alert(res.message)
       bumpLog()
       load()
     } catch (e) {
@@ -339,6 +346,10 @@ export default function DailyAccountsPage() {
 
         {canView && <HisabSummaryCards summary={summary} loading={loading && !summary} />}
 
+        {canView && (
+          <HisabApprovals items={requests} canApprove={canApprove} onDone={() => { bumpLog(); load() }} />
+        )}
+
         {canView && summary && (
           <HisabStaffTable
             rows={summary.byStaff || []}
@@ -379,7 +390,7 @@ export default function DailyAccountsPage() {
             <Lock size={24} className="mx-auto text-slate-400" />
             <div className="text-sm font-black text-slate-800">Hisab Records Are Private</div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {canAdd ? 'You can add entries. ' : ''}Only <strong>Admin</strong>, <strong>Manager</strong> and <strong>Accountant</strong> can see, change or delete them.
+              {canAdd ? 'You can add entries. ' : ''}Only <strong>Admin</strong>, <strong>Manager</strong> and <strong>Accountant</strong> can see them.
             </p>
           </div>
         ) : (
@@ -441,6 +452,7 @@ export default function DailyAccountsPage() {
                     ) : (
                       items.map((item) => {
                         const isExp = item.entryType === 'EXPENSE'
+                        const waiting = requests.find((r) => r.entryId === item.id)
                         return (
                           <tr key={item.id} className="hover:bg-slate-50">
                             <td className="py-3 px-4">
@@ -462,6 +474,9 @@ export default function DailyAccountsPage() {
                             <td className="py-3 px-4">
                               {item.category && (
                                 <span className="inline-block mb-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700">{item.category}</span>
+                              )}
+                              {waiting && (
+                                <div className="text-[11px] font-bold text-amber-800">{waiting.action === 'delete' ? 'Delete' : 'Edit'} waiting for approval</div>
                               )}
                               <div className="font-bold text-slate-800">{item.description || item.note || (item.category ? '' : '—')}</div>
                               {(item.gadiNumber || (item.description && item.note)) && (
@@ -567,7 +582,7 @@ export default function DailyAccountsPage() {
                 }}
                 staff={staff}
                 categories={categories}
-                submitLabel="Save Changes"
+                submitLabel={canApprove ? 'Save Changes' : 'Send for Approval'}
                 onSubmit={handleEdit}
                 onCancel={() => setEditing(null)}
               />
