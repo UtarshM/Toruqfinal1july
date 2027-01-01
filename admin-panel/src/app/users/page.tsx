@@ -343,10 +343,9 @@ export default function UsersPage() {
   }
 
   // Copy credentials to send to user
-  const handleCopyCredentials = (u: any, pwd?: string) => {
-    const p = pwd || newPassword || '••••••••'
+  const handleCopyCredentials = (u: any) => {
     const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : 'https://app.torqueadvisors.com/login'
-    const text = `🔐 Torque Auto Advisors Employee Login\n━━━━━━━━━━━━━━━━━━━━━━━━━\n👤 Name: ${u.fullName}\n📧 Email: ${u.email}\n🔑 Password: ${p}\n🌐 Login URL: ${loginUrl}\n━━━━━━━━━━━━━━━━━━━━━━━━━\nPlease log in and update your account details.`
+    const text = `🔐 Torque Auto Advisors Employee Login\n━━━━━━━━━━━━━━━━━━━━━━━━━\n👤 Name: ${u.fullName}\n📧 Email: ${u.email}\n🌐 Login URL: ${loginUrl}\n━━━━━━━━━━━━━━━━━━━━━━━━━\nOpen the link, type your email and tap Get OTP Code. Then type the OTP to log in. No password is needed.`
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text)
     }
@@ -551,8 +550,7 @@ export default function UsersPage() {
       }
 
       const targetUserCopy = passwordUser
-      const savedPasswordCopy = newPassword
-      handleCopyCredentials(targetUserCopy, savedPasswordCopy)
+      handleCopyCredentials(targetUserCopy)
 
       setPasswordUser(null)
       setNewPassword('')
